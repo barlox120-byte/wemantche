@@ -21,8 +21,6 @@ interface AppContextValue {
   favs: string[];
   isFav: (id: string) => boolean;
   toggleFav: (id: string) => void;
-  dark: boolean;
-  toggleTheme: () => void;
   toast: (message: string, type?: ToastType) => void;
   freeDownload: (product: Product) => Promise<void>;
 }
@@ -33,15 +31,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [cart, setCart] = useState<CartItem[]>(() => Store.get<CartItem[]>('cart', []));
   const [favs, setFavs] = useState<string[]>(() => Store.get<string[]>('favs', []));
   const [toasts, setToasts] = useState<ToastMsg[]>([]);
-  const [dark, setDark] = useState<boolean>(() => {
-    const saved = localStorage.getItem('wm_theme');
-    return saved === 'dark' || (!saved && window.matchMedia('(prefers-color-scheme: dark)').matches);
-  });
 
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', dark);
-    localStorage.setItem('wm_theme', dark ? 'dark' : 'light');
-  }, [dark]);
+    document.documentElement.classList.remove('dark');
+    try {
+      localStorage.removeItem('wm_theme');
+    } catch {
+      // ignore
+    }
+  }, []);
 
   const toast = useCallback((message: string, type: ToastType = 'success') => {
     const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -116,8 +114,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [toast]
   );
 
-  const toggleTheme = useCallback(() => setDark(d => !d), []);
-
   const freeDownload = useCallback(
     async (product: Product) => {
       toast(`Téléchargement de « ${product.title.slice(0, 40)}… » démarré (simulation : en production, le fichier PDF/Word serait servi).`);
@@ -146,8 +142,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         favs,
         isFav,
         toggleFav,
-        dark,
-        toggleTheme,
         toast,
         freeDownload
       }}

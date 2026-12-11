@@ -324,7 +324,7 @@ function DeadlineRow({
 
 export default function AdminPage() {
   const navigate = useNavigate();
-  const { toast, dark } = useApp();
+  const { toast } = useApp();
   const session = Auth.session();
 
   const [panel, setPanel] = useState<PanelId>('admin-dashboard');
@@ -488,12 +488,12 @@ export default function AdminPage() {
     };
   }, [toast]);
 
-  // Render Charts when on dashboard and data loaded / theme toggled
+  // Render Charts when on dashboard and data loaded
   useEffect(() => {
     if (loading || panel !== 'admin-dashboard') return;
 
-    const gridColor = dark ? 'rgba(148,163,184,.15)' : 'rgba(15,23,42,.07)';
-    const textColor = dark ? '#94a3b8' : '#64748b';
+    const gridColor = 'rgba(15,23,42,.07)';
+    const textColor = '#64748b';
     Chart.defaults.color = textColor;
     Chart.defaults.font.family = 'Inter';
 
@@ -601,7 +601,7 @@ export default function AdminPage() {
     return () => {
       charts.forEach(c => c.destroy());
     };
-  }, [loading, panel, dark, orders, products, categories]);
+  }, [loading, panel, orders, products, categories]);
 
   const askConfirm = (message: string, onConfirm: () => Promise<void> | void) => {
     setConfirmState({ message, onConfirm });

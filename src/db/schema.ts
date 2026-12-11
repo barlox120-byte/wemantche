@@ -1,0 +1,394 @@
+import {
+  bigint,
+  boolean,
+  doublePrecision,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+} from 'drizzle-orm/pg-core';
+
+export const products = pgTable(
+  'products',
+  {
+    id: text('id').primaryKey(),
+    title: text('title').notNull(),
+    short_description: text('short_description').default(''),
+    description: text('description').notNull().default(''),
+    category: text('category').notNull(),
+    subcategory: text('subcategory').default(''),
+    type: text('type').notNull(),
+    price: integer('price').notNull().default(0),
+    promo_price: integer('promo_price').default(0),
+    is_free: boolean('is_free').default(false),
+    image_url: text('image_url').default(''),
+    image_thumb: text('image_thumb').default(''),
+    gallery: jsonb('gallery').$type<string[]>().default([]),
+    advantages: jsonb('advantages').$type<string[]>().default([]),
+    extra_info: text('extra_info').default(''),
+    formats: jsonb('formats').$type<string[]>().default([]),
+    format: text('format').default(''),
+    author: text('author').default(''),
+    pages: integer('pages').notNull().default(1),
+    level: text('level').notNull().default('Tous niveaux'),
+    school_class: text('school_class').default(''),
+    language: text('language').notNull().default('Français'),
+    rating: doublePrecision('rating').notNull().default(5),
+    reviews_count: integer('reviews_count').notNull().default(0),
+    downloads: integer('downloads').notNull().default(0),
+    icon: text('icon').default('fa-file'),
+    color: text('color').default('indigo'),
+    tags: jsonb('tags').$type<string[]>().default([]),
+    featured: boolean('featured').default(false),
+    status: text('status').notNull().default('publié'),
+    created_at: bigint('created_at', { mode: 'number' }),
+    updated_at: bigint('updated_at', { mode: 'number' }),
+    deleted: boolean('deleted').default(false),
+  },
+  t => [
+    index('idx_products_category').on(t.category),
+    index('idx_products_status').on(t.status),
+  ]
+);
+
+export const categories = pgTable(
+  'categories',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    slug: text('slug').notNull(),
+    group: text('group').default('Académique'),
+    icon: text('icon').default('fa-folder'),
+    description: text('description').default(''),
+    color: text('color').default('indigo'),
+    active: boolean('active').default(true),
+    created_at: bigint('created_at', { mode: 'number' }),
+    updated_at: bigint('updated_at', { mode: 'number' }),
+    deleted: boolean('deleted').default(false),
+  },
+  t => [
+    index('idx_categories_slug').on(t.slug),
+    index('idx_categories_active').on(t.active),
+  ]
+);
+
+export const docTypes = pgTable('doc_types', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  icon: text('icon').default('fa-file'),
+  fixed_price: integer('fixed_price').notNull().default(0),
+  page_threshold: integer('page_threshold').notNull().default(0),
+  extra_page_fee: integer('extra_page_fee').notNull().default(0),
+  min_pages: integer('min_pages').notNull().default(1),
+  max_pages: integer('max_pages').notNull().default(100),
+  sort_order: integer('sort_order').notNull().default(0),
+  active: boolean('active').notNull().default(true),
+  created_at: bigint('created_at', { mode: 'number' }),
+  updated_at: bigint('updated_at', { mode: 'number' }),
+  deleted: boolean('deleted').default(false),
+});
+
+export const deadlines = pgTable('deadlines', {
+  id: text('id').primaryKey(),
+  label: text('label').notNull(),
+  icon: text('icon').default('fa-clock'),
+  fee_percent: integer('fee_percent').notNull().default(0),
+  fee_fixed: integer('fee_fixed').notNull().default(0),
+  sort_order: integer('sort_order').notNull().default(0),
+  active: boolean('active').notNull().default(true),
+  created_at: bigint('created_at', { mode: 'number' }),
+  updated_at: bigint('updated_at', { mode: 'number' }),
+  deleted: boolean('deleted').default(false),
+});
+
+export const orders = pgTable(
+  'orders',
+  {
+    id: text('id').primaryKey(),
+    order_number: text('order_number').notNull(),
+    customer_name: text('customer_name').notNull(),
+    customer_email: text('customer_email').notNull(),
+    items: jsonb('items').$type<string[]>().notNull().default([]),
+    subtotal: integer('subtotal').notNull().default(0),
+    discount: integer('discount').notNull().default(0),
+    tax: integer('tax').notNull().default(0),
+    total: integer('total').notNull().default(0),
+    coupon_code: text('coupon_code').default(''),
+    payment_method: text('payment_method').notNull().default('Mobile Money'),
+    status: text('status').notNull().default('en attente'),
+    created_at: bigint('created_at', { mode: 'number' }),
+    updated_at: bigint('updated_at', { mode: 'number' }),
+    deleted: boolean('deleted').default(false),
+  },
+  t => [
+    index('idx_orders_number').on(t.order_number),
+    index('idx_orders_email').on(t.customer_email),
+  ]
+);
+
+export const customOrders = pgTable(
+  'custom_orders',
+  {
+    id: text('id').primaryKey(),
+    order_number: text('order_number').notNull(),
+    customer_name: text('customer_name').notNull(),
+    customer_email: text('customer_email').notNull(),
+    phone: text('phone').notNull(),
+    doc_type: text('doc_type').notNull(),
+    subject: text('subject').notNull(),
+    level: text('level').notNull(),
+    language: text('language').notNull().default('Français'),
+    pages: integer('pages').notNull().default(1),
+    deadline: text('deadline').notNull(),
+    format: text('format').notNull().default('PDF + Word'),
+    options: jsonb('options').$type<string[]>().notNull().default([]),
+    instructions: text('instructions').notNull().default(''),
+    estimated_price: integer('estimated_price').notNull().default(0),
+    status: text('status').notNull().default('reçue'),
+    assigned_to: text('assigned_to').default(''),
+    max_downloads: integer('max_downloads').default(0),
+    created_at: bigint('created_at', { mode: 'number' }),
+    updated_at: bigint('updated_at', { mode: 'number' }),
+    deleted: boolean('deleted').default(false),
+  },
+  t => [
+    index('idx_custom_orders_number').on(t.order_number),
+    index('idx_custom_orders_email').on(t.customer_email),
+    index('idx_custom_orders_status').on(t.status),
+  ]
+);
+
+export const orderFiles = pgTable(
+  'order_files',
+  {
+    id: text('id').primaryKey(),
+    order_id: text('order_id').notNull(),
+    order_kind: text('order_kind').notNull(),
+    file_name: text('file_name').notNull(),
+    file_ext: text('file_ext').notNull(),
+    file_size: bigint('file_size', { mode: 'number' }).notNull().default(0),
+    file_data: text('file_data').notNull().default(''),
+    version: integer('version').notNull().default(1),
+    is_current: boolean('is_current').notNull().default(true),
+    downloads_used: integer('downloads_used').notNull().default(0),
+    uploaded_by: text('uploaded_by').default(''),
+    uploaded_at: bigint('uploaded_at', { mode: 'number' }),
+    created_at: bigint('created_at', { mode: 'number' }),
+    updated_at: bigint('updated_at', { mode: 'number' }),
+    deleted: boolean('deleted').default(false),
+  },
+  t => [index('idx_order_files_order').on(t.order_id)]
+);
+
+export const productFiles = pgTable(
+  'product_files',
+  {
+    id: text('id').primaryKey(),
+    product_id: text('product_id').notNull(),
+    title: text('title').notNull(),
+    description: text('description').default(''),
+    file_name: text('file_name').notNull(),
+    file_ext: text('file_ext').notNull(),
+    file_size: bigint('file_size', { mode: 'number' }).notNull().default(0),
+    file_data: text('file_data').notNull().default(''),
+    cover_image: text('cover_image').default(''),
+    sort_order: integer('sort_order').notNull().default(0),
+    created_at: bigint('created_at', { mode: 'number' }),
+    updated_at: bigint('updated_at', { mode: 'number' }),
+    deleted: boolean('deleted').default(false),
+  },
+  t => [index('idx_product_files_product').on(t.product_id)]
+);
+
+export const reviews = pgTable(
+  'reviews',
+  {
+    id: text('id').primaryKey(),
+    product_id: text('product_id').notNull(),
+    author: text('author').notNull(),
+    rating: doublePrecision('rating').notNull().default(5),
+    comment: text('comment').notNull(),
+    approved: boolean('approved').notNull().default(false),
+    created_at: bigint('created_at', { mode: 'number' }),
+    updated_at: bigint('updated_at', { mode: 'number' }),
+    deleted: boolean('deleted').default(false),
+  },
+  t => [index('idx_reviews_product').on(t.product_id)]
+);
+
+export const testimonials = pgTable('testimonials', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  role: text('role').default(''),
+  message: text('message').notNull(),
+  rating: doublePrecision('rating').notNull().default(5),
+  photo: text('photo').default(''),
+  date_ts: bigint('date_ts', { mode: 'number' }),
+  sort_order: integer('sort_order').default(0),
+  visible: boolean('visible').notNull().default(true),
+  created_at: bigint('created_at', { mode: 'number' }),
+  updated_at: bigint('updated_at', { mode: 'number' }),
+  deleted: boolean('deleted').default(false),
+});
+
+export const blogPosts = pgTable(
+  'blog_posts',
+  {
+    id: text('id').primaryKey(),
+    title: text('title').notNull(),
+    slug: text('slug').notNull(),
+    excerpt: text('excerpt').default(''),
+    content: text('content').notNull().default(''),
+    category: text('category').notNull(),
+    tags: jsonb('tags').$type<string[]>().default([]),
+    author: text('author').notNull(),
+    icon: text('icon').default('fa-newspaper'),
+    color: text('color').default('indigo'),
+    image_url: text('image_url').default(''),
+    gallery: jsonb('gallery').$type<string[]>().default([]),
+    seo_title: text('seo_title').default(''),
+    seo_description: text('seo_description').default(''),
+    published: boolean('published').notNull().default(true),
+    is_draft: boolean('is_draft').default(false),
+    created_at: bigint('created_at', { mode: 'number' }),
+    updated_at: bigint('updated_at', { mode: 'number' }),
+    deleted: boolean('deleted').default(false),
+  },
+  t => [index('idx_blog_posts_slug').on(t.slug)]
+);
+
+export const messages = pgTable(
+  'messages',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    email: text('email').notNull(),
+    subject: text('subject').notNull(),
+    message: text('message').notNull(),
+    status: text('status').notNull().default('nouveau'),
+    created_at: bigint('created_at', { mode: 'number' }),
+    updated_at: bigint('updated_at', { mode: 'number' }),
+    deleted: boolean('deleted').default(false),
+  },
+  t => [
+    index('idx_messages_email').on(t.email),
+    index('idx_messages_status').on(t.status),
+  ]
+);
+
+export const messageReplies = pgTable(
+  'message_replies',
+  {
+    id: text('id').primaryKey(),
+    message_id: text('message_id').notNull(),
+    sender: text('sender').notNull(),
+    sender_name: text('sender_name').notNull(),
+    body: text('body').notNull(),
+    created_ts: bigint('created_ts', { mode: 'number' }).notNull(),
+    created_at: bigint('created_at', { mode: 'number' }),
+    updated_at: bigint('updated_at', { mode: 'number' }),
+    deleted: boolean('deleted').default(false),
+  },
+  t => [index('idx_message_replies_msg').on(t.message_id)]
+);
+
+export const users = pgTable(
+  'users',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    first_name: text('first_name').default(''),
+    email: text('email').notNull(),
+    phone: text('phone').default(''),
+    photo: text('photo').default(''),
+    country: text('country').default(''),
+    city: text('city').default(''),
+    password_hash: text('password_hash').default(''),
+    role: text('role').notNull().default('client'),
+    status: text('status').notNull().default('actif'),
+    reset_code: text('reset_code').default(''),
+    must_reset: boolean('must_reset').default(false),
+    last_login_ts: bigint('last_login_ts', { mode: 'number' }),
+    downloads_count: integer('downloads_count').default(0),
+    created_at: bigint('created_at', { mode: 'number' }),
+    updated_at: bigint('updated_at', { mode: 'number' }),
+    deleted: boolean('deleted').default(false),
+  },
+  t => [
+    index('idx_users_email').on(t.email),
+    index('idx_users_role').on(t.role),
+  ]
+);
+
+export const notifications = pgTable(
+  'notifications',
+  {
+    id: text('id').primaryKey(),
+    user_email: text('user_email').notNull(),
+    title: text('title').notNull(),
+    message: text('message').notNull(),
+    link: text('link').default(''),
+    read: boolean('read').notNull().default(false),
+    created_ts: bigint('created_ts', { mode: 'number' }).notNull(),
+    created_at: bigint('created_at', { mode: 'number' }),
+    updated_at: bigint('updated_at', { mode: 'number' }),
+    deleted: boolean('deleted').default(false),
+  },
+  t => [
+    index('idx_notifications_email').on(t.user_email),
+    index('idx_notifications_read').on(t.read),
+  ]
+);
+
+export const adminLogs = pgTable(
+  'admin_logs',
+  {
+    id: text('id').primaryKey(),
+    admin_email: text('admin_email').notNull(),
+    action: text('action').notNull(),
+    target: text('target').default(''),
+    details: text('details').default(''),
+    created_ts: bigint('created_ts', { mode: 'number' }).notNull(),
+    created_at: bigint('created_at', { mode: 'number' }),
+    updated_at: bigint('updated_at', { mode: 'number' }),
+    deleted: boolean('deleted').default(false),
+  },
+  t => [index('idx_admin_logs_email').on(t.admin_email)]
+);
+
+export const settings = pgTable(
+  'settings',
+  {
+    id: text('id').primaryKey(),
+    key: text('key').notNull(),
+    value: text('value').notNull(),
+    label: text('label').default(''),
+    created_at: bigint('created_at', { mode: 'number' }),
+    updated_at: bigint('updated_at', { mode: 'number' }),
+    deleted: boolean('deleted').default(false),
+  },
+  t => [index('idx_settings_key').on(t.key)]
+);
+
+export const TABLE_REGISTRY = {
+  products,
+  categories,
+  doc_types: docTypes,
+  deadlines,
+  orders,
+  custom_orders: customOrders,
+  order_files: orderFiles,
+  product_files: productFiles,
+  reviews,
+  testimonials,
+  blog_posts: blogPosts,
+  messages,
+  message_replies: messageReplies,
+  users,
+  notifications,
+  admin_logs: adminLogs,
+  settings,
+} as const;
+
+export type TableName = keyof typeof TABLE_REGISTRY;
