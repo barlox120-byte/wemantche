@@ -1,0 +1,375 @@
+<?php
+declare(strict_types=1);
+
+header('Content-Type: application/json; charset=utf-8');
+
+/**
+ * Charge les variables d'environnement depuis .env (sans dépendance externe).
+ */
+function loadEnvFiles(): void {
+    $candidates = [
+        __DIR__ . '/.env',
+        dirname(__DIR__) . '/.env',
+    ];
+    foreach ($candidates as $file) {
+        if (!is_file($file) || !is_readable($file)) {
+            continue;
+        }
+        $lines = file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+        if ($lines === false) {
+            continue;
+        }
+        foreach ($lines as $line) {
+            $trimmed = trim($line);
+            if ($trimmed === '' || strpos($trimmed, '#') === 0) {
+                continue;
+            }
+            $eqPos = strpos($trimmed, '=');
+            if ($eqPos === false) {
+                continue;
+            }
+            $key = trim(substr($trimmed, 0, $eqPos));
+            $val = trim(substr($trimmed, $eqPos + 1));
+            $len = strlen($val);
+            if ($len >= 2 && (($val[0] === '"' && $val[$len - 1] === '"') || ($val[0] === "'" && $val[$len - 1] === "'"))) {
+                $val = substr($val, 1, -1);
+            }
+            if ($key !== '' && getenv($key) === false) {
+                putenv($key . '=' . $val);
+                $_ENV[$key] = $val;
+            }
+        }
+        break;
+    }
+}
+
+loadEnvFiles();
+
+function sendJson(int $status, $payload): void {
+    http_response_code($status);
+    echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+/**
+ * Définition stricte des 17 tables et de leurs colonnes + types PostgreSQL.
+ * Empêche toute injection de nom de table ou de colonne.
+ */
+function getSchema(): array {
+    return [
+        'products' => [
+            'id' => 'text', 'title' => 'text', 'short_description' => 'text', 'description' => 'text',
+            'category' => 'text', 'subcategory' => 'text', 'type' => 'text', 'price' => 'int',
+            'promo_price' => 'int', 'is_free' => 'bool', 'image_url' => 'text', 'image_thumb' => 'text',
+            'gallery' => 'jsonb', 'advantages' => 'jsonb', 'extra_info' => 'text', 'formats' => 'jsonb',
+            'format' => 'text', 'author' => 'text', 'pages' => 'int', 'level' => 'text',
+            'school_class' => 'text', 'language' => 'text', 'rating' => 'float', 'reviews_count' => 'int',
+            'downloads' => 'int', 'icon' => 'text', 'color' => 'text', 'tags' => 'jsonb',
+            'featured' => 'bool', 'status' => 'text', 'created_at' => 'int', 'updated_at' => 'int', 'deleted' => 'bool',
+        ],
+        'categories' => [
+            'id' => 'text', 'name' => 'text', 'slug' => 'text', 'group' => 'text', 'icon' => 'text',
+            'description' => 'text', 'color' => 'text', 'active' => 'bool',
+            'created_at' => 'int', 'updated_at' => 'int', 'deleted' => 'bool',
+        ],
+        'doc_types' => [
+            'id' => 'text', 'name' => 'text', 'icon' => 'text', 'fixed_price' => 'int',
+            'page_threshold' => 'int', 'extra_page_fee' => 'int', 'min_pages' => 'int',
+            'max_pages' => 'int', 'sort_order' => 'int', 'active' => 'bool',
+            'created_at' => 'int', 'updated_at' => 'int', 'deleted' => 'bool',
+        ],
+        'deadlines' => [
+            'id' => 'text', 'label' => 'text', 'icon' => 'text', 'fee_percent' => 'int',
+            'fee_fixed' => 'int', 'sort_order' => 'int', 'active' => 'bool',
+            'created_at' => 'int', 'updated_at' => 'int', 'deleted' => 'bool',
+        ],
+        'orders' => [
+            'id' => 'text', 'order_number' => 'text', 'customer_name' => 'text', 'customer_email' => 'text',
+            'items' => 'jsonb', 'subtotal' => 'int', 'discount' => 'int', 'tax' => 'int',
+            'total' => 'int', 'coupon_code' => 'text', 'payment_method' => 'text', 'status' => 'text',
+            'created_at' => 'int', 'updated_at' => 'int', 'deleted' => 'bool',
+        ],
+        'custom_orders' => [
+            'id' => 'text', 'order_number' => 'text', 'customer_name' => 'text', 'customer_email' => 'text',
+            'phone' => 'text', 'doc_type' => 'text', 'subject' => 'text', 'level' => 'text',
+            'language' => 'text', 'pages' => 'int', 'deadline' => 'text', 'format' => 'text',
+            'options' => 'jsonb', 'instructions' => 'text', 'estimated_price' => 'int', 'status' => 'text',
+            'assigned_to' => 'text', 'max_downloads' => 'int',
+            'created_at' => 'int', 'updated_at' => 'int', 'deleted' => 'bool',
+        ],
+        'order_files' => [
+            'id' => 'text', 'order_id' => 'text', 'order_kind' => 'text', 'file_name' => 'text',
+            'file_ext' => 'text', 'file_size' => 'int', 'file_data' => 'text', 'version' => 'int',
+            'is_current' => 'bool', 'downloads_used' => 'int', 'uploaded_by' => 'text', 'uploaded_at' => 'int',
+            'created_at' => 'int', 'updated_at' => 'int', 'deleted' => 'bool',
+        ],
+        'product_files' => [
+            'id' => 'text', 'product_id' => 'text', 'title' => 'text', 'description' => 'text',
+            'file_name' => 'text', 'file_ext' => 'text', 'file_size' => 'int', 'file_data' => 'text',
+            'cover_image' => 'text', 'sort_order' => 'int',
+            'created_at' => 'int', 'updated_at' => 'int', 'deleted' => 'bool',
+        ],
+        'reviews' => [
+            'id' => 'text', 'product_id' => 'text', 'author' => 'text', 'rating' => 'float',
+            'comment' => 'text', 'approved' => 'bool',
+            'created_at' => 'int', 'updated_at' => 'int', 'deleted' => 'bool',
+        ],
+        'testimonials' => [
+            'id' => 'text', 'name' => 'text', 'role' => 'text', 'message' => 'text',
+            'rating' => 'float', 'photo' => 'text', 'date_ts' => 'int', 'sort_order' => 'int',
+            'visible' => 'bool', 'created_at' => 'int', 'updated_at' => 'int', 'deleted' => 'bool',
+        ],
+        'blog_posts' => [
+            'id' => 'text', 'title' => 'text', 'slug' => 'text', 'excerpt' => 'text',
+            'content' => 'text', 'category' => 'text', 'tags' => 'jsonb', 'author' => 'text',
+            'icon' => 'text', 'color' => 'text', 'image_url' => 'text', 'gallery' => 'jsonb',
+            'seo_title' => 'text', 'seo_description' => 'text', 'published' => 'bool', 'is_draft' => 'bool',
+            'created_at' => 'int', 'updated_at' => 'int', 'deleted' => 'bool',
+        ],
+        'messages' => [
+            'id' => 'text', 'name' => 'text', 'email' => 'text', 'subject' => 'text',
+            'message' => 'text', 'status' => 'text',
+            'created_at' => 'int', 'updated_at' => 'int', 'deleted' => 'bool',
+        ],
+        'message_replies' => [
+            'id' => 'text', 'message_id' => 'text', 'sender' => 'text', 'sender_name' => 'text',
+            'body' => 'text', 'created_ts' => 'int',
+            'created_at' => 'int', 'updated_at' => 'int', 'deleted' => 'bool',
+        ],
+        'users' => [
+            'id' => 'text', 'name' => 'text', 'first_name' => 'text', 'email' => 'text',
+            'phone' => 'text', 'photo' => 'text', 'country' => 'text', 'city' => 'text',
+            'password_hash' => 'text', 'role' => 'text', 'status' => 'text', 'reset_code' => 'text',
+            'must_reset' => 'bool', 'last_login_ts' => 'int', 'downloads_count' => 'int',
+            'created_at' => 'int', 'updated_at' => 'int', 'deleted' => 'bool',
+        ],
+        'notifications' => [
+            'id' => 'text', 'user_email' => 'text', 'title' => 'text', 'message' => 'text',
+            'link' => 'text', 'read' => 'bool', 'created_ts' => 'int',
+            'created_at' => 'int', 'updated_at' => 'int', 'deleted' => 'bool',
+        ],
+        'admin_logs' => [
+            'id' => 'text', 'admin_email' => 'text', 'action' => 'text', 'target' => 'text',
+            'details' => 'text', 'created_ts' => 'int',
+            'created_at' => 'int', 'updated_at' => 'int', 'deleted' => 'bool',
+        ],
+        'settings' => [
+            'id' => 'text', 'key' => 'text', 'value' => 'text', 'label' => 'text',
+            'created_at' => 'int', 'updated_at' => 'int', 'deleted' => 'bool',
+        ],
+    ];
+}
+
+function getPdo(): PDO {
+    $host = getenv('PGHOST') ?: '127.0.0.1';
+    $port = getenv('PGPORT') ?: '5432';
+    $dbname = getenv('PGDATABASE') ?: '';
+    $user = getenv('PGUSER') ?: '';
+    $password = getenv('PGPASSWORD') ?: '';
+    $sslRaw = strtolower(trim((string)(getenv('PGSSL') ?: 'false')));
+
+    if ($dbname === '' || $user === '') {
+        throw new RuntimeException('Configuration PostgreSQL manquante.');
+    }
+
+    $sslMode = ($sslRaw === 'true' || $sslRaw === 'require' || $sslRaw === '1') ? 'require' : 'disable';
+    $dsn = sprintf('pgsql:host=%s;port=%s;dbname=%s;sslmode=%s', $host, $port, $dbname, $sslMode);
+
+    return new PDO($dsn, $user, $password, [
+        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        PDO::ATTR_EMULATE_PREPARES => false,
+    ]);
+}
+
+function normalizeOutRow(array $row, array $colTypes): array {
+    foreach ($colTypes as $col => $type) {
+        if (!array_key_exists($col, $row) || $row[$col] === null) {
+            continue;
+        }
+        $val = $row[$col];
+        if ($type === 'jsonb') {
+            if (is_string($val)) {
+                $decoded = json_decode($val, true);
+                $row[$col] = is_array($decoded) ? $decoded : [];
+            }
+        } elseif ($type === 'bool') {
+            $row[$col] = ($val === true || $val === 't' || $val === 'true' || $val === 1 || $val === '1');
+        } elseif ($type === 'int') {
+            $row[$col] = is_numeric($val) ? (int)$val : 0;
+        } elseif ($type === 'float') {
+            $row[$col] = is_numeric($val) ? (float)$val : 0.0;
+        }
+    }
+    return $row;
+}
+
+function encodeInValue(string $type, $val) {
+    if ($val === null) {
+        return null;
+    }
+    if ($type === 'jsonb') {
+        $encoded = json_encode(is_array($val) ? $val : [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        return $encoded === false ? '[]' : $encoded;
+    }
+    if ($type === 'bool') {
+        return filter_var($val, FILTER_VALIDATE_BOOLEAN) ? 'true' : 'false';
+    }
+    if ($type === 'int') {
+        return is_numeric($val) ? (int)$val : 0;
+    }
+    if ($type === 'float') {
+        return is_numeric($val) ? (float)$val : 0.0;
+    }
+    return (string)$val;
+}
+
+function makeId(string $table): string {
+    $prefix = preg_replace('/[^a-z]/', '', substr($table, 0, 4)) ?: 'rec';
+    $ts = base_convert((string)(int)round(microtime(true) * 1000), 10, 36);
+    $rand = substr(bin2hex(random_bytes(4)), 0, 5);
+    return $prefix . '-' . $ts . '-' . $rand;
+}
+
+$schema = getSchema();
+$table = isset($_GET['__table']) ? trim((string)$_GET['__table']) : '';
+$id = isset($_GET['__id']) ? trim((string)$_GET['__id']) : '';
+
+if ($table === '' || !isset($schema[$table])) {
+    sendJson(400, ['error' => 'Table invalide']);
+}
+
+$colTypes = $schema[$table];
+$method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
+
+try {
+    $pdo = getPdo();
+    $nowMs = (int)round(microtime(true) * 1000);
+
+    if ($method === 'GET') {
+        if ($id !== '') {
+            $stmt = $pdo->prepare(sprintf(
+                'SELECT * FROM "%s" WHERE "id" = :id AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1',
+                $table
+            ));
+            $stmt->execute([':id' => $id]);
+            $row = $stmt->fetch();
+            if (!$row) {
+                sendJson(404, ['error' => 'Introuvable']);
+            }
+            sendJson(200, normalizeOutRow($row, $colTypes));
+        }
+
+        $limit = isset($_GET['limit']) ? (int)$_GET['limit'] : 100;
+        $limit = max(1, min(2000, $limit));
+        $stmt = $pdo->prepare(sprintf(
+            'SELECT * FROM "%s" WHERE ("deleted" = false OR "deleted" IS NULL) LIMIT :lim',
+            $table
+        ));
+        $stmt->bindValue(':lim', $limit, PDO::PARAM_INT);
+        $stmt->execute();
+        $rows = $stmt->fetchAll();
+        $normalized = array_map(static fn($r) => normalizeOutRow($r, $colTypes), $rows);
+        sendJson(200, ['data' => $normalized, 'total' => count($normalized)]);
+    }
+
+    if ($method === 'POST') {
+        $rawBody = file_get_contents('php://input');
+        $payload = ($rawBody !== false && $rawBody !== '') ? json_decode($rawBody, true) : [];
+        if (!is_array($payload)) {
+            sendJson(400, ['error' => 'Corps JSON invalide']);
+        }
+
+        $payload['id'] = !empty($payload['id']) ? (string)$payload['id'] : makeId($table);
+        $payload['created_at'] = !empty($payload['created_at']) ? $payload['created_at'] : $nowMs;
+        $payload['updated_at'] = $nowMs;
+        $payload['deleted'] = false;
+
+        $cols = [];
+        $placeholders = [];
+        $params = [];
+        foreach ($colTypes as $col => $type) {
+            if (array_key_exists($col, $payload) && $payload[$col] !== null) {
+                $cols[] = '"' . $col . '"';
+                $placeholders[] = ($type === 'jsonb') ? ('CAST(:' . $col . ' AS jsonb)') : (':' . $col);
+                $params[':' . $col] = encodeInValue($type, $payload[$col]);
+            }
+        }
+
+        $sql = sprintf(
+            'INSERT INTO "%s" (%s) VALUES (%s) RETURNING *',
+            $table,
+            implode(', ', $cols),
+            implode(', ', $placeholders)
+        );
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params);
+        $created = $stmt->fetch();
+        sendJson(201, $created ? normalizeOutRow($created, $colTypes) : []);
+    }
+
+    if ($method === 'PATCH' || $method === 'PUT') {
+        if ($id === '') {
+            sendJson(400, ['error' => 'Identifiant requis']);
+        }
+        $rawBody = file_get_contents('php://input');
+        $payload = ($rawBody !== false && $rawBody !== '') ? json_decode($rawBody, true) : [];
+        if (!is_array($payload)) {
+            sendJson(400, ['error' => 'Corps JSON invalide']);
+        }
+        unset($payload['id']);
+        $payload['updated_at'] = $nowMs;
+
+        $sets = [];
+        $params = [':__target_id' => $id];
+        foreach ($colTypes as $col => $type) {
+            if ($col === 'id') {
+                continue;
+            }
+            if (array_key_exists($col, $payload)) {
+                $sets[] = ($type === 'jsonb')
+                    ? sprintf('"%s" = CAST(:%s AS jsonb)', $col, $col)
+                    : sprintf('"%s" = :%s', $col, $col);
+                $params[':' . $col] = encodeInValue($type, $payload[$col]);
+            }
+        }
+
+        if (empty($sets)) {
+            sendJson(400, ['error' => 'Aucune donnée à mettre à jour']);
+        }
+
+        $sql = sprintf(
+            'UPDATE "%s" SET %s WHERE "id" = :__target_id RETURNING *',
+            $table,
+            implode(', ', $sets)
+        );
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params);
+        $updated = $stmt->fetch();
+        if (!$updated) {
+            sendJson(404, ['error' => 'Introuvable']);
+        }
+        sendJson(200, normalizeOutRow($updated, $colTypes));
+    }
+
+    if ($method === 'DELETE') {
+        if ($id === '') {
+            sendJson(400, ['error' => 'Identifiant requis']);
+        }
+        $stmt = $pdo->prepare(sprintf(
+            'UPDATE "%s" SET "deleted" = true, "updated_at" = :now_ts WHERE "id" = :id RETURNING "id"',
+            $table
+        ));
+        $stmt->execute([':now_ts' => $nowMs, ':id' => $id]);
+        if (!$stmt->fetch()) {
+            sendJson(404, ['error' => 'Introuvable']);
+        }
+        http_response_code(204);
+        exit;
+    }
+
+    sendJson(405, ['error' => 'Méthode non autorisée']);
+} catch (Throwable $e) {
+    error_log('[tables.php] Database error: ' . $e->getMessage());
+    sendJson(500, ['error' => 'Erreur serveur lors de l’accès à la base de données.']);
+}

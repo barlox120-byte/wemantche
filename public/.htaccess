@@ -1,0 +1,22 @@
+Options -MultiViews
+RewriteEngine On
+
+# Bloquer tout accès HTTP direct aux fichiers sensibles (.env, .htaccess, .git...)
+<FilesMatch "^\.(env|ht|git)">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>
+
+# Router les appels REST /tables/:table et /tables/:table/:id vers tables.php
+RewriteRule ^tables/([^/]+)/?$ tables.php?__table=$1 [QSA,L]
+RewriteRule ^tables/([^/]+)/([^/]+)/?$ tables.php?__table=$1&__id=$2 [QSA,L]
+
+# Fallback SPA React Router (hors fichiers et dossiers existants)
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^ index.html [L]
