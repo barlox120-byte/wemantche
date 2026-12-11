@@ -3,21 +3,8 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Layout } from '../components/Layout';
 import { useApp } from '../context/AppContext';
 import { API, fmtPrice, Store } from '../lib/api';
-import type { Deadline, DocType } from '../types';
-
-const FALLBACK_TYPES: DocType[] = [
-  { id: 'dt-expose', name: 'Exposé', icon: 'fa-chalkboard-user', fixed_price: 10000, page_threshold: 15, extra_page_fee: 500, min_pages: 1, max_pages: 30, sort_order: 1, active: true },
-  { id: 'dt-memoire', name: 'Mémoire', icon: 'fa-graduation-cap', fixed_price: 80000, page_threshold: 0, extra_page_fee: 0, min_pages: 30, max_pages: 200, sort_order: 2, active: true },
-  { id: 'dt-cv', name: 'CV', icon: 'fa-id-card', fixed_price: 5000, page_threshold: 0, extra_page_fee: 0, min_pages: 1, max_pages: 4, sort_order: 3, active: true },
-  { id: 'dt-autre', name: 'Autre', icon: 'fa-file-circle-question', fixed_price: 20000, page_threshold: 0, extra_page_fee: 0, min_pages: 1, max_pages: 150, sort_order: 4, active: true }
-];
-
-const FALLBACK_DEADLINES: Deadline[] = [
-  { id: 'dl-24h', label: '24 heures', icon: 'fa-bolt', fee_percent: 60, fee_fixed: 0, sort_order: 3, active: true },
-  { id: 'dl-72h', label: '72 heures', icon: 'fa-gauge-high', fee_percent: 30, fee_fixed: 0, sort_order: 5, active: true },
-  { id: 'dl-7j', label: '7 jours', icon: 'fa-regular fa-clock', fee_percent: 10, fee_fixed: 0, sort_order: 7, active: true },
-  { id: 'dl-10j', label: '10 jours', icon: 'fa-regular fa-calendar', fee_percent: 0, fee_fixed: 0, sort_order: 8, active: true }
-];
+import { SITE_DEADLINES, SITE_DOC_TYPES } from '../data/configuratorData';
+import type { DocType } from '../types';
 
 const EXTRAS_LIST = [
   { key: 'stats', label: 'Analyse statistique', price: 15000, icon: 'fa-chart-column' },
@@ -26,6 +13,11 @@ const EXTRAS_LIST = [
   { key: 'design', label: 'Mise en page premium', price: 7000, icon: 'fa-palette' }
 ];
 
+const DEFAULT_DEADLINE_IDX = Math.max(
+  0,
+  SITE_DEADLINES.findIndex(d => !(d.fee_percent > 0) && !(d.fee_fixed > 0))
+);
+
 export default function ConfigurateurPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -33,17 +25,25 @@ export default function ConfigurateurPage() {
   const { toast } = useApp();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const [docTypes, setDocTypes] = useState<DocType[]>([]);
-  const [deadlines, setDeadlines] = useState<Deadline[]>([]);
+  const docTypes = SITE_DOC_TYPES;
+  const deadlines = SITE_DEADLINES;
   const [step, setStep] = useState(1);
-  const [selectedDocType, setSelectedDocType] = useState<DocType | null>(null);
+  const [selectedDocType, setSelectedDocType] = useState<DocType | null>(() =>
+    requestedTypeId ? docTypes.find(d => d.id === requestedTypeId) || null : null
+  );
 
   const [subject, setSubject] = useState('');
   const [level, setLevel] = useState('Licence');
   const [schoolClass, setSchoolClass] = useState('6ème');
   const [language, setLanguage] = useState('Français');
-  const [pages, setPages] = useState(30);
-  const [deadlineIdx, setDeadlineIdx] = useState(0);
+  const [pages, setPages] = useState(() => {
+    const matched = requestedTypeId ? docTypes.find(d => d.id === requestedTypeId) : null;
+    if (!matched) return 30;
+    const min = Math.max(1, matched.min_pages || 1);
+    const max = Math.max(min, matched.max_pages || 150);
+    return Math.min(max, Math.max(min, matched.page_threshold || min));
+  });
+  const [deadlineIdx, setDeadlineIdx] = useState(DEFAULT_DEADLINE_IDX);
   const [format, setFormat] = useState('PDF + Word');
   const [extras, setExtras] = useState<string[]>([]);
 
@@ -59,31 +59,18 @@ export default function ConfigurateurPage() {
 
   useEffect(() => {
     document.title = 'Commande sur mesure — WEMANTCHE REDACTION';
-    Promise.all([API.list<DocType>('doc_types', { limit: 100 }), API.list<Deadline>('deadlines', { limit: 100 })])
-      .then(([dtRes, dlRes]) => {
-        const dts = (dtRes.data || []).filter(d => d.active && !d.deleted).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
-        const dls = (dlRes.data || []).filter(d => d.active && !d.deleted).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
-        const resolvedDts = dts.length ? dts : FALLBACK_TYPES;
-        setDocTypes(resolvedDts);
-        if (requestedTypeId) {
-          const matched = resolvedDts.find(d => d.id === requestedTypeId);
-          if (matched) {
-            setSelectedDocType(matched);
-            const min = Math.max(1, matched.min_pages || 1);
-            const max = Math.max(min, matched.max_pages || 150);
-            setPages(p => Math.min(max, Math.max(min, matched.page_threshold || min)));
-          }
-        }
-        const finalDls = dls.length ? dls : FALLBACK_DEADLINES;
-        setDeadlines(finalDls);
-        const defIdx = Math.max(0, finalDls.findIndex(d => !(d.fee_percent > 0) && !(d.fee_fixed > 0)));
-        setDeadlineIdx(defIdx);
-      })
-      .catch(() => {
-        setDocTypes(FALLBACK_TYPES);
-        setDeadlines(FALLBACK_DEADLINES);
-      });
-  }, [requestedTypeId]);
+  }, []);
+
+  useEffect(() => {
+    if (!requestedTypeId) return;
+    const matched = docTypes.find(d => d.id === requestedTypeId);
+    if (matched) {
+      setSelectedDocType(matched);
+      const min = Math.max(1, matched.min_pages || 1);
+      const max = Math.max(min, matched.max_pages || 150);
+      setPages(Math.min(max, Math.max(min, matched.page_threshold || min)));
+    }
+  }, [requestedTypeId, docTypes]);
 
   const selectDocType = (dt: DocType) => {
     setSelectedDocType(dt);
