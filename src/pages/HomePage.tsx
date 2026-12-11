@@ -524,27 +524,9 @@ export default function HomePage() {
         {testimonials.length > 0 && (
           <section className="section" id="testimonials-section">
             <div className="container">
-              <div className="section-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: 14, textAlign: 'left', maxWidth: '100%' }}>
-                <div>
-                  <span className="kicker">Témoignages</span>
-                  <h2>Ils nous font confiance</h2>
-                </div>
-                <div style={{ display: 'flex', gap: 10 }}>
-                  <button
-                    className="icon-btn"
-                    aria-label="Témoignages précédents"
-                    onClick={() => temTrackRef.current?.scrollBy({ left: -362, behavior: 'smooth' })}
-                  >
-                    <i className="fa-solid fa-chevron-left" />
-                  </button>
-                  <button
-                    className="icon-btn"
-                    aria-label="Témoignages suivants"
-                    onClick={() => temTrackRef.current?.scrollBy({ left: 362, behavior: 'smooth' })}
-                  >
-                    <i className="fa-solid fa-chevron-right" />
-                  </button>
-                </div>
+              <div className="section-head">
+                <span className="kicker">Témoignages</span>
+                <h2>Ils nous font confiance</h2>
               </div>
               <div
                 className="testimonials-track"
