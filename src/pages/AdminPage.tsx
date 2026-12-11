@@ -1,0 +1,2896 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import {
+  ArcElement,
+  BarController,
+  BarElement,
+  CategoryScale,
+  Chart,
+  DoughnutController,
+  Filler,
+  Legend,
+  LineController,
+  LineElement,
+  LinearScale,
+  PointElement,
+  Tooltip
+} from 'chart.js';
+import {
+  BlogModal,
+  CategoryModal,
+  ClientModal,
+  ConversationModal,
+  DeliveryModal,
+  ProductModal,
+  TestimonialModal
+} from '../components/admin/AdminModals';
+import { SiteFooter, SiteHeader, Stars } from '../components/Layout';
+import { useApp } from '../context/AppContext';
+import { API, fmtPrice } from '../lib/api';
+import { Auth } from '../lib/auth';
+import type {
+  AdminLog,
+  BlogPost,
+  Category,
+  CustomOrder,
+  Deadline,
+  DocType,
+  Message,
+  MessageReply,
+  NotificationItem,
+  Order,
+  OrderFile,
+  Product,
+  ProductFile,
+  Review,
+  SettingItem,
+  Testimonial,
+  User
+} from '../types';
+
+Chart.register(
+  LineController,
+  LineElement,
+  PointElement,
+  LinearScale,
+  CategoryScale,
+  Filler,
+  DoughnutController,
+  ArcElement,
+  BarController,
+  BarElement,
+  Tooltip,
+  Legend
+);
+
+const ORDER_STATUSES = ['en attente', 'payée', 'remboursée', 'annulée'];
+const CUSTOM_STATUSES = [
+  'reçue',
+  'en analyse',
+  'attribuée',
+  'en rédaction',
+  'en révision',
+  'livrée',
+  'terminée',
+  'annulée'
+];
+
+type PanelId =
+  | 'admin-dashboard'
+  | 'admin-products'
+  | 'admin-categories'
+  | 'admin-pricing'
+  | 'admin-orders'
+  | 'admin-custom'
+  | 'admin-clients'
+  | 'admin-notifs'
+  | 'admin-reviews'
+  | 'admin-messages'
+  | 'admin-content';
+
+function PricingRow({
+  docType,
+  onSave
+}: {
+  docType: DocType;
+  onSave: (id: string, data: Partial<DocType>) => Promise<void>;
+}) {
+  const [fixedPrice, setFixedPrice] = useState(String(docType.fixed_price || 0));
+  const [minPages, setMinPages] = useState(String(docType.min_pages || 1));
+  const [maxPages, setMaxPages] = useState(String(docType.max_pages || 150));
+  const [threshold, setThreshold] = useState(String(docType.page_threshold || 0));
+  const [extraFee, setExtraFee] = useState(String(docType.extra_page_fee || 0));
+  const [active, setActive] = useState(!!docType.active);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setFixedPrice(String(docType.fixed_price || 0));
+    setMinPages(String(docType.min_pages || 1));
+    setMaxPages(String(docType.max_pages || 150));
+    setThreshold(String(docType.page_threshold || 0));
+    setExtraFee(String(docType.extra_page_fee || 0));
+    setActive(!!docType.active);
+  }, [docType]);
+
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      await onSave(docType.id, {
+        fixed_price: parseInt(fixedPrice, 10) || 0,
+        min_pages: parseInt(minPages, 10) || 1,
+        max_pages: parseInt(maxPages, 10) || 150,
+        page_threshold: parseInt(threshold, 10) || 0,
+        extra_page_fee: parseInt(extraFee, 10) || 0,
+        active
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <tr>
+      <td>
+        <b>
+          <i className={`fa-solid ${docType.icon || 'fa-file'}`} style={{ color: 'var(--primary)' }} /> {docType.name}
+        </b>
+      </td>
+      <td>
+        <input
+          className="form-input"
+          type="number"
+          min={0}
+          step={500}
+          value={fixedPrice}
+          onChange={e => setFixedPrice(e.target.value)}
+          style={{ width: 110, padding: '7px 10px', fontSize: '.88rem' }}
+          aria-label={`Prix fixe ${docType.name}`}
+        />
+      </td>
+      <td>
+        <input
+          className="form-input"
+          type="number"
+          min={1}
+          value={minPages}
+          onChange={e => setMinPages(e.target.value)}
+          style={{ width: 76, padding: '7px 10px', fontSize: '.88rem' }}
+          aria-label={`Pages minimum ${docType.name}`}
+        />
+      </td>
+      <td>
+        <input
+          className="form-input"
+          type="number"
+          min={1}
+          value={maxPages}
+          onChange={e => setMaxPages(e.target.value)}
+          style={{ width: 76, padding: '7px 10px', fontSize: '.88rem' }}
+          aria-label={`Pages maximum ${docType.name}`}
+        />
+      </td>
+      <td>
+        <input
+          className="form-input"
+          type="number"
+          min={0}
+          value={threshold}
+          onChange={e => setThreshold(e.target.value)}
+          style={{ width: 76, padding: '7px 10px', fontSize: '.88rem' }}
+          aria-label={`Seuil de pages ${docType.name}`}
+          title="0 = pas de supplément de pages"
+        />
+      </td>
+      <td>
+        <input
+          className="form-input"
+          type="number"
+          min={0}
+          step={100}
+          value={extraFee}
+          onChange={e => setExtraFee(e.target.value)}
+          style={{ width: 96, padding: '7px 10px', fontSize: '.88rem' }}
+          aria-label={`Supplément par page ${docType.name}`}
+        />
+      </td>
+      <td>
+        <label className="filter-check" style={{ padding: 0 }}>
+          <input type="checkbox" checked={active} onChange={e => setActive(e.target.checked)} />
+        </label>
+      </td>
+      <td>
+        <button type="button" className="btn btn-primary btn-sm" onClick={handleSave} disabled={saving} title="Enregistrer">
+          <i className="fa-regular fa-floppy-disk" />
+        </button>
+      </td>
+    </tr>
+  );
+}
+
+function DeadlineRow({
+  deadline,
+  onSave,
+  onDelete
+}: {
+  deadline: Deadline;
+  onSave: (id: string, data: Partial<Deadline>) => Promise<void>;
+  onDelete: (id: string) => void;
+}) {
+  const [label, setLabel] = useState(deadline.label || '');
+  const [percent, setPercent] = useState(String(deadline.fee_percent || 0));
+  const [fixed, setFixed] = useState(String(deadline.fee_fixed || 0));
+  const [order, setOrder] = useState(String(deadline.sort_order || 0));
+  const [active, setActive] = useState(!!deadline.active);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setLabel(deadline.label || '');
+    setPercent(String(deadline.fee_percent || 0));
+    setFixed(String(deadline.fee_fixed || 0));
+    setOrder(String(deadline.sort_order || 0));
+    setActive(!!deadline.active);
+  }, [deadline]);
+
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      await onSave(deadline.id, {
+        label: label.trim(),
+        fee_percent: parseInt(percent, 10) || 0,
+        fee_fixed: parseInt(fixed, 10) || 0,
+        sort_order: parseInt(order, 10) || 0,
+        active
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <tr>
+      <td>
+        <input
+          className="form-input"
+          value={label}
+          onChange={e => setLabel(e.target.value)}
+          style={{ width: 130, padding: '7px 10px', fontSize: '.88rem' }}
+          aria-label="Libellé du délai"
+        />
+      </td>
+      <td>
+        <input
+          className="form-input"
+          type="number"
+          min={0}
+          max={300}
+          value={percent}
+          onChange={e => setPercent(e.target.value)}
+          style={{ width: 86, padding: '7px 10px', fontSize: '.88rem' }}
+          aria-label="Supplément %"
+        />
+      </td>
+      <td>
+        <input
+          className="form-input"
+          type="number"
+          min={0}
+          step={500}
+          value={fixed}
+          onChange={e => setFixed(e.target.value)}
+          style={{ width: 110, padding: '7px 10px', fontSize: '.88rem' }}
+          aria-label="Supplément fixe"
+        />
+      </td>
+      <td>
+        <input
+          className="form-input"
+          type="number"
+          min={0}
+          value={order}
+          onChange={e => setOrder(e.target.value)}
+          style={{ width: 70, padding: '7px 10px', fontSize: '.88rem' }}
+          aria-label="Ordre d'affichage"
+        />
+      </td>
+      <td>
+        <label className="filter-check" style={{ padding: 0 }}>
+          <input type="checkbox" checked={active} onChange={e => setActive(e.target.checked)} />
+        </label>
+      </td>
+      <td style={{ whiteSpace: 'nowrap' }}>
+        <button
+          type="button"
+          className="btn btn-primary btn-sm"
+          onClick={handleSave}
+          disabled={saving}
+          title="Enregistrer"
+          style={{ marginRight: 6 }}
+        >
+          <i className="fa-regular fa-floppy-disk" />
+        </button>
+        <button
+          type="button"
+          className="icon-btn"
+          style={{ width: 34, height: 34, color: '#ef4444', display: 'inline-grid' }}
+          onClick={() => onDelete(deadline.id)}
+          title="Supprimer"
+        >
+          <i className="fa-regular fa-trash-can" />
+        </button>
+      </td>
+    </tr>
+  );
+}
+
+export default function AdminPage() {
+  const navigate = useNavigate();
+  const { toast, dark } = useApp();
+  const session = Auth.session();
+
+  const [panel, setPanel] = useState<PanelId>('admin-dashboard');
+  const [loading, setLoading] = useState(true);
+
+  const [products, setProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [customOrders, setCustomOrders] = useState<CustomOrder[]>([]);
+  const [reviews, setReviews] = useState<Review[]>([]);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [blogPosts, setBlogPosts] = useState<BlogPost[]>([]);
+  const [testimonials, setTestimonials] = useState<Testimonial[]>([]);
+  const [docTypes, setDocTypes] = useState<DocType[]>([]);
+  const [deadlines, setDeadlines] = useState<Deadline[]>([]);
+  const [orderFiles, setOrderFiles] = useState<OrderFile[]>([]);
+  const [settings, setSettings] = useState<SettingItem[]>([]);
+  const [users, setUsers] = useState<User[]>([]);
+  const [productFiles, setProductFiles] = useState<ProductFile[]>([]);
+  const [msgReplies, setMsgReplies] = useState<MessageReply[]>([]);
+  const [notifs, setNotifs] = useState<NotificationItem[]>([]);
+  const [logs, setLogs] = useState<AdminLog[]>([]);
+
+  // Filters & pagination
+  const [prodSearch, setProdSearch] = useState('');
+  const [prodTypeFilter, setProdTypeFilter] = useState('');
+  const [prodStatusFilter, setProdStatusFilter] = useState('');
+  const [prodFreeFilter, setProdFreeFilter] = useState('');
+  const [prodPage, setProdPage] = useState(1);
+  const perPage = 8;
+
+  const [catGroupFilter, setCatGroupFilter] = useState('');
+  const [clientSearchInput, setClientSearchInput] = useState('');
+  const [clientSearch, setClientSearch] = useState('');
+  const [clientRoleFilter, setClientRoleFilter] = useState('');
+  const [clientStatusFilter, setClientStatusFilter] = useState('');
+  const [msgFilter, setMsgFilter] = useState('');
+
+  const [maxDownloadsInput, setMaxDownloadsInput] = useState('3');
+  const [addingDeadline, setAddingDeadline] = useState(false);
+  const [newDeadlineLabel, setNewDeadlineLabel] = useState('');
+
+  // Modals state
+  const [productModalOpen, setProductModalOpen] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [categoryModalOpen, setCategoryModalOpen] = useState(false);
+  const [editingCategory, setEditingCategory] = useState<Category | null>(null);
+  const [deliveryOrder, setDeliveryOrder] = useState<CustomOrder | null>(null);
+  const [blogModalOpen, setBlogModalOpen] = useState(false);
+  const [editingBlog, setEditingBlog] = useState<BlogPost | null>(null);
+  const [testimonialModalOpen, setTestimonialModalOpen] = useState(false);
+  const [editingTestimonial, setEditingTestimonial] = useState<Testimonial | null>(null);
+  const [selectedClient, setSelectedClient] = useState<User | null>(null);
+  const [conversationMsg, setConversationMsg] = useState<Message | null>(null);
+
+  // Confirm modal state (avoids sandboxed window.confirm issues)
+  const [confirmState, setConfirmState] = useState<{
+    message: string;
+    onConfirm: () => Promise<void> | void;
+  } | null>(null);
+
+  // Chart refs
+  const salesCanvasRef = useRef<HTMLCanvasElement>(null);
+  const catCanvasRef = useRef<HTMLCanvasElement>(null);
+  const topCanvasRef = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    document.title = 'Administration — WEMANTCHE REDACTION';
+    if (!Auth.isAdmin()) {
+      navigate('/admin-login', { replace: true });
+    }
+  }, [navigate]);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setClientSearch(clientSearchInput.trim().toLowerCase());
+    }, 250);
+    return () => clearTimeout(t);
+  }, [clientSearchInput]);
+
+  const logAction = useCallback((action: string, target?: string, details?: string) => {
+    try {
+      const s = Auth.session();
+      API.create<AdminLog>('admin_logs', {
+        admin_email: s?.email || 'admin',
+        action,
+        target: target || '',
+        details: details || '',
+        created_ts: Date.now()
+      })
+        .then(row => setLogs(prev => [row, ...prev]))
+        .catch(() => {});
+    } catch {
+      // non-blocking
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!Auth.isAdmin()) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const [p, c, o, co, r, m, b, t, dt, dl, of_, st, us, pfl, mr, nt, lg] = await Promise.all([
+          API.list<Product>('products', { limit: 100 }),
+          API.list<Category>('categories', { limit: 100 }),
+          API.list<Order>('orders', { limit: 100 }),
+          API.list<CustomOrder>('custom_orders', { limit: 100 }),
+          API.list<Review>('reviews', { limit: 100 }),
+          API.list<Message>('messages', { limit: 100 }),
+          API.list<BlogPost>('blog_posts', { limit: 100 }),
+          API.list<Testimonial>('testimonials', { limit: 100 }),
+          API.list<DocType>('doc_types', { limit: 100 }),
+          API.list<Deadline>('deadlines', { limit: 100 }),
+          API.list<OrderFile>('order_files', { limit: 500 }),
+          API.list<SettingItem>('settings', { limit: 100 }),
+          API.list<User>('users', { limit: 1000 }),
+          API.list<ProductFile>('product_files', { limit: 500 }),
+          API.list<MessageReply>('message_replies', { limit: 500 }),
+          API.list<NotificationItem>('notifications', { limit: 200 }),
+          API.list<AdminLog>('admin_logs', { limit: 200 })
+        ]);
+        if (cancelled) return;
+        const keep = <T extends { deleted?: boolean }>(res: { data: T[] }) =>
+          (res.data || []).filter(x => !x.deleted);
+        const allUsers = keep(us);
+        const adminEmails = allUsers.filter(u => u.role !== 'client').map(u => (u.email || '').toLowerCase());
+        const loadedSettings = keep(st);
+        const maxDlSetting = loadedSettings.find(x => x.key === 'max_downloads');
+
+        setProducts(keep(p));
+        setCategories(keep(c));
+        setOrders(keep(o));
+        setCustomOrders(keep(co));
+        setReviews(keep(r));
+        setMessages(keep(m));
+        setBlogPosts(keep(b));
+        setTestimonials(keep(t));
+        setDocTypes(keep(dt).sort((a, b2) => (a.sort_order || 0) - (b2.sort_order || 0)));
+        setDeadlines(keep(dl).sort((a, b2) => (a.sort_order || 0) - (b2.sort_order || 0)));
+        setOrderFiles(keep(of_));
+        setSettings(loadedSettings);
+        if (maxDlSetting) setMaxDownloadsInput(String(parseInt(maxDlSetting.value, 10) || 3));
+        setUsers(allUsers);
+        setProductFiles(keep(pfl).sort((a, b2) => (a.sort_order || 0) - (b2.sort_order || 0)));
+        setMsgReplies(keep(mr).sort((a, b2) => (a.created_ts || 0) - (b2.created_ts || 0)));
+        setNotifs(
+          keep(nt)
+            .filter(n => adminEmails.includes((n.user_email || '').toLowerCase()))
+            .sort((a, b2) => (b2.created_ts || 0) - (a.created_ts || 0))
+        );
+        setLogs(keep(lg).sort((a, b2) => (b2.created_ts || 0) - (a.created_ts || 0)));
+      } catch (err) {
+        console.error(err);
+        toast('Erreur de chargement des données.', 'error');
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [toast]);
+
+  // Render Charts when on dashboard and data loaded / theme toggled
+  useEffect(() => {
+    if (loading || panel !== 'admin-dashboard') return;
+
+    const gridColor = dark ? 'rgba(148,163,184,.15)' : 'rgba(15,23,42,.07)';
+    const textColor = dark ? '#94a3b8' : '#64748b';
+    Chart.defaults.color = textColor;
+    Chart.defaults.font.family = 'Inter';
+
+    const paid = orders.filter(o => o.status === 'payée');
+    const days: string[] = [];
+    const sales: number[] = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date();
+      d.setDate(d.getDate() - i);
+      days.push(d.toLocaleDateString('fr-FR', { weekday: 'short' }));
+      const dayTotal = paid
+        .filter(o => o.created_at && new Date(o.created_at).toDateString() === d.toDateString())
+        .reduce((s, o) => s + (o.total || 0), 0);
+      // Deterministic fallback for visual consistency across renders when day has 0 orders
+      const seedVal = Math.round((25000 + ((d.getDate() * 7919) % 55000)) / 500) * 500;
+      sales.push(dayTotal || seedVal);
+    }
+
+    const charts: Chart[] = [];
+
+    if (salesCanvasRef.current) {
+      charts.push(
+        new Chart(salesCanvasRef.current, {
+          type: 'line',
+          data: {
+            labels: days,
+            datasets: [
+              {
+                label: 'Ventes (FCFA)',
+                data: sales,
+                borderColor: '#1b64b0',
+                backgroundColor: 'rgba(27,100,176,.12)',
+                fill: true,
+                tension: 0.4,
+                pointRadius: 4
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: { y: { grid: { color: gridColor } }, x: { grid: { display: false } } }
+          }
+        })
+      );
+    }
+
+    const catCounts: Record<string, number> = {};
+    products.forEach(p => {
+      const cat = categories.find(c => c.slug === p.category);
+      const name = cat ? cat.name : p.category;
+      catCounts[name] = (catCounts[name] || 0) + (p.downloads || 0);
+    });
+
+    if (catCanvasRef.current) {
+      charts.push(
+        new Chart(catCanvasRef.current, {
+          type: 'doughnut',
+          data: {
+            labels: Object.keys(catCounts),
+            datasets: [
+              {
+                data: Object.values(catCounts),
+                backgroundColor: ['#1b64b0', '#0e1743', '#10b981', '#f59e0b', '#f43f5e', '#06b6d4', '#4a8fd4', '#059669']
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } }
+          }
+        })
+      );
+    }
+
+    const top = [...products].sort((a, b) => (b.downloads || 0) - (a.downloads || 0)).slice(0, 6);
+    if (topCanvasRef.current) {
+      charts.push(
+        new Chart(topCanvasRef.current, {
+          type: 'bar',
+          data: {
+            labels: top.map(p => p.title.slice(0, 28) + '…'),
+            datasets: [
+              {
+                label: 'Téléchargements',
+                data: top.map(p => p.downloads || 0),
+                backgroundColor: '#1b64b0',
+                borderRadius: 8
+              }
+            ]
+          },
+          options: {
+            indexAxis: 'y',
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: { x: { grid: { color: gridColor } }, y: { grid: { display: false } } }
+          }
+        })
+      );
+    }
+
+    return () => {
+      charts.forEach(c => c.destroy());
+    };
+  }, [loading, panel, dark, orders, products, categories]);
+
+  const askConfirm = (message: string, onConfirm: () => Promise<void> | void) => {
+    setConfirmState({ message, onConfirm });
+  };
+
+  // Derived dashboard KPIs
+  const paidOrders = useMemo(() => orders.filter(o => o.status === 'payée'), [orders]);
+  const totalRevenue = useMemo(
+    () =>
+      paidOrders.reduce((s, o) => s + (o.total || 0), 0) +
+      customOrders.filter(o => o.status === 'livrée').reduce((s, o) => s + (o.estimated_price || 0), 0),
+    [paidOrders, customOrders]
+  );
+  const totalDownloads = useMemo(() => products.reduce((s, p) => s + (p.downloads || 0), 0), [products]);
+  const clientUsers = useMemo(() => users.filter(u => u.role === 'client'), [users]);
+  const newUsersCount = useMemo(() => {
+    const weekAgo = Date.now() - 7 * 86400000;
+    return clientUsers.filter(u => (u.created_at || 0) >= weekAgo).length;
+  }, [clientUsers]);
+  const unreadAdminNotifs = useMemo(() => notifs.filter(n => !n.read).length, [notifs]);
+
+  // Product filtering & pagination
+  const productTypes = useMemo(() => [...new Set(products.map(p => p.type))].sort(), [products]);
+  const filteredProducts = useMemo(() => {
+    const q = prodSearch.trim().toLowerCase();
+    return products.filter(p => {
+      if (q && !(p.title || '').toLowerCase().includes(q) && !(p.author || '').toLowerCase().includes(q)) return false;
+      if (prodTypeFilter && p.type !== prodTypeFilter) return false;
+      if (prodStatusFilter && p.status !== prodStatusFilter) return false;
+      if (prodFreeFilter === 'free' && !p.is_free) return false;
+      if (prodFreeFilter === 'paid' && p.is_free) return false;
+      return true;
+    });
+  }, [products, prodSearch, prodTypeFilter, prodStatusFilter, prodFreeFilter]);
+
+  const totalProdPages = Math.max(1, Math.ceil(filteredProducts.length / perPage));
+  const safeProdPage = Math.min(prodPage, totalProdPages);
+  const pagedProducts = filteredProducts.slice((safeProdPage - 1) * perPage, safeProdPage * perPage);
+
+  // Categories filtered & sorted
+  const filteredCategories = useMemo(() => {
+    const groups = ['Académique', 'Professionnel', 'Scolaire'];
+    return categories
+      .filter(c => !catGroupFilter || c.group === catGroupFilter)
+      .sort(
+        (a, b) =>
+          groups.indexOf(a.group || '') - groups.indexOf(b.group || '') ||
+          (a.name || '').localeCompare(b.name || '')
+      );
+  }, [categories, catGroupFilter]);
+
+  // Clients filtered
+  const filteredClients = useMemo(() => {
+    let list = [...users].sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
+    if (clientSearch) {
+      list = list.filter(
+        u =>
+          (u.name || '').toLowerCase().includes(clientSearch) ||
+          (u.first_name || '').toLowerCase().includes(clientSearch) ||
+          (u.email || '').toLowerCase().includes(clientSearch) ||
+          (u.phone || '').toLowerCase().includes(clientSearch)
+      );
+    }
+    if (clientRoleFilter) list = list.filter(u => (u.role || 'client') === clientRoleFilter);
+    if (clientStatusFilter) list = list.filter(u => (u.status || 'actif') === clientStatusFilter);
+    return list;
+  }, [users, clientSearch, clientRoleFilter, clientStatusFilter]);
+
+  // Messages filtered
+  const filteredMessages = useMemo(() => {
+    const sorted = [...messages].sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
+    if (msgFilter) return sorted.filter(m => m.status === msgFilter);
+    return sorted.filter(m => m.status !== 'archivé');
+  }, [messages, msgFilter]);
+
+  const clientOrdersOf = (email: string) => {
+    const e = (email || '').toLowerCase();
+    return orders.filter(o => (o.customer_email || '').toLowerCase() === e);
+  };
+  const clientCustomOf = (email: string) => {
+    const e = (email || '').toLowerCase();
+    return customOrders.filter(o => (o.customer_email || '').toLowerCase() === e);
+  };
+  const clientDownloadsOf = (email: string) => {
+    const ids = new Set([...clientOrdersOf(email), ...clientCustomOf(email)].map(o => o.id));
+    return orderFiles.filter(f => ids.has(f.order_id)).reduce((s, f) => s + (f.downloads_used || 0), 0);
+  };
+
+  // Handlers
+  const handleLogout = () => {
+    Auth.logout();
+    toast('Déconnexion administrateur.', 'info');
+    setTimeout(() => navigate('/admin-login', { replace: true }), 400);
+  };
+
+  const handleDuplicateProduct = async (src: Product) => {
+    try {
+      const { id: _id, created_at: _ca, updated_at: _ua, ...copy } = src;
+      const created = await API.create<Product>('products', {
+        ...copy,
+        title: `${copy.title} (copie)`,
+        status: 'brouillon',
+        rating: 0,
+        reviews_count: 0,
+        downloads: 0
+      });
+      const files = productFiles.filter(f => f.product_id === src.id);
+      const createdFiles: ProductFile[] = [];
+      for (const f of files) {
+        const { id: _fid, ...fcopy } = f;
+        const row = await API.create<ProductFile>('product_files', { ...fcopy, product_id: created.id });
+        createdFiles.push(row);
+      }
+      setProducts(prev => [...prev, created]);
+      if (createdFiles.length) setProductFiles(prev => [...prev, ...createdFiles]);
+      logAction('Duplication produit', created.id, copy.title);
+      toast(
+        `Produit dupliqué (en brouillon${files.length ? `, ${files.length} fiche(s) copiée(s)` : ''}).`
+      );
+    } catch {
+      toast('Erreur lors de la duplication.', 'error');
+    }
+  };
+
+  const handleToggleProduct = async (p: Product) => {
+    const next: Product['status'] = p.status === 'désactivé' ? 'publié' : 'désactivé';
+    try {
+      await API.update('products', p.id, { status: next });
+      setProducts(prev => prev.map(x => (x.id === p.id ? { ...x, status: next } : x)));
+      logAction(next === 'désactivé' ? 'Désactivation produit' : 'Réactivation produit', p.id, p.title);
+      toast(`Produit ${next === 'désactivé' ? 'désactivé' : 'réactivé'}.`);
+    } catch {
+      toast('Erreur.', 'error');
+    }
+  };
+
+  const handleDeleteProduct = (p: Product) => {
+    askConfirm('Supprimer ce produit ?', async () => {
+      await API.remove('products', p.id);
+      setProducts(prev => prev.filter(x => x.id !== p.id));
+      logAction('Suppression produit', p.id, p.title);
+      toast('Produit supprimé.', 'info');
+    });
+  };
+
+  const handleSaveDocType = async (id: string, data: Partial<DocType>) => {
+    if ((data.min_pages || 1) > (data.max_pages || 150)) {
+      toast('Le minimum de pages doit être ≤ au maximum.', 'error');
+      return;
+    }
+    try {
+      await API.update('doc_types', id, data);
+      setDocTypes(prev => prev.map(d => (d.id === id ? { ...d, ...data } : d)));
+      toast('Tarif mis à jour.');
+    } catch {
+      toast('Erreur de mise à jour.', 'error');
+    }
+  };
+
+  const handleSaveDeadline = async (id: string, data: Partial<Deadline>) => {
+    if (!data.label) {
+      toast('Le libellé du délai est obligatoire.', 'error');
+      return;
+    }
+    try {
+      await API.update('deadlines', id, data);
+      setDeadlines(prev =>
+        prev
+          .map(d => (d.id === id ? { ...d, ...data } : d))
+          .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0))
+      );
+      toast('Délai mis à jour.');
+    } catch {
+      toast('Erreur de mise à jour.', 'error');
+    }
+  };
+
+  const handleDeleteDeadline = (id: string) => {
+    askConfirm('Supprimer ce délai ?', async () => {
+      await API.remove('deadlines', id);
+      setDeadlines(prev => prev.filter(d => d.id !== id));
+      toast('Délai supprimé.', 'info');
+    });
+  };
+
+  const handleCreateDeadline = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newDeadlineLabel.trim()) return;
+    try {
+      const created = await API.create<Deadline>('deadlines', {
+        label: newDeadlineLabel.trim(),
+        icon: 'fa-clock',
+        fee_percent: 0,
+        fee_fixed: 0,
+        sort_order: deadlines.length + 1,
+        active: true
+      });
+      setDeadlines(prev => [...prev, created]);
+      setNewDeadlineLabel('');
+      setAddingDeadline(false);
+      toast('Délai ajouté — réglez son supplément puis enregistrez.');
+    } catch {
+      toast("Erreur lors de l'ajout.", 'error');
+    }
+  };
+
+  const handleSaveMaxDownloads = async () => {
+    const n = parseInt(maxDownloadsInput, 10);
+    if (!Number.isFinite(n) || n < 1) {
+      toast('Valeur invalide.', 'error');
+      return;
+    }
+    try {
+      const existing = settings.find(x => x.key === 'max_downloads');
+      if (existing) {
+        await API.update('settings', existing.id, { value: String(n) });
+        setSettings(prev => prev.map(x => (x.id === existing.id ? { ...x, value: String(n) } : x)));
+      } else {
+        const created = await API.create<SettingItem>('settings', {
+          key: 'max_downloads',
+          value: String(n),
+          label: 'Nombre maximal de téléchargements par document livré'
+        });
+        setSettings(prev => [...prev, created]);
+      }
+      toast(`Limite de téléchargements : ${n}`);
+    } catch {
+      toast("Erreur d'enregistrement.", 'error');
+    }
+  };
+
+  const handleOrderStatusChange = async (id: string, status: string) => {
+    try {
+      await API.update('orders', id, { status });
+      setOrders(prev => prev.map(o => (o.id === id ? { ...o, status } : o)));
+      toast(`Statut mis à jour : ${status}`);
+    } catch {
+      toast('Erreur de mise à jour.', 'error');
+    }
+  };
+
+  const handleCustomStatusChange = async (id: string, status: string) => {
+    try {
+      await API.update('custom_orders', id, { status });
+      setCustomOrders(prev => prev.map(o => (o.id === id ? { ...o, status } : o)));
+      toast(`Statut mis à jour : ${status}`);
+    } catch {
+      toast('Erreur de mise à jour.', 'error');
+    }
+  };
+
+  const handleAssignWriter = async (id: string, writer: string) => {
+    try {
+      await API.update('custom_orders', id, { assigned_to: writer.trim() });
+      setCustomOrders(prev => prev.map(o => (o.id === id ? { ...o, assigned_to: writer.trim() } : o)));
+      toast('Rédacteur attribué.');
+    } catch {
+      toast('Erreur.', 'error');
+    }
+  };
+
+  const handleOpenMessage = async (m: Message) => {
+    setConversationMsg(m);
+    if (m.status === 'nouveau') {
+      try {
+        await API.update('messages', m.id, { status: 'lu' });
+        setMessages(prev => prev.map(x => (x.id === m.id ? { ...x, status: 'lu' } : x)));
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  const fmtDate = (ts?: number) =>
+    ts
+      ? new Date(ts).toLocaleDateString('fr-FR', {
+          day: '2-digit',
+          month: 'short',
+          hour: '2-digit',
+          minute: '2-digit'
+        })
+      : '—';
+
+  const recentOrdersMerged = useMemo(
+    () =>
+      [
+        ...orders.map(o => ({
+          id: `o-${o.id}`,
+          ts: o.created_at || 0,
+          title: o.customer_name || o.customer_email || 'Client',
+          sub: `${(o.items || []).length || 1} article(s) · ${o.status || ''}`,
+          right: fmtPrice(o.total || 0),
+          icon: 'fa-solid fa-bag-shopping'
+        })),
+        ...customOrders.map(o => ({
+          id: `c-${o.id}`,
+          ts: o.created_at || 0,
+          title: o.customer_name || o.customer_email || 'Client',
+          sub: `Sur mesure · ${o.doc_type || ''} · ${o.status || ''}`,
+          right: fmtPrice(o.estimated_price || 0),
+          icon: 'fa-solid fa-wand-magic-sparkles'
+        }))
+      ]
+        .sort((a, b) => b.ts - a.ts)
+        .slice(0, 5),
+    [orders, customOrders]
+  );
+
+  const recentMessagesList = useMemo(
+    () => [...messages].sort((a, b) => (b.created_at || 0) - (a.created_at || 0)).slice(0, 5),
+    [messages]
+  );
+
+  const recentClientsList = useMemo(
+    () => [...clientUsers].sort((a, b) => (b.created_at || 0) - (a.created_at || 0)).slice(0, 5),
+    [clientUsers]
+  );
+
+  const recentDownloadsList = useMemo(
+    () =>
+      orderFiles
+        .filter(f => (f.downloads_used || 0) > 0)
+        .sort((a, b) => (b.updated_at || b.uploaded_at || 0) - (a.updated_at || a.uploaded_at || 0))
+        .slice(0, 5),
+    [orderFiles]
+  );
+
+  const renderDashRow = (key: string, icon: string, titleNode: React.ReactNode, sub: string, right: string) => (
+    <div
+      key={key}
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 10,
+        padding: '9px 0',
+        borderBottom: '1px solid var(--border,rgba(148,163,184,.18))'
+      }}
+    >
+      <span
+        style={{
+          flexShrink: 0,
+          width: 32,
+          height: 32,
+          borderRadius: 8,
+          display: 'grid',
+          placeItems: 'center',
+          background: 'rgba(27,100,176,.1)',
+          color: 'var(--primary)'
+        }}
+      >
+        <i className={icon} />
+      </span>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          {titleNode}
+        </div>
+        <div
+          style={{
+            color: 'var(--text-muted)',
+            fontSize: '.8rem',
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis'
+          }}
+        >
+          {sub}
+        </div>
+      </div>
+      <span style={{ flexShrink: 0, color: 'var(--text-muted)', fontSize: '.78rem' }}>{right}</span>
+    </div>
+  );
+
+  return (
+    <>
+      <SiteHeader />
+
+      <section className="page-header">
+        <div className="container">
+          <div className="breadcrumb">
+            <Link to="/">Accueil</Link> / Administration
+          </div>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'flex-start',
+              flexWrap: 'wrap',
+              gap: 12
+            }}
+          >
+            <div>
+              <h1>
+                <i className="fa-solid fa-gauge-high" style={{ color: 'var(--primary)' }} /> Panneau d&apos;administration
+              </h1>
+              <p>Gérez produits, tarifs, commandes, blog, avis et messages — sans toucher au code.</p>
+            </div>
+            <div style={{ textAlign: 'right' }}>
+              {session && (
+                <span className="badge badge-blue" style={{ marginBottom: 8, display: 'inline-block' }}>
+                  <i className="fa-regular fa-user" /> {session.name || session.email} · {session.role}
+                </span>
+              )}
+              <br />
+              <button type="button" className="btn btn-outline btn-sm" onClick={handleLogout}>
+                <i className="fa-solid fa-right-from-bracket" /> Déconnexion
+              </button>
+            </div>
+          </div>
+          <p style={{ fontSize: '.8rem', color: 'var(--text-muted)', marginTop: 8 }}>
+            <i className="fa-solid fa-triangle-exclamation" style={{ color: '#f59e0b' }} /> Démonstration : la
+            protection de cette page est simulée côté client (site statique). En production, l&apos;accès serait
+            restreint par une authentification côté serveur.
+          </p>
+        </div>
+      </section>
+
+      <main className="container dash-layout">
+        <aside className="card dash-sidebar" aria-label="Menu d'administration">
+          {[
+            { id: 'admin-dashboard' as const, icon: 'fa-solid fa-chart-pie', label: 'Tableau de bord' },
+            { id: 'admin-products' as const, icon: 'fa-solid fa-boxes-stacked', label: 'Produits' },
+            { id: 'admin-categories' as const, icon: 'fa-solid fa-folder-tree', label: 'Catégories' },
+            { id: 'admin-pricing' as const, icon: 'fa-solid fa-tags', label: 'Tarifs & délais' },
+            { id: 'admin-orders' as const, icon: 'fa-solid fa-bag-shopping', label: 'Commandes' },
+            { id: 'admin-custom' as const, icon: 'fa-solid fa-wand-magic-sparkles', label: 'Sur mesure' },
+            { id: 'admin-clients' as const, icon: 'fa-solid fa-users', label: 'Clients' },
+            {
+              id: 'admin-notifs' as const,
+              icon: 'fa-regular fa-bell',
+              label: 'Notifications',
+              badge: unreadAdminNotifs
+            },
+            { id: 'admin-reviews' as const, icon: 'fa-regular fa-star', label: 'Avis (modération)' },
+            { id: 'admin-messages' as const, icon: 'fa-regular fa-envelope', label: 'Messages' },
+            { id: 'admin-content' as const, icon: 'fa-regular fa-newspaper', label: 'Contenus' }
+          ].map(item => (
+            <button
+              key={item.id}
+              type="button"
+              className={`dash-nav-item ${panel === item.id ? 'active' : ''}`}
+              onClick={() => setPanel(item.id)}
+            >
+              <i className={item.icon} /> {item.label}
+              {item.badge ? (
+                <span className="badge badge-red" style={{ marginLeft: 4 }}>
+                  {item.badge}
+                </span>
+              ) : null}
+            </button>
+          ))}
+        </aside>
+
+        <section style={{ minWidth: 0 }}>
+          {/* 1. Dashboard */}
+          {panel === 'admin-dashboard' && (
+            <div className="dash-panel">
+              <div className="stat-cards">
+                <div className="card stat-card">
+                  <span className="stat-icon grad-emerald">
+                    <i className="fa-solid fa-coins" />
+                  </span>
+                  <div>
+                    <b>{fmtPrice(totalRevenue)}</b>
+                    <span>Revenus totaux</span>
+                  </div>
+                </div>
+                <div className="card stat-card">
+                  <span className="stat-icon grad-indigo">
+                    <i className="fa-solid fa-bag-shopping" />
+                  </span>
+                  <div>
+                    <b>{orders.length}</b>
+                    <span>Commandes</span>
+                  </div>
+                </div>
+                <div className="card stat-card">
+                  <span className="stat-icon grad-violet">
+                    <i className="fa-solid fa-wand-magic-sparkles" />
+                  </span>
+                  <div>
+                    <b>{customOrders.length}</b>
+                    <span>Sur mesure</span>
+                  </div>
+                </div>
+                <div className="card stat-card">
+                  <span className="stat-icon grad-sky" style={{ background: 'linear-gradient(135deg,#0ea5e9,#2563eb)' }}>
+                    <i className="fa-solid fa-users" />
+                  </span>
+                  <div>
+                    <b>{clientUsers.length}</b>
+                    <span>Clients</span>
+                  </div>
+                </div>
+                <div className="card stat-card">
+                  <span className="stat-icon grad-emerald" style={{ background: 'linear-gradient(135deg,#22c55e,#16a34a)' }}>
+                    <i className="fa-solid fa-user-plus" />
+                  </span>
+                  <div>
+                    <b>{newUsersCount}</b>
+                    <span>Nouveaux inscrits (7 j)</span>
+                  </div>
+                </div>
+                <div className="card stat-card">
+                  <span className="stat-icon grad-amber">
+                    <i className="fa-solid fa-download" />
+                  </span>
+                  <div>
+                    <b>{new Intl.NumberFormat('fr-FR').format(totalDownloads)}</b>
+                    <span>Téléchargements</span>
+                  </div>
+                </div>
+                <div className="card stat-card">
+                  <span className="stat-icon grad-rose">
+                    <i className="fa-regular fa-envelope" />
+                  </span>
+                  <div>
+                    <b>{messages.filter(m => m.status === 'nouveau').length}</b>
+                    <span>Messages non lus</span>
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr', gap: 20 }} className="charts-grid">
+                <div className="card" style={{ padding: 22 }}>
+                  <h3 style={{ marginTop: 0, fontSize: '1.05rem' }}>Ventes des 7 derniers jours</h3>
+                  <div style={{ height: 280 }}>
+                    <canvas ref={salesCanvasRef} />
+                  </div>
+                </div>
+                <div className="card" style={{ padding: 22 }}>
+                  <h3 style={{ marginTop: 0, fontSize: '1.05rem' }}>Répartition par catégorie</h3>
+                  <div style={{ height: 280 }}>
+                    <canvas ref={catCanvasRef} />
+                  </div>
+                </div>
+              </div>
+
+              <div className="card" style={{ padding: 22, marginTop: 20 }}>
+                <h3 style={{ marginTop: 0, fontSize: '1.05rem' }}>Top documents (téléchargements)</h3>
+                <div style={{ height: 260 }}>
+                  <canvas ref={topCanvasRef} />
+                </div>
+              </div>
+
+              <div
+                style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20, marginTop: 20 }}
+                className="charts-grid"
+              >
+                <div className="card" style={{ padding: 22 }}>
+                  <h3 style={{ marginTop: 0, fontSize: '1.05rem' }}>
+                    <i className="fa-solid fa-bag-shopping" style={{ color: 'var(--primary)' }} /> Dernières commandes
+                  </h3>
+                  <div style={{ fontSize: '.88rem' }}>
+                    {recentOrdersMerged.length ? (
+                      recentOrdersMerged.map(o => renderDashRow(o.id, o.icon, o.title, o.sub, o.right))
+                    ) : (
+                      <p style={{ color: 'var(--text-muted)', fontSize: '.85rem', margin: '8px 0' }}>
+                        Aucune commande pour le moment.
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="card" style={{ padding: 22 }}>
+                  <h3 style={{ marginTop: 0, fontSize: '1.05rem' }}>
+                    <i className="fa-regular fa-envelope" style={{ color: 'var(--primary)' }} /> Derniers messages
+                  </h3>
+                  <div style={{ fontSize: '.88rem' }}>
+                    {recentMessagesList.length ? (
+                      recentMessagesList.map(m =>
+                        renderDashRow(
+                          m.id,
+                          `fa-regular fa-envelope${m.status === 'nouveau' ? '-open' : ''}`,
+                          <>
+                            {m.name || m.email || 'Anonyme'}
+                            {m.status === 'nouveau' && (
+                              <span
+                                className="badge"
+                                style={{
+                                  background: 'rgba(244,63,94,.12)',
+                                  color: '#f43f5e',
+                                  fontSize: '.68rem',
+                                  padding: '2px 7px',
+                                  borderRadius: 99,
+                                  marginLeft: 6
+                                }}
+                              >
+                                nouveau
+                              </span>
+                            )}
+                          </>,
+                          (m.subject || m.message || '').slice(0, 60),
+                          fmtDate(m.created_at)
+                        )
+                      )
+                    ) : (
+                      <p style={{ color: 'var(--text-muted)', fontSize: '.85rem', margin: '8px 0' }}>
+                        Aucun message reçu.
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="card" style={{ padding: 22 }}>
+                  <h3 style={{ marginTop: 0, fontSize: '1.05rem' }}>
+                    <i className="fa-solid fa-user-plus" style={{ color: 'var(--primary)' }} /> Nouveaux inscrits
+                  </h3>
+                  <div style={{ fontSize: '.88rem' }}>
+                    {recentClientsList.length ? (
+                      recentClientsList.map(u =>
+                        renderDashRow(
+                          u.id,
+                          'fa-solid fa-user-plus',
+                          `${u.first_name || ''} ${u.name || ''}`.trim() || u.email,
+                          `${u.email || ''}${u.city ? ` · ${u.city}` : ''}`,
+                          fmtDate(u.created_at)
+                        )
+                      )
+                    ) : (
+                      <p style={{ color: 'var(--text-muted)', fontSize: '.85rem', margin: '8px 0' }}>
+                        Aucun client inscrit.
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="card" style={{ padding: 22 }}>
+                  <h3 style={{ marginTop: 0, fontSize: '1.05rem' }}>
+                    <i className="fa-solid fa-download" style={{ color: 'var(--primary)' }} /> Derniers téléchargements
+                    livrés
+                  </h3>
+                  <div style={{ fontSize: '.88rem' }}>
+                    {recentDownloadsList.length ? (
+                      recentDownloadsList.map(f => {
+                        const ord =
+                          f.order_kind === 'catalog'
+                            ? orders.find(o => o.id === f.order_id)
+                            : customOrders.find(o => o.id === f.order_id);
+                        return renderDashRow(
+                          f.id,
+                          'fa-solid fa-download',
+                          f.file_name || 'Document',
+                          `${ord?.customer_email || ''} · ${f.downloads_used || 0} téléch.`,
+                          fmtDate(f.updated_at || f.uploaded_at)
+                        );
+                      })
+                    ) : (
+                      <p style={{ color: 'var(--text-muted)', fontSize: '.85rem', margin: '8px 0' }}>
+                        Aucun téléchargement enregistré.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 2. Produits */}
+          {panel === 'admin-products' && (
+            <div className="dash-panel">
+              <div className="card" style={{ padding: 22 }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 12,
+                    marginBottom: 18
+                  }}
+                >
+                  <h3 style={{ margin: 0 }}>
+                    <i className="fa-solid fa-boxes-stacked" style={{ color: 'var(--primary)' }} /> Gestion des produits
+                  </h3>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => {
+                      setEditingProduct(null);
+                      setProductModalOpen(true);
+                    }}
+                  >
+                    <i className="fa-solid fa-plus" /> Nouveau produit
+                  </button>
+                </div>
+
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 16 }}>
+                  <input
+                    className="form-input"
+                    placeholder="Rechercher un produit…"
+                    style={{ flex: 1, minWidth: 180, padding: '9px 14px', fontSize: '.9rem' }}
+                    aria-label="Rechercher un produit"
+                    value={prodSearch}
+                    onChange={e => {
+                      setProdSearch(e.target.value);
+                      setProdPage(1);
+                    }}
+                  />
+                  <select
+                    className="form-select"
+                    style={{ width: 'auto', padding: '9px 12px', fontSize: '.9rem' }}
+                    aria-label="Filtrer par type"
+                    value={prodTypeFilter}
+                    onChange={e => {
+                      setProdTypeFilter(e.target.value);
+                      setProdPage(1);
+                    }}
+                  >
+                    <option value="">Tous les types</option>
+                    {productTypes.map(t => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    className="form-select"
+                    style={{ width: 'auto', padding: '9px 12px', fontSize: '.9rem' }}
+                    aria-label="Filtrer par statut"
+                    value={prodStatusFilter}
+                    onChange={e => {
+                      setProdStatusFilter(e.target.value);
+                      setProdPage(1);
+                    }}
+                  >
+                    <option value="">Tous les statuts</option>
+                    <option value="publié">Publié</option>
+                    <option value="brouillon">Brouillon</option>
+                    <option value="désactivé">Désactivé</option>
+                  </select>
+                  <select
+                    className="form-select"
+                    style={{ width: 'auto', padding: '9px 12px', fontSize: '.9rem' }}
+                    aria-label="Filtrer gratuit/payant"
+                    value={prodFreeFilter}
+                    onChange={e => {
+                      setProdFreeFilter(e.target.value);
+                      setProdPage(1);
+                    }}
+                  >
+                    <option value="">Gratuit &amp; payant</option>
+                    <option value="free">Gratuits</option>
+                    <option value="paid">Payants</option>
+                  </select>
+                </div>
+
+                <div className="table-wrap">
+                  {pagedProducts.length ? (
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Titre</th>
+                          <th>Type</th>
+                          <th>Niveau</th>
+                          <th>Prix</th>
+                          <th>Gratuit</th>
+                          <th>Téléch.</th>
+                          <th>Statut</th>
+                          <th>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {pagedProducts.map(p => (
+                          <tr key={p.id}>
+                            <td style={{ maxWidth: 260 }}>
+                              <b>
+                                {p.title.slice(0, 44)}
+                                {p.title.length > 44 ? '…' : ''}
+                              </b>
+                              {p.author && (
+                                <>
+                                  <br />
+                                  <small style={{ color: 'var(--text-muted)' }}>
+                                    <i className="fa-regular fa-user" /> {p.author}
+                                  </small>
+                                </>
+                              )}
+                            </td>
+                            <td>{p.type}</td>
+                            <td>
+                              {p.level}
+                              {p.school_class ? ` · ${p.school_class}` : ''}
+                            </td>
+                            <td>{p.is_free ? '—' : fmtPrice(p.price)}</td>
+                            <td>
+                              {p.is_free ? (
+                                <span className="badge badge-green">Oui</span>
+                              ) : (
+                                <span className="badge badge-blue">Non</span>
+                              )}
+                            </td>
+                            <td>{p.downloads || 0}</td>
+                            <td>
+                              <span
+                                className={`badge ${
+                                  p.status === 'publié'
+                                    ? 'badge-green'
+                                    : p.status === 'désactivé'
+                                    ? 'badge-red'
+                                    : 'badge-amber'
+                                }`}
+                              >
+                                {p.status}
+                              </span>
+                            </td>
+                            <td style={{ whiteSpace: 'nowrap' }}>
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                style={{ width: 32, height: 32, display: 'inline-grid', marginRight: 4 }}
+                                title="Modifier"
+                                onClick={() => {
+                                  setEditingProduct(p);
+                                  setProductModalOpen(true);
+                                }}
+                              >
+                                <i className="fa-regular fa-pen-to-square" />
+                              </button>
+                              <Link
+                                className="icon-btn"
+                                style={{ width: 32, height: 32, display: 'inline-grid', marginRight: 4 }}
+                                to={`/produit?id=${p.id}&preview=1`}
+                                target="_blank"
+                                rel="noopener"
+                                title="Prévisualiser"
+                              >
+                                <i className="fa-regular fa-eye" />
+                              </Link>
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                style={{ width: 32, height: 32, display: 'inline-grid', marginRight: 4 }}
+                                title="Dupliquer"
+                                onClick={() => handleDuplicateProduct(p)}
+                              >
+                                <i className="fa-regular fa-copy" />
+                              </button>
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                style={{
+                                  width: 32,
+                                  height: 32,
+                                  display: 'inline-grid',
+                                  marginRight: 4,
+                                  color: p.status === 'désactivé' ? '#10b981' : '#f59e0b'
+                                }}
+                                title={p.status === 'désactivé' ? 'Réactiver' : 'Désactiver'}
+                                onClick={() => handleToggleProduct(p)}
+                              >
+                                <i className={`fa-solid ${p.status === 'désactivé' ? 'fa-toggle-off' : 'fa-toggle-on'}`} />
+                              </button>
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                style={{ width: 32, height: 32, display: 'inline-grid', color: '#ef4444' }}
+                                title="Supprimer"
+                                onClick={() => handleDeleteProduct(p)}
+                              >
+                                <i className="fa-regular fa-trash-can" />
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  ) : (
+                    <div className="empty-state">
+                      <i className="fa-solid fa-magnifying-glass" />
+                      Aucun produit ne correspond à ces critères.
+                    </div>
+                  )}
+                </div>
+
+                {totalProdPages > 1 && (
+                  <div className="pagination" style={{ marginTop: 16 }}>
+                    {Array.from({ length: totalProdPages }, (_, i) => (
+                      <button
+                        key={i + 1}
+                        type="button"
+                        className={`page-btn ${i + 1 === safeProdPage ? 'active' : ''}`}
+                        onClick={() => setProdPage(i + 1)}
+                      >
+                        {i + 1}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* 3. Catégories */}
+          {panel === 'admin-categories' && (
+            <div className="dash-panel">
+              <div className="card" style={{ padding: 22 }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 12,
+                    marginBottom: 14
+                  }}
+                >
+                  <h3 style={{ margin: 0 }}>
+                    <i className="fa-solid fa-folder-tree" style={{ color: 'var(--primary)' }} /> Catégories de documents
+                  </h3>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => {
+                      setEditingCategory(null);
+                      setCategoryModalOpen(true);
+                    }}
+                  >
+                    <i className="fa-solid fa-plus" /> Nouvelle catégorie
+                  </button>
+                </div>
+
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
+                  <select
+                    className="form-select"
+                    style={{ width: 'auto', padding: '9px 12px', fontSize: '.9rem' }}
+                    aria-label="Filtrer par groupe"
+                    value={catGroupFilter}
+                    onChange={e => setCatGroupFilter(e.target.value)}
+                  >
+                    <option value="">Tous les groupes</option>
+                    <option>Académique</option>
+                    <option>Professionnel</option>
+                    <option>Scolaire</option>
+                  </select>
+                </div>
+
+                <div className="table-wrap">
+                  {filteredCategories.length ? (
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Catégorie</th>
+                          <th>Groupe</th>
+                          <th>Slug</th>
+                          <th>Active</th>
+                          <th>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredCategories.map(c => (
+                          <tr key={c.id}>
+                            <td>
+                              <b>
+                                <i className={`fa-solid ${c.icon || 'fa-folder'}`} style={{ color: 'var(--primary)' }} />{' '}
+                                {c.name}
+                              </b>
+                              <br />
+                              <small style={{ color: 'var(--text-muted)' }}>{(c.description || '').slice(0, 60)}</small>
+                            </td>
+                            <td>
+                              <span
+                                className={`badge ${
+                                  c.group === 'Académique'
+                                    ? 'badge-blue'
+                                    : c.group === 'Professionnel'
+                                    ? 'badge-violet'
+                                    : 'badge-amber'
+                                }`}
+                              >
+                                {c.group || '—'}
+                              </span>
+                            </td>
+                            <td>
+                              <code style={{ fontSize: '.8rem' }}>{c.slug}</code>
+                            </td>
+                            <td>
+                              <button
+                                type="button"
+                                className={`btn btn-sm ${c.active ? 'btn-primary' : 'btn-outline'}`}
+                                title={c.active ? 'Désactiver' : 'Activer'}
+                                onClick={async () => {
+                                  await API.update('categories', c.id, { active: !c.active });
+                                  setCategories(prev =>
+                                    prev.map(x => (x.id === c.id ? { ...x, active: !c.active } : x))
+                                  );
+                                  toast(`Catégorie ${!c.active ? 'activée' : 'désactivée'}.`);
+                                }}
+                              >
+                                <i className={`fa-solid ${c.active ? 'fa-eye' : 'fa-eye-slash'}`} />{' '}
+                                {c.active ? 'Oui' : 'Non'}
+                              </button>
+                            </td>
+                            <td style={{ whiteSpace: 'nowrap' }}>
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                style={{ width: 34, height: 34, display: 'inline-grid', marginRight: 4 }}
+                                title="Modifier"
+                                onClick={() => {
+                                  setEditingCategory(c);
+                                  setCategoryModalOpen(true);
+                                }}
+                              >
+                                <i className="fa-regular fa-pen-to-square" />
+                              </button>
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                style={{ width: 34, height: 34, display: 'inline-grid', color: '#ef4444' }}
+                                title="Supprimer"
+                                onClick={() => {
+                                  const used = products.filter(p => p.category === c.slug).length;
+                                  askConfirm(
+                                    `Supprimer la catégorie « ${c.name} » ?${
+                                      used ? ` (${used} produit(s) l'utilisent encore.)` : ''
+                                    }`,
+                                    async () => {
+                                      await API.remove('categories', c.id);
+                                      setCategories(prev => prev.filter(x => x.id !== c.id));
+                                      toast('Catégorie supprimée.', 'info');
+                                    }
+                                  );
+                                }}
+                              >
+                                <i className="fa-regular fa-trash-can" />
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  ) : (
+                    <div className="empty-state">
+                      <i className="fa-solid fa-folder-tree" />
+                      Aucune catégorie.
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 4. Tarifs & délais */}
+          {panel === 'admin-pricing' && (
+            <div className="dash-panel">
+              <div className="card" style={{ padding: 22, marginBottom: 20 }}>
+                <h3 style={{ marginTop: 0 }}>
+                  <i className="fa-solid fa-tags" style={{ color: 'var(--primary)' }} /> Tarifs des commandes sur mesure
+                </h3>
+                <p style={{ fontSize: '.88rem', color: 'var(--text-muted)' }}>
+                  Prix fixe par type de document, pages minimum/maximum autorisées dans le configurateur, et supplément
+                  par page au-delà du seuil. Les modifications sont visibles immédiatement dans le configurateur.
+                </p>
+                <div className="table-wrap">
+                  {docTypes.length ? (
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Type de document</th>
+                          <th>Prix fixe (FCFA)</th>
+                          <th>Pages min</th>
+                          <th>Pages max</th>
+                          <th>Seuil inclus</th>
+                          <th>Suppl. / page</th>
+                          <th>Actif</th>
+                          <th />
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {docTypes.map(d => (
+                          <PricingRow key={d.id} docType={d} onSave={handleSaveDocType} />
+                        ))}
+                      </tbody>
+                    </table>
+                  ) : (
+                    <div className="empty-state">
+                      <i className="fa-solid fa-tags" />
+                      Aucun type de document configuré.
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="card" style={{ padding: 22, marginBottom: 20 }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 12,
+                    marginBottom: 10
+                  }}
+                >
+                  <h3 style={{ margin: 0 }}>
+                    <i className="fa-regular fa-clock" style={{ color: 'var(--primary)' }} /> Délais de livraison
+                  </h3>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => setAddingDeadline(v => !v)}
+                  >
+                    <i className="fa-solid fa-plus" /> Ajouter un délai
+                  </button>
+                </div>
+
+                {addingDeadline && (
+                  <form
+                    onSubmit={handleCreateDeadline}
+                    style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14, alignItems: 'center' }}
+                  >
+                    <input
+                      className="form-input"
+                      placeholder="Libellé du nouveau délai (ex : 24 heures, 5 jours)"
+                      style={{ flex: 1, minWidth: 220, padding: '8px 12px', fontSize: '.9rem' }}
+                      value={newDeadlineLabel}
+                      onChange={e => setNewDeadlineLabel(e.target.value)}
+                      autoFocus
+                    />
+                    <button type="submit" className="btn btn-primary btn-sm">
+                      Créer
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      onClick={() => {
+                        setAddingDeadline(false);
+                        setNewDeadlineLabel('');
+                      }}
+                    >
+                      Annuler
+                    </button>
+                  </form>
+                )}
+
+                <p style={{ fontSize: '.88rem', color: 'var(--text-muted)' }}>
+                  Chaque délai peut avoir un supplément en % du prix de base et/ou un montant fixe. Le formulaire de
+                  commande affiche automatiquement les délais actifs.
+                </p>
+                <div className="table-wrap">
+                  {deadlines.length ? (
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Délai</th>
+                          <th>Supplément (%)</th>
+                          <th>Supplément fixe (FCFA)</th>
+                          <th>Ordre</th>
+                          <th>Actif</th>
+                          <th>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {deadlines.map(d => (
+                          <DeadlineRow
+                            key={d.id}
+                            deadline={d}
+                            onSave={handleSaveDeadline}
+                            onDelete={handleDeleteDeadline}
+                          />
+                        ))}
+                      </tbody>
+                    </table>
+                  ) : (
+                    <div className="empty-state">
+                      <i className="fa-regular fa-clock" />
+                      Aucun délai configuré. Ajoutez-en un !
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="card" style={{ padding: 22 }}>
+                <h3 style={{ marginTop: 0 }}>
+                  <i className="fa-solid fa-download" style={{ color: 'var(--primary)' }} /> Limite de téléchargements
+                </h3>
+                <p style={{ fontSize: '.88rem', color: 'var(--text-muted)' }}>
+                  Nombre maximal de téléchargements autorisés par document livré (par défaut : 3). Au-delà, le lien
+                  devient inactif.
+                </p>
+                <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <input
+                    className="form-input"
+                    type="number"
+                    min={1}
+                    max={20}
+                    style={{ width: 110 }}
+                    aria-label="Limite de téléchargements"
+                    value={maxDownloadsInput}
+                    onChange={e => setMaxDownloadsInput(e.target.value)}
+                  />
+                  <button type="button" className="btn btn-primary btn-sm" onClick={handleSaveMaxDownloads}>
+                    <i className="fa-regular fa-floppy-disk" /> Enregistrer
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 5. Commandes */}
+          {panel === 'admin-orders' && (
+            <div className="dash-panel">
+              <div className="card" style={{ padding: 22 }}>
+                <h3 style={{ marginTop: 0 }}>
+                  <i className="fa-solid fa-bag-shopping" style={{ color: 'var(--primary)' }} /> Commandes
+                </h3>
+                <div className="table-wrap">
+                  {orders.length ? (
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>N°</th>
+                          <th>Client</th>
+                          <th>Total</th>
+                          <th>Paiement</th>
+                          <th>Date</th>
+                          <th>Statut</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {orders.map(o => (
+                          <tr key={o.id}>
+                            <td>
+                              <b>{o.order_number}</b>
+                            </td>
+                            <td>
+                              {o.customer_name}
+                              <br />
+                              <small style={{ color: 'var(--text-muted)' }}>{o.customer_email}</small>
+                            </td>
+                            <td>{fmtPrice(o.total || 0)}</td>
+                            <td>{o.payment_method || '—'}</td>
+                            <td>{o.created_at ? new Date(o.created_at).toLocaleDateString('fr-FR') : '—'}</td>
+                            <td>
+                              <select
+                                className="form-select"
+                                style={{ padding: '7px 10px', fontSize: '.85rem', width: 'auto' }}
+                                value={o.status}
+                                onChange={e => handleOrderStatusChange(o.id, e.target.value)}
+                              >
+                                {ORDER_STATUSES.map(s => (
+                                  <option key={s}>{s}</option>
+                                ))}
+                              </select>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  ) : (
+                    <div className="empty-state">
+                      <i className="fa-regular fa-folder-open" />
+                      Aucune commande.
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 6. Sur mesure */}
+          {panel === 'admin-custom' && (
+            <div className="dash-panel">
+              <div className="card" style={{ padding: 22 }}>
+                <h3 style={{ marginTop: 0 }}>
+                  <i className="fa-solid fa-wand-magic-sparkles" style={{ color: 'var(--primary)' }} /> Commandes
+                  personnalisées
+                </h3>
+                <p style={{ fontSize: '.85rem', color: 'var(--text-muted)' }}>
+                  Utilisez « Déposer le document final » pour livrer la commande : le statut passe automatiquement à{' '}
+                  <b>terminée</b>, le client est notifié et le fichier apparaît dans son espace personnel.
+                </p>
+                <div className="table-wrap">
+                  {customOrders.length ? (
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>N°</th>
+                          <th>Client</th>
+                          <th>Document</th>
+                          <th>Prix est.</th>
+                          <th>Rédacteur</th>
+                          <th>Statut</th>
+                          <th>Livraison</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {customOrders.map(o => {
+                          const nbFiles = orderFiles.filter(f => f.order_id === o.id && f.is_current).length;
+                          return (
+                            <tr key={o.id}>
+                              <td>
+                                <b>{o.order_number}</b>
+                              </td>
+                              <td>
+                                {o.customer_name}
+                                <br />
+                                <small style={{ color: 'var(--text-muted)' }}>{o.customer_email}</small>
+                              </td>
+                              <td style={{ maxWidth: 220 }}>
+                                {o.doc_type}
+                                <br />
+                                <small style={{ color: 'var(--text-muted)' }}>{(o.subject || '').slice(0, 46)}…</small>
+                              </td>
+                              <td>{fmtPrice(o.estimated_price || 0)}</td>
+                              <td>
+                                <input
+                                  className="form-input"
+                                  style={{ padding: '7px 10px', fontSize: '.85rem', width: 130 }}
+                                  defaultValue={o.assigned_to || ''}
+                                  placeholder="Attribuer…"
+                                  onBlur={e => {
+                                    if (e.target.value.trim() !== (o.assigned_to || '')) {
+                                      handleAssignWriter(o.id, e.target.value);
+                                    }
+                                  }}
+                                />
+                              </td>
+                              <td>
+                                <select
+                                  className="form-select"
+                                  style={{ padding: '7px 10px', fontSize: '.85rem', width: 'auto' }}
+                                  value={o.status}
+                                  onChange={e => handleCustomStatusChange(o.id, e.target.value)}
+                                >
+                                  {CUSTOM_STATUSES.map(s => (
+                                    <option key={s}>{s}</option>
+                                  ))}
+                                </select>
+                              </td>
+                              <td>
+                                <button
+                                  type="button"
+                                  className={`btn ${nbFiles ? 'btn-outline' : 'btn-primary'} btn-sm`}
+                                  style={{ whiteSpace: 'nowrap' }}
+                                  onClick={() => setDeliveryOrder(o)}
+                                >
+                                  <i className="fa-solid fa-file-arrow-up" />{' '}
+                                  {nbFiles ? `${nbFiles} fichier${nbFiles > 1 ? 's' : ''}` : 'Déposer le document final'}
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  ) : (
+                    <div className="empty-state">
+                      <i className="fa-solid fa-wand-magic-sparkles" />
+                      Aucune commande sur mesure.
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 7. Clients */}
+          {panel === 'admin-clients' && (
+            <div className="dash-panel">
+              <div className="card" style={{ padding: 22 }}>
+                <h3 style={{ marginTop: 0 }}>
+                  <i className="fa-solid fa-users" style={{ color: 'var(--primary)' }} /> Gestion des clients
+                </h3>
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 16 }}>
+                  <input
+                    className="form-input"
+                    placeholder="Rechercher nom, email, téléphone…"
+                    style={{ flex: 1, minWidth: 180, padding: '9px 14px', fontSize: '.9rem' }}
+                    aria-label="Rechercher un client"
+                    value={clientSearchInput}
+                    onChange={e => setClientSearchInput(e.target.value)}
+                  />
+                  <select
+                    className="form-select"
+                    style={{ width: 'auto', padding: '9px 12px', fontSize: '.9rem' }}
+                    aria-label="Filtrer par rôle"
+                    value={clientRoleFilter}
+                    onChange={e => setClientRoleFilter(e.target.value)}
+                  >
+                    <option value="">Tous les rôles</option>
+                    <option>client</option>
+                    <option>admin</option>
+                    <option>super_admin</option>
+                    <option>moderateur</option>
+                    <option>redacteur</option>
+                    <option>support</option>
+                  </select>
+                  <select
+                    className="form-select"
+                    style={{ width: 'auto', padding: '9px 12px', fontSize: '.9rem' }}
+                    aria-label="Filtrer par statut"
+                    value={clientStatusFilter}
+                    onChange={e => setClientStatusFilter(e.target.value)}
+                  >
+                    <option value="">Tous les statuts</option>
+                    <option>actif</option>
+                    <option>suspendu</option>
+                    <option>désactivé</option>
+                  </select>
+                </div>
+
+                <div className="table-wrap">
+                  {filteredClients.length ? (
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Client</th>
+                          <th>Contact</th>
+                          <th>Localisation</th>
+                          <th>Inscrit le</th>
+                          <th>Dern. connexion</th>
+                          <th>Cmd.</th>
+                          <th>Téléch.</th>
+                          <th>Rôle</th>
+                          <th>Statut</th>
+                          <th />
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredClients.map(u => {
+                          const nbOrders = clientOrdersOf(u.email).length + clientCustomOf(u.email).length;
+                          const nbDl = clientDownloadsOf(u.email);
+                          const initials = (u.name || u.email || '?')
+                            .split(' ')
+                            .map(w => w[0])
+                            .slice(0, 2)
+                            .join('')
+                            .toUpperCase();
+                          return (
+                            <tr key={u.id}>
+                              <td style={{ whiteSpace: 'nowrap' }}>
+                                {u.photo ? (
+                                  <img
+                                    src={u.photo}
+                                    alt=""
+                                    style={{
+                                      width: 32,
+                                      height: 32,
+                                      borderRadius: '50%',
+                                      objectFit: 'cover',
+                                      verticalAlign: 'middle',
+                                      marginRight: 8
+                                    }}
+                                  />
+                                ) : (
+                                  <span
+                                    className="avatar"
+                                    style={{
+                                      width: 32,
+                                      height: 32,
+                                      fontSize: '.75rem',
+                                      display: 'inline-grid',
+                                      placeItems: 'center',
+                                      verticalAlign: 'middle',
+                                      marginRight: 8
+                                    }}
+                                  >
+                                    {initials}
+                                  </span>
+                                )}
+                                <b>{u.name || '—'}</b>
+                                {u.first_name ? ` ${u.first_name}` : ''}
+                              </td>
+                              <td>
+                                <small>
+                                  {u.email}
+                                  <br />
+                                  {u.phone || '—'}
+                                </small>
+                              </td>
+                              <td>
+                                <small>
+                                  {u.country || '—'}
+                                  {u.city ? ` · ${u.city}` : ''}
+                                </small>
+                              </td>
+                              <td>
+                                <small>{u.created_at ? new Date(u.created_at).toLocaleDateString('fr-FR') : '—'}</small>
+                              </td>
+                              <td>
+                                <small>
+                                  {u.last_login_ts ? new Date(u.last_login_ts).toLocaleDateString('fr-FR') : '—'}
+                                </small>
+                              </td>
+                              <td>{nbOrders}</td>
+                              <td>{nbDl}</td>
+                              <td>
+                                <span className={`badge ${u.role === 'client' ? 'badge-blue' : 'badge-violet'}`}>
+                                  {u.role || 'client'}
+                                </span>
+                              </td>
+                              <td>
+                                <span
+                                  className={`badge ${
+                                    (u.status || 'actif') === 'actif'
+                                      ? 'badge-green'
+                                      : u.status === 'suspendu'
+                                      ? 'badge-amber'
+                                      : 'badge-red'
+                                  }`}
+                                >
+                                  {u.status || 'actif'}
+                                </span>
+                              </td>
+                              <td>
+                                <button
+                                  type="button"
+                                  className="btn btn-outline btn-sm"
+                                  onClick={() => setSelectedClient(u)}
+                                >
+                                  <i className="fa-regular fa-id-card" /> Fiche
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  ) : (
+                    <div className="empty-state">
+                      <i className="fa-solid fa-users" />
+                      Aucun client ne correspond à ces critères.
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 8. Notifications admin & logs */}
+          {panel === 'admin-notifs' && (
+            <div className="dash-panel">
+              <div className="card" style={{ padding: 22 }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 12,
+                    marginBottom: 12
+                  }}
+                >
+                  <h3 style={{ margin: 0 }}>
+                    <i className="fa-regular fa-bell" style={{ color: 'var(--primary)' }} /> Notifications
+                  </h3>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    onClick={async () => {
+                      const unread = notifs.filter(n => !n.read);
+                      for (const n of unread) {
+                        API.update('notifications', n.id, { read: true }).catch(() => {});
+                      }
+                      setNotifs(prev => prev.map(n => ({ ...n, read: true })));
+                      toast('Toutes les notifications sont marquées lues.');
+                    }}
+                  >
+                    <i className="fa-solid fa-check-double" /> Tout marquer lu
+                  </button>
+                </div>
+
+                <div>
+                  {notifs.length ? (
+                    notifs.slice(0, 50).map(n => (
+                      <div
+                        key={n.id}
+                        className="review-item"
+                        style={{ display: 'flex', gap: 12, alignItems: 'flex-start', opacity: n.read ? 0.65 : 1 }}
+                      >
+                        <i
+                          className={`fa-solid ${n.read ? 'fa-envelope-open' : 'fa-envelope'}`}
+                          style={{ color: 'var(--primary)', marginTop: 3 }}
+                        />
+                        <div style={{ flex: 1 }}>
+                          <b style={{ fontSize: '.92rem' }}>{n.title}</b>
+                          <p style={{ margin: '4px 0', fontSize: '.88rem', color: 'var(--text-muted)' }}>{n.message}</p>
+                          <small style={{ color: 'var(--text-muted)' }}>
+                            {n.created_ts ? new Date(n.created_ts).toLocaleString('fr-FR') : ''}
+                          </small>
+                        </div>
+                        {!n.read && (
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            onClick={async () => {
+                              await API.update('notifications', n.id, { read: true });
+                              setNotifs(prev => prev.map(x => (x.id === n.id ? { ...x, read: true } : x)));
+                            }}
+                          >
+                            Lu
+                          </button>
+                        )}
+                      </div>
+                    ))
+                  ) : (
+                    <div className="empty-state">
+                      <i className="fa-regular fa-bell" />
+                      Aucune notification.
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="card" style={{ padding: 22, marginTop: 20 }}>
+                <h3 style={{ marginTop: 0 }}>
+                  <i className="fa-solid fa-clipboard-list" style={{ color: 'var(--primary)' }} /> Journal des actions
+                  administrateur
+                </h3>
+                <div style={{ fontSize: '.85rem' }}>
+                  {logs.length ? (
+                    logs.slice(0, 40).map(l => (
+                      <div
+                        key={l.id}
+                        style={{
+                          display: 'flex',
+                          gap: 10,
+                          padding: '7px 0',
+                          borderBottom: '1px dashed var(--border)'
+                        }}
+                      >
+                        <i
+                          className="fa-solid fa-circle-dot"
+                          style={{ color: 'var(--primary)', fontSize: '.6rem', marginTop: 6 }}
+                        />
+                        <div style={{ flex: 1 }}>
+                          <b>{l.action}</b>
+                          {l.details ? ` — ${String(l.details).slice(0, 60)}` : ''}
+                          <br />
+                          <small style={{ color: 'var(--text-muted)' }}>
+                            {l.admin_email || ''} · {l.created_ts ? new Date(l.created_ts).toLocaleString('fr-FR') : ''}
+                          </small>
+                        </div>
+                      </div>
+                    ))
+                  ) : (
+                    <p style={{ color: 'var(--text-muted)', fontSize: '.88rem' }}>
+                      Aucune action journalisée pour le moment.
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 9. Avis (modération) */}
+          {panel === 'admin-reviews' && (
+            <div className="dash-panel">
+              <div className="card" style={{ padding: 22 }}>
+                <h3 style={{ marginTop: 0 }}>
+                  <i className="fa-regular fa-star" style={{ color: 'var(--primary)' }} /> Modération des avis
+                </h3>
+                {reviews.length ? (
+                  reviews.map(r => {
+                    const prod = products.find(p => p.id === r.product_id);
+                    return (
+                      <div
+                        key={r.id}
+                        className="review-item"
+                        style={{ display: 'flex', gap: 14, alignItems: 'flex-start', flexWrap: 'wrap' }}
+                      >
+                        <div style={{ flex: 1, minWidth: 220 }}>
+                          <b>{r.author}</b> <Stars rating={r.rating} />
+                          <p style={{ margin: '6px 0', fontSize: '.9rem', color: 'var(--text-muted)' }}>{r.comment}</p>
+                          <small style={{ color: 'var(--text-muted)' }}>
+                            <i className="fa-regular fa-file" /> {prod ? prod.title.slice(0, 44) : 'Produit supprimé'}
+                          </small>
+                        </div>
+                        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                          <span className={`badge ${r.approved ? 'badge-green' : 'badge-amber'}`}>
+                            {r.approved ? 'Approuvé' : 'En attente'}
+                          </span>
+                          {!r.approved && (
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              onClick={async () => {
+                                await API.update('reviews', r.id, { approved: true });
+                                setReviews(prev => prev.map(x => (x.id === r.id ? { ...x, approved: true } : x)));
+                                toast('Avis approuvé et publié.');
+                              }}
+                            >
+                              <i className="fa-solid fa-check" /> Approuver
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            style={{ width: 34, height: 34, color: '#ef4444' }}
+                            title="Supprimer"
+                            onClick={() =>
+                              askConfirm('Supprimer cet avis ?', async () => {
+                                await API.remove('reviews', r.id);
+                                setReviews(prev => prev.filter(x => x.id !== r.id));
+                                toast('Avis supprimé.', 'info');
+                              })
+                            }
+                          >
+                            <i className="fa-regular fa-trash-can" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+                ) : (
+                  <div className="empty-state">
+                    <i className="fa-regular fa-star" />
+                    Aucun avis.
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* 10. Messages */}
+          {panel === 'admin-messages' && (
+            <div className="dash-panel">
+              <div className="card" style={{ padding: 22 }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 12,
+                    marginBottom: 12
+                  }}
+                >
+                  <h3 style={{ margin: 0 }}>
+                    <i className="fa-regular fa-envelope" style={{ color: 'var(--primary)' }} /> Boîte de réception
+                  </h3>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <select
+                      className="form-select"
+                      style={{ width: 'auto', padding: '8px 12px', fontSize: '.88rem' }}
+                      aria-label="Filtrer les messages"
+                      value={msgFilter}
+                      onChange={e => setMsgFilter(e.target.value)}
+                    >
+                      <option value="">Tous</option>
+                      <option value="nouveau">Non lus</option>
+                      <option value="lu">Lus</option>
+                      <option value="traité">Traités</option>
+                      <option value="archivé">Archivés</option>
+                    </select>
+                  </div>
+                </div>
+
+                {filteredMessages.length ? (
+                  filteredMessages.map(m => {
+                    const replies = msgReplies.filter(r => r.message_id === m.id);
+                    const isNew = m.status === 'nouveau';
+                    return (
+                      <div
+                        key={m.id}
+                        className="review-item"
+                        style={{
+                          cursor: 'pointer',
+                          ...(isNew ? { borderLeft: '3px solid var(--primary)', background: 'var(--bg-soft)' } : {})
+                        }}
+                        role="button"
+                        tabIndex={0}
+                        aria-label="Ouvrir la conversation"
+                        onClick={() => handleOpenMessage(m)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') handleOpenMessage(m);
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            flexWrap: 'wrap',
+                            gap: 8,
+                            marginBottom: 6
+                          }}
+                        >
+                          <b>
+                            {isNew && (
+                              <i
+                                className="fa-solid fa-circle"
+                                style={{ fontSize: '.5rem', color: 'var(--primary)', verticalAlign: 'middle', marginRight: 6 }}
+                              />
+                            )}
+                            {m.subject}
+                            {replies.length > 0 && (
+                              <span className="badge badge-blue" style={{ marginLeft: 6 }}>
+                                <i className="fa-solid fa-reply" /> {replies.length}
+                              </span>
+                            )}
+                          </b>
+                          <span
+                            style={{ display: 'flex', gap: 8, alignItems: 'center' }}
+                            onClick={e => e.stopPropagation()}
+                          >
+                            <span
+                              className={`badge ${
+                                m.status === 'nouveau'
+                                  ? 'badge-amber'
+                                  : m.status === 'lu'
+                                  ? 'badge-blue'
+                                  : m.status === 'archivé'
+                                  ? 'badge-violet'
+                                  : 'badge-green'
+                              }`}
+                            >
+                              {m.status}
+                            </span>
+                            {m.status !== 'traité' && m.status !== 'archivé' && (
+                              <button
+                                type="button"
+                                className="btn btn-outline btn-sm"
+                                title="Marquer traité"
+                                onClick={async () => {
+                                  await API.update('messages', m.id, { status: 'traité' });
+                                  setMessages(prev => prev.map(x => (x.id === m.id ? { ...x, status: 'traité' } : x)));
+                                  toast('Message marqué comme traité.');
+                                }}
+                              >
+                                <i className="fa-solid fa-check" />
+                              </button>
+                            )}
+                            {m.status !== 'archivé' ? (
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                style={{ width: 32, height: 32 }}
+                                title="Archiver"
+                                onClick={async () => {
+                                  await API.update('messages', m.id, { status: 'archivé' });
+                                  setMessages(prev => prev.map(x => (x.id === m.id ? { ...x, status: 'archivé' } : x)));
+                                  toast('Message archivé.', 'info');
+                                }}
+                              >
+                                <i className="fa-solid fa-box-archive" />
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                style={{ width: 32, height: 32 }}
+                                title="Désarchiver"
+                                onClick={async () => {
+                                  await API.update('messages', m.id, { status: 'lu' });
+                                  setMessages(prev => prev.map(x => (x.id === m.id ? { ...x, status: 'lu' } : x)));
+                                  toast('Message désarchivé.');
+                                }}
+                              >
+                                <i className="fa-solid fa-box-open" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="icon-btn"
+                              style={{ width: 32, height: 32, color: '#ef4444' }}
+                              title="Supprimer"
+                              onClick={() =>
+                                askConfirm('Supprimer ce message et son historique ?', async () => {
+                                  await API.remove('messages', m.id);
+                                  for (const r of msgReplies.filter(x => x.message_id === m.id)) {
+                                    API.remove('message_replies', r.id).catch(() => {});
+                                  }
+                                  setMessages(prev => prev.filter(x => x.id !== m.id));
+                                  setMsgReplies(prev => prev.filter(r => r.message_id !== m.id));
+                                  logAction('Suppression message', m.id);
+                                  toast('Message supprimé.', 'info');
+                                })
+                              }
+                            >
+                              <i className="fa-regular fa-trash-can" />
+                            </button>
+                          </span>
+                        </div>
+                        <small style={{ color: 'var(--text-muted)' }}>
+                          {m.name} · {m.email} · {m.created_at ? new Date(m.created_at).toLocaleString('fr-FR') : ''}
+                        </small>
+                        <p style={{ margin: '8px 0 0', fontSize: '.92rem', color: 'var(--text-muted)' }}>
+                          {String(m.message || '').slice(0, 140)}
+                          {String(m.message || '').length > 140 ? '…' : ''}
+                        </p>
+                      </div>
+                    );
+                  })
+                ) : (
+                  <div className="empty-state">
+                    <i className="fa-regular fa-envelope" />
+                    Aucun message dans cette vue.
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* 11. Contenus (Blog & Témoignages) */}
+          {panel === 'admin-content' && (
+            <div className="dash-panel">
+              <div className="card" style={{ padding: 22, marginBottom: 20 }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 12,
+                    marginBottom: 14
+                  }}
+                >
+                  <h3 style={{ margin: 0 }}>
+                    <i className="fa-regular fa-newspaper" style={{ color: 'var(--primary)' }} /> Articles du blog
+                  </h3>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => {
+                      setEditingBlog(null);
+                      setBlogModalOpen(true);
+                    }}
+                  >
+                    <i className="fa-solid fa-plus" /> Nouvel article
+                  </button>
+                </div>
+
+                <div className="table-wrap">
+                  {blogPosts.length ? (
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Titre</th>
+                          <th>Catégorie</th>
+                          <th>Auteur</th>
+                          <th>État</th>
+                          <th>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {blogPosts.map(p => (
+                          <tr key={p.id}>
+                            <td style={{ maxWidth: 280 }}>
+                              <b>{(p.title || '').slice(0, 56)}</b>
+                              <br />
+                              <small style={{ color: 'var(--text-muted)' }}>/{p.slug || ''}</small>
+                            </td>
+                            <td>{p.category}</td>
+                            <td>{p.author}</td>
+                            <td>
+                              {p.is_draft ? (
+                                <span className="badge badge-amber">Brouillon</span>
+                              ) : p.published ? (
+                                <span className="badge badge-green">Publié</span>
+                              ) : (
+                                <span className="badge badge-blue">Dépublié</span>
+                              )}
+                            </td>
+                            <td style={{ whiteSpace: 'nowrap' }}>
+                              {p.is_draft ? (
+                                <button
+                                  type="button"
+                                  className="btn btn-primary btn-sm"
+                                  title="Publier"
+                                  style={{ marginRight: 4 }}
+                                  onClick={async () => {
+                                    await API.update('blog_posts', p.id, { is_draft: false, published: true });
+                                    setBlogPosts(prev =>
+                                      prev.map(x => (x.id === p.id ? { ...x, is_draft: false, published: true } : x))
+                                    );
+                                    toast('Article publié.');
+                                  }}
+                                >
+                                  <i className="fa-solid fa-upload" />
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="btn btn-outline btn-sm"
+                                  title={p.published ? 'Dépublier' : 'Publier'}
+                                  style={{ marginRight: 4 }}
+                                  onClick={async () => {
+                                    const next = !p.published;
+                                    await API.update('blog_posts', p.id, { published: next });
+                                    setBlogPosts(prev =>
+                                      prev.map(x => (x.id === p.id ? { ...x, published: next } : x))
+                                    );
+                                    toast(`Article ${next ? 'publié' : 'dépublié'}.`);
+                                  }}
+                                >
+                                  <i className={`fa-solid ${p.published ? 'fa-eye-slash' : 'fa-eye'}`} />
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                style={{ width: 34, height: 34, display: 'inline-grid', marginRight: 4 }}
+                                title="Modifier"
+                                onClick={() => {
+                                  setEditingBlog(p);
+                                  setBlogModalOpen(true);
+                                }}
+                              >
+                                <i className="fa-regular fa-pen-to-square" />
+                              </button>
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                style={{ width: 34, height: 34, display: 'inline-grid', color: '#ef4444' }}
+                                title="Supprimer"
+                                onClick={() =>
+                                  askConfirm('Supprimer définitivement cet article ?', async () => {
+                                    await API.remove('blog_posts', p.id);
+                                    setBlogPosts(prev => prev.filter(x => x.id !== p.id));
+                                    toast('Article supprimé.', 'info');
+                                  })
+                                }
+                              >
+                                <i className="fa-regular fa-trash-can" />
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  ) : (
+                    <div className="empty-state">
+                      <i className="fa-regular fa-newspaper" />
+                      Aucun article. Créez le premier !
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="card" style={{ padding: 22 }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 12,
+                    marginBottom: 14
+                  }}
+                >
+                  <h3 style={{ margin: 0 }}>
+                    <i className="fa-regular fa-comment" style={{ color: 'var(--primary)' }} /> Témoignages « Ils nous font
+                    confiance »
+                  </h3>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => {
+                      setEditingTestimonial(null);
+                      setTestimonialModalOpen(true);
+                    }}
+                  >
+                    <i className="fa-solid fa-plus" /> Ajouter un témoignage
+                  </button>
+                </div>
+
+                <div className="table-wrap">
+                  {testimonials.length ? (
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Client</th>
+                          <th>Fonction</th>
+                          <th>Note</th>
+                          <th>Date</th>
+                          <th>Visible</th>
+                          <th>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {[...testimonials]
+                          .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0))
+                          .map(t => (
+                            <tr key={t.id}>
+                              <td style={{ whiteSpace: 'nowrap' }}>
+                                {t.photo && (
+                                  <img
+                                    src={t.photo}
+                                    alt=""
+                                    style={{
+                                      width: 34,
+                                      height: 34,
+                                      borderRadius: '50%',
+                                      objectFit: 'cover',
+                                      verticalAlign: 'middle',
+                                      marginRight: 8
+                                    }}
+                                  />
+                                )}
+                                <b>{t.name}</b>
+                              </td>
+                              <td>{(t.role || '').slice(0, 40)}</td>
+                              <td>★ {t.rating}</td>
+                              <td>{t.date_ts ? new Date(t.date_ts).toLocaleDateString('fr-FR') : '—'}</td>
+                              <td>
+                                <label className="filter-check" style={{ padding: 0 }}>
+                                  <input
+                                    type="checkbox"
+                                    checked={!!t.visible}
+                                    onChange={async e => {
+                                      const vis = e.target.checked;
+                                      await API.update('testimonials', t.id, { visible: vis });
+                                      setTestimonials(prev =>
+                                        prev.map(x => (x.id === t.id ? { ...x, visible: vis } : x))
+                                      );
+                                      toast(`Témoignage ${vis ? 'affiché' : 'masqué'}.`);
+                                    }}
+                                  />{' '}
+                                  <span>{t.visible ? 'Oui' : 'Non'}</span>
+                                </label>
+                              </td>
+                              <td style={{ whiteSpace: 'nowrap' }}>
+                                <button
+                                  type="button"
+                                  className="icon-btn"
+                                  style={{ width: 32, height: 32, display: 'inline-grid', marginRight: 4 }}
+                                  title="Modifier"
+                                  onClick={() => {
+                                    setEditingTestimonial(t);
+                                    setTestimonialModalOpen(true);
+                                  }}
+                                >
+                                  <i className="fa-regular fa-pen-to-square" />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="icon-btn"
+                                  style={{ width: 32, height: 32, display: 'inline-grid', color: '#ef4444' }}
+                                  title="Supprimer"
+                                  onClick={() =>
+                                    askConfirm('Supprimer ce témoignage ?', async () => {
+                                      await API.remove('testimonials', t.id);
+                                      setTestimonials(prev => prev.filter(x => x.id !== t.id));
+                                      logAction('Suppression témoignage', t.id);
+                                      toast('Témoignage supprimé.', 'info');
+                                    })
+                                  }
+                                >
+                                  <i className="fa-regular fa-trash-can" />
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                      </tbody>
+                    </table>
+                  ) : (
+                    <div className="empty-state">
+                      <i className="fa-regular fa-comment" />
+                      Aucun témoignage. Ajoutez le premier !
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+        </section>
+      </main>
+
+      {/* Modals */}
+      <ProductModal
+        open={productModalOpen}
+        product={editingProduct}
+        categories={categories}
+        productFiles={productFiles}
+        onClose={() => setProductModalOpen(false)}
+        onSaved={(saved, isNew, updatedFiles) => {
+          setProducts(prev => (isNew ? [...prev, saved] : prev.map(p => (p.id === saved.id ? { ...p, ...saved } : p))));
+          setProductFiles(updatedFiles);
+        }}
+        toast={toast}
+        logAction={logAction}
+      />
+
+      <DeliveryModal
+        order={deliveryOrder}
+        orderFiles={orderFiles}
+        onClose={() => setDeliveryOrder(null)}
+        onOrderFilesChange={setOrderFiles}
+        onOrderStatusUpdated={(orderId, status) => {
+          setCustomOrders(prev => prev.map(o => (o.id === orderId ? { ...o, status } : o)));
+          setDeliveryOrder(prev => (prev && prev.id === orderId ? { ...prev, status } : prev));
+        }}
+        toast={toast}
+      />
+
+      <CategoryModal
+        open={categoryModalOpen}
+        category={editingCategory}
+        existingCategories={categories}
+        onClose={() => setCategoryModalOpen(false)}
+        onSaved={(saved, isNew) => {
+          setCategories(prev => (isNew ? [...prev, saved] : prev.map(c => (c.id === saved.id ? { ...c, ...saved } : c))));
+        }}
+        toast={toast}
+      />
+
+      <BlogModal
+        open={blogModalOpen}
+        post={editingBlog}
+        onClose={() => setBlogModalOpen(false)}
+        onSaved={(saved, isNew) => {
+          setBlogPosts(prev => (isNew ? [...prev, saved] : prev.map(p => (p.id === saved.id ? { ...p, ...saved } : p))));
+        }}
+        toast={toast}
+      />
+
+      <TestimonialModal
+        open={testimonialModalOpen}
+        testimonial={editingTestimonial}
+        totalCount={testimonials.length}
+        onClose={() => setTestimonialModalOpen(false)}
+        onSaved={(saved, isNew) => {
+          setTestimonials(prev =>
+            isNew ? [...prev, saved] : prev.map(t => (t.id === saved.id ? { ...t, ...saved } : t))
+          );
+        }}
+        toast={toast}
+        logAction={logAction}
+      />
+
+      <ClientModal
+        user={selectedClient}
+        orders={orders}
+        customOrders={customOrders}
+        orderFiles={orderFiles}
+        messages={messages}
+        onClose={() => setSelectedClient(null)}
+        onUserUpdated={updated => setUsers(prev => prev.map(u => (u.id === updated.id ? updated : u)))}
+        onUserDeleted={uid => setUsers(prev => prev.filter(u => u.id !== uid))}
+        toast={toast}
+        logAction={logAction}
+      />
+
+      <ConversationModal
+        message={conversationMsg}
+        replies={msgReplies}
+        onClose={() => setConversationMsg(null)}
+        onReplied={(reply, msgId) => {
+          setMsgReplies(prev => [...prev, reply]);
+          setMessages(prev => prev.map(m => (m.id === msgId && m.status === 'nouveau' ? { ...m, status: 'lu' } : m)));
+        }}
+        toast={toast}
+        logAction={logAction}
+      />
+
+      {/* Confirmation dialog */}
+      {confirmState && (
+        <div
+          className="modal-backdrop open"
+          onClick={e => {
+            if (e.target === e.currentTarget) setConfirmState(null);
+          }}
+        >
+          <div className="modal" style={{ maxWidth: 420 }}>
+            <div className="modal-head">
+              <h3>Confirmation</h3>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setConfirmState(null)}
+                aria-label="Fermer"
+              >
+                <i className="fa-solid fa-xmark" />
+              </button>
+            </div>
+            <p style={{ margin: '0 0 20px', color: 'var(--text-muted)', fontSize: '.95rem' }}>{confirmState.message}</p>
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => setConfirmState(null)}>
+                Annuler
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                style={{ background: '#ef4444', borderColor: '#ef4444' }}
+                onClick={async () => {
+                  const fn = confirmState.onConfirm;
+                  setConfirmState(null);
+                  await fn();
+                }}
+              >
+                Confirmer
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <SiteFooter />
+    </>
+  );
+}

@@ -1,0 +1,276 @@
+export interface Product {
+  id: string;
+  title: string;
+  short_description?: string;
+  description: string;
+  category: string;
+  subcategory?: string;
+  type: string;
+  price: number;
+  promo_price?: number;
+  is_free?: boolean;
+  image_url?: string;
+  image_thumb?: string;
+  gallery?: string[];
+  advantages?: string[];
+  extra_info?: string;
+  formats?: string[];
+  format?: string;
+  author?: string;
+  pages: number;
+  level: string;
+  school_class?: string;
+  language: string;
+  rating: number;
+  reviews_count: number;
+  downloads: number;
+  icon?: string;
+  color?: string;
+  tags?: string[];
+  featured?: boolean;
+  status: 'publié' | 'brouillon' | 'désactivé';
+  created_at?: number;
+  updated_at?: number;
+  deleted?: boolean;
+}
+
+export interface Category {
+  id: string;
+  name: string;
+  slug: string;
+  group?: 'Académique' | 'Professionnel' | 'Scolaire';
+  icon?: string;
+  description?: string;
+  color?: string;
+  active?: boolean;
+  deleted?: boolean;
+}
+
+export interface DocType {
+  id: string;
+  name: string;
+  icon?: string;
+  fixed_price: number;
+  page_threshold: number;
+  extra_page_fee: number;
+  min_pages: number;
+  max_pages: number;
+  sort_order: number;
+  active: boolean;
+  deleted?: boolean;
+}
+
+export interface Deadline {
+  id: string;
+  label: string;
+  icon?: string;
+  fee_percent: number;
+  fee_fixed: number;
+  sort_order: number;
+  active: boolean;
+  deleted?: boolean;
+}
+
+export interface Order {
+  id: string;
+  order_number: string;
+  customer_name: string;
+  customer_email: string;
+  items: string[];
+  subtotal: number;
+  discount: number;
+  tax: number;
+  total: number;
+  coupon_code?: string;
+  payment_method: string;
+  status: string;
+  created_at?: number;
+  deleted?: boolean;
+}
+
+export interface CustomOrder {
+  id: string;
+  order_number: string;
+  customer_name: string;
+  customer_email: string;
+  phone: string;
+  doc_type: string;
+  subject: string;
+  level: string;
+  language: string;
+  pages: number;
+  deadline: string;
+  format: string;
+  options: string[];
+  instructions: string;
+  estimated_price: number;
+  status: string;
+  assigned_to?: string;
+  max_downloads?: number;
+  created_at?: number;
+  deleted?: boolean;
+}
+
+export interface OrderFile {
+  id: string;
+  order_id: string;
+  order_kind: 'custom' | 'catalog';
+  file_name: string;
+  file_ext: string;
+  file_size: number;
+  file_data: string;
+  version: number;
+  is_current: boolean;
+  downloads_used: number;
+  uploaded_by?: string;
+  uploaded_at?: number;
+  updated_at?: number;
+  deleted?: boolean;
+}
+
+export interface ProductFile {
+  id: string;
+  product_id: string;
+  title: string;
+  description?: string;
+  file_name: string;
+  file_ext: string;
+  file_size: number;
+  file_data: string;
+  cover_image?: string;
+  sort_order: number;
+  deleted?: boolean;
+}
+
+export interface Review {
+  id: string;
+  product_id: string;
+  author: string;
+  rating: number;
+  comment: string;
+  approved: boolean;
+  created_at?: number;
+  deleted?: boolean;
+}
+
+export interface Testimonial {
+  id: string;
+  name: string;
+  role?: string;
+  message: string;
+  rating: number;
+  photo?: string;
+  date_ts?: number;
+  sort_order?: number;
+  visible: boolean;
+  deleted?: boolean;
+}
+
+export interface BlogPost {
+  id: string;
+  title: string;
+  slug: string;
+  excerpt?: string;
+  content: string;
+  category: string;
+  tags?: string[];
+  author: string;
+  icon?: string;
+  color?: string;
+  image_url?: string;
+  gallery?: string[];
+  seo_title?: string;
+  seo_description?: string;
+  published: boolean;
+  is_draft?: boolean;
+  created_at?: number;
+  deleted?: boolean;
+}
+
+export interface Message {
+  id: string;
+  name: string;
+  email: string;
+  subject: string;
+  message: string;
+  status: string;
+  created_at?: number;
+  deleted?: boolean;
+}
+
+export interface MessageReply {
+  id: string;
+  message_id: string;
+  sender: 'admin' | 'client';
+  sender_name: string;
+  body: string;
+  created_ts: number;
+  deleted?: boolean;
+}
+
+export interface User {
+  id: string;
+  name: string;
+  first_name?: string;
+  email: string;
+  phone?: string;
+  photo?: string;
+  country?: string;
+  city?: string;
+  password_hash?: string;
+  role: string;
+  status: string;
+  reset_code?: string;
+  must_reset?: boolean;
+  last_login_ts?: number;
+  downloads_count?: number;
+  created_at?: number;
+  deleted?: boolean;
+}
+
+export interface NotificationItem {
+  id: string;
+  user_email: string;
+  title: string;
+  message: string;
+  link?: string;
+  read: boolean;
+  created_ts: number;
+  deleted?: boolean;
+}
+
+export interface AdminLog {
+  id: string;
+  admin_email: string;
+  action: string;
+  target?: string;
+  details?: string;
+  created_ts: number;
+  deleted?: boolean;
+}
+
+export interface SettingItem {
+  id: string;
+  key: string;
+  value: string;
+  label?: string;
+  deleted?: boolean;
+}
+
+export interface CartItem {
+  id: string;
+  title: string;
+  price: number;
+  icon?: string;
+  color?: string;
+  type?: string;
+  qty: number;
+}
+
+export interface SessionData {
+  userId: string;
+  name: string;
+  email: string;
+  role: string;
+  at: number;
+}

@@ -1,0 +1,1484 @@
+{
+  "products": [
+    {
+      "id": "prod-001",
+      "title": "Mémoire Master : Impact du e-commerce sur la croissance des PME en Afrique de l’Ouest",
+      "short_description": "Mémoire complet validé avec mention Très Bien, incluant enquête terrain, analyse SPSS et bibliographie APA.",
+      "description": "<p>Un mémoire de fin de cycle Master II complet et rigoureusement structuré selon les normes académiques CAMES et APA. Il analyse les leviers numériques, les freins logistiques et les stratégies de paiement mobile adoptées par les PME ouest-africaines.</p><h4>Plan détaillé inclus</h4><ul><li>Introduction générale, problématique et hypothèses</li><li>Revue de littérature exhaustive et cadre théorique</li><li>Méthodologie quantitative (échantillon de 120 PME)</li><li>Analyse des résultats, recommandations et annexes</li></ul>",
+      "category": "memoires",
+      "subcategory": "Marketing digital & E-commerce",
+      "type": "Mémoire",
+      "price": 18000,
+      "promo_price": 14000,
+      "is_free": false,
+      "image_url": "",
+      "image_thumb": "",
+      "gallery": [],
+      "advantages": [
+        "Plan académique CAMES validé",
+        "Questionnaire d’enquête et tableaux SPSS inclus",
+        "Bibliographie complète aux normes APA",
+        "Modifiable librement sous Word"
+      ],
+      "extra_info": "Document destiné à servir de modèle de référence méthodologique et rédactionnel.",
+      "formats": [
+        "PDF",
+        "Word"
+      ],
+      "format": "PDF + Word",
+      "author": "Dr. Arnaud Gbédo",
+      "pages": 84,
+      "level": "Master",
+      "school_class": "",
+      "language": "Français",
+      "rating": 4.9,
+      "reviews_count": 28,
+      "downloads": 342,
+      "icon": "fa-graduation-cap",
+      "color": "indigo",
+      "tags": [
+        "mémoire",
+        "e-commerce",
+        "PME",
+        "master",
+        "marketing"
+      ],
+      "featured": true,
+      "status": "publié",
+      "created_at": 1795607845822
+    },
+    {
+      "id": "prod-002",
+      "title": "Business Plan Agro-Industrie : Transformation de mangues et ananas bio (Modèle Financier 5 ans)",
+      "short_description": "Dossier bancaire complet avec compte de résultat prévisionnel, plan de trésorerie et seuil de rentabilité.",
+      "description": "<p>Ce business plan clé en main est conçu pour convaincre les banques et investisseurs. Il comprend une étude de marché régionale, un plan opérationnel détaillé et un classeur Excel automatisé sur 5 ans.</p>",
+      "category": "business",
+      "subcategory": "Agro-industrie",
+      "type": "Business plan",
+      "price": 25000,
+      "promo_price": 0,
+      "is_free": false,
+      "image_url": "",
+      "image_thumb": "",
+      "gallery": [],
+      "advantages": [
+        "Prévisionnel financier Excel automatisé sur 5 ans",
+        "Calcul automatique du TRI, VAN et BFR",
+        "Format conforme aux banques UEMOA"
+      ],
+      "extra_info": "Inclut le document rédactionnel Word et le fichier financier Excel.",
+      "formats": [
+        "PDF",
+        "Word",
+        "Excel"
+      ],
+      "format": "PDF + Word + Excel",
+      "author": "Cabinet Émeraude Conseil",
+      "pages": 48,
+      "level": "Professionnel",
+      "school_class": "",
+      "language": "Français",
+      "rating": 4.8,
+      "reviews_count": 19,
+      "downloads": 285,
+      "icon": "fa-rocket",
+      "color": "emerald",
+      "tags": [
+        "business plan",
+        "agro-industrie",
+        "financement",
+        "excel"
+      ],
+      "featured": true,
+      "status": "publié",
+      "created_at": 1795780645822
+    },
+    {
+      "id": "prod-003",
+      "title": "Pack 5 Modèles de CV Modernes + Lettres de Motivation (Optimisés ATS)",
+      "short_description": "5 designs épurés prêts à personnaliser sous Word et PowerPoint, adaptés aux recruteurs francophones.",
+      "description": "<p>Démarquez-vous dès le premier regard grâce à cette collection de 5 CV professionnels conçus pour passer les filtres automatiques (ATS) tout en restant élégants et lisibles.</p>",
+      "category": "cv",
+      "subcategory": "Recrutement & Carrière",
+      "type": "CV",
+      "price": 5000,
+      "promo_price": 3500,
+      "is_free": false,
+      "image_url": "",
+      "image_thumb": "",
+      "gallery": [],
+      "advantages": [
+        "Compatible Microsoft Word & Google Docs",
+        "Guide de rédaction de lettre inclus",
+        "Icônes vectorielles modifiables"
+      ],
+      "extra_info": "Livré en archive ZIP avec polices libres de droits.",
+      "formats": [
+        "Word",
+        "PDF",
+        "ZIP"
+      ],
+      "format": "Word + PDF + ZIP",
+      "author": "Équipe RH WEMANTCHE REDACTION",
+      "pages": 12,
+      "level": "Tous niveaux",
+      "school_class": "",
+      "language": "Français",
+      "rating": 4.9,
+      "reviews_count": 54,
+      "downloads": 618,
+      "icon": "fa-id-card",
+      "color": "amber",
+      "tags": [
+        "CV",
+        "lettre de motivation",
+        "emploi",
+        "carrière"
+      ],
+      "featured": true,
+      "status": "publié",
+      "created_at": 1795953445822
+    },
+    {
+      "id": "prod-004",
+      "title": "Rapport de stage Licence Banque & Finance : Gestion du risque de crédit PME",
+      "short_description": "Rapport complet effectué au sein d’une banque commerciale, avec cas pratique d’analyse de dossier.",
+      "description": "<p>Un exemple concret de rapport de stage en établissement bancaire présentant l’organisation de la direction des engagements, l’analyse financière d’une PME et des recommandations opérationnelles.</p>",
+      "category": "rapports",
+      "subcategory": "Banque & Microfinance",
+      "type": "Rapport de stage",
+      "price": 10000,
+      "promo_price": 0,
+      "is_free": false,
+      "image_url": "",
+      "image_thumb": "",
+      "gallery": [],
+      "advantages": [
+        "Étude de cas réelle anonymisée",
+        "Grille d’analyse des ratios bancaires",
+        "Diaporama de soutenance offert"
+      ],
+      "extra_info": "Idéal pour les étudiants en Licence 3 Banque, Finance ou Comptabilité.",
+      "formats": [
+        "PDF",
+        "Word",
+        "PowerPoint"
+      ],
+      "format": "PDF + Word + PowerPoint",
+      "author": "Sébastien Houngbédji",
+      "pages": 42,
+      "level": "Licence",
+      "school_class": "",
+      "language": "Français",
+      "rating": 4.7,
+      "reviews_count": 15,
+      "downloads": 214,
+      "icon": "fa-briefcase",
+      "color": "cyan",
+      "tags": [
+        "rapport de stage",
+        "banque",
+        "crédit",
+        "licence"
+      ],
+      "featured": false,
+      "status": "publié",
+      "created_at": 1796039845822
+    },
+    {
+      "id": "prod-005",
+      "title": "Pack Juridique Entreprise : 8 Contrats OHADA (Travail, Prestation, Bail, NDA)",
+      "short_description": "Modèles conformes au droit OHADA révisé, rédigés par des juristes d’affaires.",
+      "description": "<p>Sécurisez vos relations commerciales et sociales avec ce pack de 8 contrats essentiels : CDI, CDD, contrat de prestation de services, accord de confidentialité (NDA), bail commercial et convention de partenariat.</p>",
+      "category": "juridique",
+      "subcategory": "Droit des affaires OHADA",
+      "type": "Contrat",
+      "price": 15000,
+      "promo_price": 12000,
+      "is_free": false,
+      "image_url": "",
+      "image_thumb": "",
+      "gallery": [],
+      "advantages": [
+        "Clauses actualisées OHADA",
+        "Zones à compléter clairement balisées",
+        "Note explicative pour chaque contrat"
+      ],
+      "extra_info": "Modèles généraux à adapter selon votre situation spécifique.",
+      "formats": [
+        "Word",
+        "PDF"
+      ],
+      "format": "Word + PDF",
+      "author": "Maître Nadège Tossou",
+      "pages": 38,
+      "level": "Professionnel",
+      "school_class": "",
+      "language": "Français",
+      "rating": 4.9,
+      "reviews_count": 22,
+      "downloads": 196,
+      "icon": "fa-file-contract",
+      "color": "rose",
+      "tags": [
+        "contrat",
+        "OHADA",
+        "juridique",
+        "entreprise"
+      ],
+      "featured": true,
+      "status": "publié",
+      "created_at": 1796126245822
+    },
+    {
+      "id": "prod-006",
+      "title": "Guide Gratuit : Méthodologie complète du Mémoire et de la Soutenance",
+      "short_description": "E-book pratique gratuit : problématique, revue de littérature, normes APA et oral de soutenance.",
+      "description": "<p>Téléchargez gratuitement notre guide méthodologique de 22 pages pour éviter les pièges classiques lors de la rédaction de votre mémoire de Licence ou Master.</p>",
+      "category": "memoires",
+      "subcategory": "Méthodologie",
+      "type": "Mémoire",
+      "price": 0,
+      "promo_price": 0,
+      "is_free": true,
+      "image_url": "",
+      "image_thumb": "",
+      "gallery": [],
+      "advantages": [
+        "100 % gratuit et téléchargeable immédiatement",
+        "Checklist anti-plagiat incluse",
+        "Exemples de plans et de problématiques"
+      ],
+      "extra_info": "Offert par l’équipe pédagogique WEMANTCHE REDACTION.",
+      "formats": [
+        "PDF"
+      ],
+      "format": "PDF",
+      "author": "Équipe WEMANTCHE REDACTION",
+      "pages": 22,
+      "level": "Tous niveaux",
+      "school_class": "",
+      "language": "Français",
+      "rating": 5,
+      "reviews_count": 41,
+      "downloads": 890,
+      "icon": "fa-book-open",
+      "color": "emerald",
+      "tags": [
+        "gratuit",
+        "méthodologie",
+        "mémoire",
+        "soutenance"
+      ],
+      "featured": false,
+      "status": "publié",
+      "created_at": 1796212645822
+    },
+    {
+      "id": "prod-007",
+      "title": "Pitch Deck Investisseurs — Modèle PowerPoint 20 Slides (Startup & PME)",
+      "short_description": "Présentation professionnelle structurée pour levée de fonds et concours d’entrepreneuriat.",
+      "description": "<p>Un deck de 20 diapositives entièrement animées et modifiables : problème, solution, taille du marché, modèle économique, traction, équipe et besoin financier.</p>",
+      "category": "presentations",
+      "subcategory": "Levée de fonds",
+      "type": "Présentation",
+      "price": 9000,
+      "promo_price": 0,
+      "is_free": false,
+      "image_url": "",
+      "image_thumb": "",
+      "gallery": [],
+      "advantages": [
+        "Ratio 16:9 haute définition",
+        "Graphiques liés à Excel",
+        "Guide de storytelling slide par slide"
+      ],
+      "extra_info": "",
+      "formats": [
+        "PowerPoint",
+        "PDF"
+      ],
+      "format": "PowerPoint + PDF",
+      "author": "Studio WEMANTCHE REDACTION",
+      "pages": 20,
+      "level": "Professionnel",
+      "school_class": "",
+      "language": "Français",
+      "rating": 4.8,
+      "reviews_count": 14,
+      "downloads": 175,
+      "icon": "fa-display",
+      "color": "violet",
+      "tags": [
+        "pitch deck",
+        "powerpoint",
+        "startup",
+        "présentation"
+      ],
+      "featured": false,
+      "status": "publié",
+      "created_at": 1796299045822
+    },
+    {
+      "id": "prod-008",
+      "title": "Exposé Terminale : Les enjeux géopolitiques et économiques de la transition énergétique",
+      "short_description": "Exposé structuré avec introduction, problématique, cartes mentales et conclusion pour le lycée.",
+      "description": "<p>Un exposé clair, documenté et prêt à être présenté en classe de Terminale ou Première, avec fiches synthétiques pour l’oral.</p>",
+      "category": "scolaire-exposes",
+      "subcategory": "Histoire-Géographie",
+      "type": "Exposé",
+      "price": 3500,
+      "promo_price": 0,
+      "is_free": false,
+      "image_url": "",
+      "image_thumb": "",
+      "gallery": [],
+      "advantages": [
+        "Adapté au programme de Terminale",
+        "Lexique des notions clés inclus",
+        "Version PDF imprimable + Word modifiable"
+      ],
+      "extra_info": "",
+      "formats": [
+        "PDF",
+        "Word"
+      ],
+      "format": "PDF + Word",
+      "author": "Prof. Alain Dossou",
+      "pages": 14,
+      "level": "Scolaire",
+      "school_class": "Terminale",
+      "language": "Français",
+      "rating": 4.6,
+      "reviews_count": 9,
+      "downloads": 128,
+      "icon": "fa-school",
+      "color": "amber",
+      "tags": [
+        "exposé",
+        "terminale",
+        "lycée",
+        "transition énergétique"
+      ],
+      "featured": false,
+      "status": "publié",
+      "created_at": 1796385445822
+    },
+    {
+      "id": "prod-009",
+      "title": "Modèle Gratuit de Facture & Devis Automatisé Excel (TVA 18 % + Suivi Clients)",
+      "short_description": "Classeur Excel gratuit avec calcul automatique de TVA, remise et conversion en PDF.",
+      "description": "<p>Générez vos devis et factures professionnels en 2 minutes avec ce modèle Excel gratuit prêt à personnaliser avec votre logo et vos coordonnées.</p>",
+      "category": "factures-devis",
+      "subcategory": "Facturation",
+      "type": "Facture",
+      "price": 0,
+      "promo_price": 0,
+      "is_free": true,
+      "image_url": "",
+      "image_thumb": "",
+      "gallery": [],
+      "advantages": [
+        "Calculs automatiques HT, TVA et TTC",
+        "Onglet registre des factures inclus",
+        "Prêt pour impression A4"
+      ],
+      "extra_info": "",
+      "formats": [
+        "Excel",
+        "PDF"
+      ],
+      "format": "Excel + PDF",
+      "author": "Équipe WEMANTCHE REDACTION",
+      "pages": 4,
+      "level": "Professionnel",
+      "school_class": "",
+      "language": "Français",
+      "rating": 4.9,
+      "reviews_count": 33,
+      "downloads": 520,
+      "icon": "fa-file-invoice-dollar",
+      "color": "emerald",
+      "tags": [
+        "gratuit",
+        "facture",
+        "devis",
+        "excel"
+      ],
+      "featured": false,
+      "status": "publié",
+      "created_at": 1796471845822
+    },
+    {
+      "id": "prod-010",
+      "title": "Projet Tutoré Informatique : Conception d’une plateforme de télémédecine (UML & Architecture)",
+      "short_description": "Dossier complet d’analyse et conception : diagrammes UML, MCD/MLD, maquettes et sécurité RGPD.",
+      "description": "<p>Dossier technique complet pour étudiants en Génie Logiciel ou Systèmes d’Information. Couvre le cahier des charges, l’expression des besoins, les diagrammes UML complets et le plan de tests.</p>",
+      "category": "informatique",
+      "subcategory": "Génie logiciel",
+      "type": "Projet",
+      "price": 14000,
+      "promo_price": 11500,
+      "is_free": false,
+      "image_url": "",
+      "image_thumb": "",
+      "gallery": [],
+      "advantages": [
+        "12 diagrammes UML haute résolution",
+        "Script SQL de base de données inclus",
+        "Architecture API REST détaillée"
+      ],
+      "extra_info": "",
+      "formats": [
+        "PDF",
+        "Word",
+        "ZIP"
+      ],
+      "format": "PDF + Word + ZIP",
+      "author": "Ing. Brice Agossou",
+      "pages": 62,
+      "level": "Licence",
+      "school_class": "",
+      "language": "Français",
+      "rating": 4.8,
+      "reviews_count": 11,
+      "downloads": 164,
+      "icon": "fa-laptop-code",
+      "color": "cyan",
+      "tags": [
+        "informatique",
+        "UML",
+        "projet",
+        "télémédecine"
+      ],
+      "featured": false,
+      "status": "publié",
+      "created_at": 1796558245822
+    }
+  ],
+  "categories": [
+    {
+      "id": "cat-memoires",
+      "name": "Mémoires",
+      "slug": "memoires",
+      "group": "Académique",
+      "icon": "fa-graduation-cap",
+      "description": "Licence, Master & Doctorat — plans structurés et bibliographie",
+      "color": "indigo",
+      "active": true
+    },
+    {
+      "id": "cat-rapports",
+      "name": "Rapports de stage",
+      "slug": "rapports",
+      "group": "Académique",
+      "icon": "fa-briefcase",
+      "description": "Entreprise, banque, santé, ingénierie et comptabilité",
+      "color": "cyan",
+      "active": true
+    },
+    {
+      "id": "cat-exposes",
+      "name": "Exposés universitaires",
+      "slug": "exposes",
+      "group": "Académique",
+      "icon": "fa-chalkboard-user",
+      "description": "Synthèses claires et argumentées prêtes à soutenir",
+      "color": "violet",
+      "active": true
+    },
+    {
+      "id": "cat-theses",
+      "name": "Thèses & Projets de recherche",
+      "slug": "theses",
+      "group": "Académique",
+      "icon": "fa-book-open",
+      "description": "Protocoles de recherche, revues de littérature et thèses",
+      "color": "indigo",
+      "active": true
+    },
+    {
+      "id": "cat-droit-acad",
+      "name": "Droit & Sciences politiques",
+      "slug": "droit-academique",
+      "group": "Académique",
+      "icon": "fa-scale-balanced",
+      "description": "Commentaires d’arrêt, dissertations juridiques et mémoires",
+      "color": "rose",
+      "active": true
+    },
+    {
+      "id": "cat-eco-gestion",
+      "name": "Économie & Gestion",
+      "slug": "economie-gestion",
+      "group": "Académique",
+      "icon": "fa-chart-line",
+      "description": "Études macroéconomiques, finance d’entreprise et audit",
+      "color": "emerald",
+      "active": true
+    },
+    {
+      "id": "cat-marketing-acad",
+      "name": "Marketing & Communication",
+      "slug": "marketing-academique",
+      "group": "Académique",
+      "icon": "fa-bullhorn",
+      "description": "Stratégies digitales, comportement du consommateur",
+      "color": "amber",
+      "active": true
+    },
+    {
+      "id": "cat-informatique",
+      "name": "Informatique & Data",
+      "slug": "informatique",
+      "group": "Académique",
+      "icon": "fa-laptop-code",
+      "description": "Génie logiciel, IA, cybersécurité et architecture SI",
+      "color": "cyan",
+      "active": true
+    },
+    {
+      "id": "cat-sante",
+      "name": "Médecine & Santé publique",
+      "slug": "sante",
+      "group": "Académique",
+      "icon": "fa-stethoscope",
+      "description": "Mémoires en soins infirmiers, épidémiologie et pharmacie",
+      "color": "rose",
+      "active": true
+    },
+    {
+      "id": "cat-agronomie",
+      "name": "Agronomie & Environnement",
+      "slug": "agronomie",
+      "group": "Académique",
+      "icon": "fa-seedling",
+      "description": "Développement durable, filières agricoles et climat",
+      "color": "emerald",
+      "active": true
+    },
+    {
+      "id": "cat-genie-civil",
+      "name": "Génie civil & BTP",
+      "slug": "genie-civil",
+      "group": "Académique",
+      "icon": "fa-helmet-safety",
+      "description": "Calculs de structures, études géotechniques et chantiers",
+      "color": "amber",
+      "active": true
+    },
+    {
+      "id": "cat-lettres",
+      "name": "Lettres & Sciences humaines",
+      "slug": "lettres-humaines",
+      "group": "Académique",
+      "icon": "fa-feather",
+      "description": "Sociologie, psychologie, histoire et littérature",
+      "color": "violet",
+      "active": true
+    },
+    {
+      "id": "cat-education",
+      "name": "Sciences de l’éducation",
+      "slug": "education",
+      "group": "Académique",
+      "icon": "fa-user-graduate",
+      "description": "Pédagogie, didactique et politiques éducatives",
+      "color": "indigo",
+      "active": true
+    },
+    {
+      "id": "cat-logistique",
+      "name": "Transport & Logistique",
+      "slug": "logistique",
+      "group": "Académique",
+      "icon": "fa-truck-fast",
+      "description": "Supply chain, transit portuaire et gestion des stocks",
+      "color": "cyan",
+      "active": true
+    },
+    {
+      "id": "cat-rh-acad",
+      "name": "Ressources humaines",
+      "slug": "rh-academique",
+      "group": "Académique",
+      "icon": "fa-users",
+      "description": "GPEC, motivation au travail et climat social",
+      "color": "violet",
+      "active": true
+    },
+    {
+      "id": "cat-projets-tutores",
+      "name": "Projets tutorés",
+      "slug": "projets",
+      "group": "Académique",
+      "icon": "fa-diagram-project",
+      "description": "Dossiers de fin de cycle, cahiers des charges et soutenances",
+      "color": "indigo",
+      "active": true
+    },
+    {
+      "id": "cat-business",
+      "name": "Business plans",
+      "slug": "business",
+      "group": "Professionnel",
+      "icon": "fa-rocket",
+      "description": "Modèles financiers, prévisionnels et dossiers bancaires",
+      "color": "emerald",
+      "active": true
+    },
+    {
+      "id": "cat-cv",
+      "name": "CV & Lettres",
+      "slug": "cv",
+      "group": "Professionnel",
+      "icon": "fa-id-card",
+      "description": "Modèles modernes optimisés ATS et lettres percutantes",
+      "color": "amber",
+      "active": true
+    },
+    {
+      "id": "cat-juridique",
+      "name": "Contrats & Attestations",
+      "slug": "juridique",
+      "group": "Professionnel",
+      "icon": "fa-file-contract",
+      "description": "Contrats de travail, prestation, bail et attestations",
+      "color": "rose",
+      "active": true
+    },
+    {
+      "id": "cat-presentations",
+      "name": "Présentations PowerPoint",
+      "slug": "presentations",
+      "group": "Professionnel",
+      "icon": "fa-display",
+      "description": "Pitch decks, soutenances et comités de direction",
+      "color": "violet",
+      "active": true
+    },
+    {
+      "id": "cat-factures-devis",
+      "name": "Factures & Devis",
+      "slug": "factures-devis",
+      "group": "Professionnel",
+      "icon": "fa-file-invoice-dollar",
+      "description": "Modèles Excel/Word automatisés avec TVA et mentions",
+      "color": "emerald",
+      "active": true
+    },
+    {
+      "id": "cat-etude-marche",
+      "name": "Études de marché",
+      "slug": "etude-marche",
+      "group": "Professionnel",
+      "icon": "fa-magnifying-glass-chart",
+      "description": "Analyses sectorielles, benchmark et segmentation",
+      "color": "cyan",
+      "active": true
+    },
+    {
+      "id": "cat-appels-offres",
+      "name": "Appels d’offres & DAO",
+      "slug": "appels-offres",
+      "group": "Professionnel",
+      "icon": "fa-folder-open",
+      "description": "Mémoires techniques, offres financières et soumissions",
+      "color": "indigo",
+      "active": true
+    },
+    {
+      "id": "cat-statuts",
+      "name": "Création d’entreprise",
+      "slug": "creation-entreprise",
+      "group": "Professionnel",
+      "icon": "fa-building",
+      "description": "Statuts SARL/SAS, pactes d’associés et PV d’AG",
+      "color": "violet",
+      "active": true
+    },
+    {
+      "id": "cat-compta",
+      "name": "Comptabilité & Tableaux Excel",
+      "slug": "comptabilite-excel",
+      "group": "Professionnel",
+      "icon": "fa-table",
+      "description": "Suivi de trésorerie, paie, amortissements SYSCOHADA",
+      "color": "emerald",
+      "active": true
+    },
+    {
+      "id": "cat-ong",
+      "name": "Projets ONG & Subventions",
+      "slug": "projets-ong",
+      "group": "Professionnel",
+      "icon": "fa-hand-holding-heart",
+      "description": "Notes conceptuelles, cadres logiques et demandes de dons",
+      "color": "cyan",
+      "active": true
+    },
+    {
+      "id": "cat-manuel-proc",
+      "name": "Manuels de procédures",
+      "slug": "manuels-procedures",
+      "group": "Professionnel",
+      "icon": "fa-list-check",
+      "description": "Gouvernance interne, audit qualité et fiches de poste",
+      "color": "indigo",
+      "active": true
+    },
+    {
+      "id": "cat-comm-corp",
+      "name": "Dossiers de presse & Comm",
+      "slug": "communication-pro",
+      "group": "Professionnel",
+      "icon": "fa-newspaper",
+      "description": "Communiqués, dossiers de sponsoring et plans média",
+      "color": "amber",
+      "active": true
+    },
+    {
+      "id": "cat-immo",
+      "name": "Immobilier & Gestion locative",
+      "slug": "immobilier",
+      "group": "Professionnel",
+      "icon": "fa-house-chimney",
+      "description": "Baux d’habitation, états des lieux et mandats",
+      "color": "rose",
+      "active": true
+    },
+    {
+      "id": "cat-import-export",
+      "name": "Import-Export & Douane",
+      "slug": "import-export",
+      "group": "Professionnel",
+      "icon": "fa-ship",
+      "description": "Factures proforma, connaissements et incoterms",
+      "color": "cyan",
+      "active": true
+    },
+    {
+      "id": "cat-freelance",
+      "name": "Kit Freelance & Consultant",
+      "slug": "freelance",
+      "group": "Professionnel",
+      "icon": "fa-laptop",
+      "description": "Propositions commerciales, CGV et bons de commande",
+      "color": "violet",
+      "active": true
+    },
+    {
+      "id": "cat-certifs",
+      "name": "Courriers administratifs",
+      "slug": "courriers-admin",
+      "group": "Professionnel",
+      "icon": "fa-envelope-open-text",
+      "description": "Demandes officielles, réclamations et mises en demeure",
+      "color": "amber",
+      "active": true
+    },
+    {
+      "id": "cat-scol-exposes",
+      "name": "Exposés Collège & Lycée",
+      "slug": "scolaire-exposes",
+      "group": "Scolaire",
+      "icon": "fa-school",
+      "description": "De la 6ème à la Terminale — clairs et illustrés",
+      "color": "amber",
+      "active": true
+    },
+    {
+      "id": "cat-scol-dissert",
+      "name": "Dissertations & Commentaires",
+      "slug": "scolaire-dissertations",
+      "group": "Scolaire",
+      "icon": "fa-pen-nib",
+      "description": "Français, Philosophie, Histoire-Géo (BEPC & BAC)",
+      "color": "indigo",
+      "active": true
+    },
+    {
+      "id": "cat-scol-sciences",
+      "name": "Fiches Maths & Physique",
+      "slug": "scolaire-sciences",
+      "group": "Scolaire",
+      "icon": "fa-square-root-variable",
+      "description": "Résumés de cours, formules et exercices corrigés",
+      "color": "cyan",
+      "active": true
+    },
+    {
+      "id": "cat-scol-svt",
+      "name": "Fiches SVT & Écologie",
+      "slug": "scolaire-svt",
+      "group": "Scolaire",
+      "icon": "fa-dna",
+      "description": "Schémas commentés et synthèses de programmes",
+      "color": "emerald",
+      "active": true
+    },
+    {
+      "id": "cat-scol-langues",
+      "name": "Fiches Anglais & Espagnol",
+      "slug": "scolaire-langues",
+      "group": "Scolaire",
+      "icon": "fa-language",
+      "description": "Vocabulaire thématique, grammaire et essais guidés",
+      "color": "violet",
+      "active": true
+    },
+    {
+      "id": "cat-scol-annales",
+      "name": "Préparation BEPC & BAC",
+      "slug": "scolaire-examens",
+      "group": "Scolaire",
+      "icon": "fa-award",
+      "description": "Sujets types corrigés et méthodologie d’examen",
+      "color": "rose",
+      "active": true
+    }
+  ],
+  "doc_types": [
+    {
+      "id": "dt-expose",
+      "name": "Exposé",
+      "icon": "fa-chalkboard-user",
+      "fixed_price": 10000,
+      "page_threshold": 15,
+      "extra_page_fee": 500,
+      "min_pages": 1,
+      "max_pages": 30,
+      "sort_order": 1,
+      "active": true
+    },
+    {
+      "id": "dt-mini-memoire",
+      "name": "Mini mémoire",
+      "icon": "fa-book",
+      "fixed_price": 45000,
+      "page_threshold": 35,
+      "extra_page_fee": 1000,
+      "min_pages": 15,
+      "max_pages": 60,
+      "sort_order": 2,
+      "active": true
+    },
+    {
+      "id": "dt-memoire",
+      "name": "Mémoire",
+      "icon": "fa-graduation-cap",
+      "fixed_price": 80000,
+      "page_threshold": 70,
+      "extra_page_fee": 1200,
+      "min_pages": 30,
+      "max_pages": 200,
+      "sort_order": 3,
+      "active": true
+    },
+    {
+      "id": "dt-these",
+      "name": "Thèse / Doctorat",
+      "icon": "fa-scroll",
+      "fixed_price": 250000,
+      "page_threshold": 180,
+      "extra_page_fee": 1500,
+      "min_pages": 80,
+      "max_pages": 400,
+      "sort_order": 4,
+      "active": true
+    },
+    {
+      "id": "dt-rapport",
+      "name": "Rapport de stage",
+      "icon": "fa-briefcase",
+      "fixed_price": 35000,
+      "page_threshold": 30,
+      "extra_page_fee": 800,
+      "min_pages": 10,
+      "max_pages": 80,
+      "sort_order": 5,
+      "active": true
+    },
+    {
+      "id": "dt-bp",
+      "name": "Business plan",
+      "icon": "fa-rocket",
+      "fixed_price": 65000,
+      "page_threshold": 35,
+      "extra_page_fee": 1000,
+      "min_pages": 10,
+      "max_pages": 100,
+      "sort_order": 6,
+      "active": true
+    },
+    {
+      "id": "dt-cv",
+      "name": "CV professionnel",
+      "icon": "fa-id-card",
+      "fixed_price": 5000,
+      "page_threshold": 0,
+      "extra_page_fee": 0,
+      "min_pages": 1,
+      "max_pages": 4,
+      "sort_order": 7,
+      "active": true
+    },
+    {
+      "id": "dt-lm",
+      "name": "Lettre de motivation",
+      "icon": "fa-envelope-open-text",
+      "fixed_price": 4000,
+      "page_threshold": 0,
+      "extra_page_fee": 0,
+      "min_pages": 1,
+      "max_pages": 2,
+      "sort_order": 8,
+      "active": true
+    },
+    {
+      "id": "dt-contrat",
+      "name": "Contrat juridique",
+      "icon": "fa-file-contract",
+      "fixed_price": 25000,
+      "page_threshold": 10,
+      "extra_page_fee": 1000,
+      "min_pages": 2,
+      "max_pages": 30,
+      "sort_order": 9,
+      "active": true
+    },
+    {
+      "id": "dt-ppt",
+      "name": "Présentation PowerPoint",
+      "icon": "fa-display",
+      "fixed_price": 18000,
+      "page_threshold": 20,
+      "extra_page_fee": 750,
+      "min_pages": 5,
+      "max_pages": 60,
+      "sort_order": 10,
+      "active": true
+    },
+    {
+      "id": "dt-etude",
+      "name": "Étude de marché",
+      "icon": "fa-magnifying-glass-chart",
+      "fixed_price": 55000,
+      "page_threshold": 30,
+      "extra_page_fee": 1000,
+      "min_pages": 10,
+      "max_pages": 90,
+      "sort_order": 11,
+      "active": true
+    },
+    {
+      "id": "dt-projet",
+      "name": "Projet tutoré",
+      "icon": "fa-diagram-project",
+      "fixed_price": 40000,
+      "page_threshold": 35,
+      "extra_page_fee": 800,
+      "min_pages": 15,
+      "max_pages": 80,
+      "sort_order": 12,
+      "active": true
+    },
+    {
+      "id": "dt-devis",
+      "name": "Devis / Facture / Attestation",
+      "icon": "fa-file-invoice",
+      "fixed_price": 7500,
+      "page_threshold": 0,
+      "extra_page_fee": 0,
+      "min_pages": 1,
+      "max_pages": 10,
+      "sort_order": 13,
+      "active": true
+    },
+    {
+      "id": "dt-autre",
+      "name": "Autre document",
+      "icon": "fa-file-circle-question",
+      "fixed_price": 20000,
+      "page_threshold": 20,
+      "extra_page_fee": 700,
+      "min_pages": 1,
+      "max_pages": 150,
+      "sort_order": 14,
+      "active": true
+    }
+  ],
+  "deadlines": [
+    {
+      "id": "dl-6h",
+      "label": "6 heures",
+      "icon": "fa-bolt",
+      "fee_percent": 100,
+      "fee_fixed": 0,
+      "sort_order": 1,
+      "active": true
+    },
+    {
+      "id": "dl-12h",
+      "label": "12 heures",
+      "icon": "fa-bolt",
+      "fee_percent": 80,
+      "fee_fixed": 0,
+      "sort_order": 2,
+      "active": true
+    },
+    {
+      "id": "dl-24h",
+      "label": "24 heures",
+      "icon": "fa-gauge-high",
+      "fee_percent": 60,
+      "fee_fixed": 0,
+      "sort_order": 3,
+      "active": true
+    },
+    {
+      "id": "dl-48h",
+      "label": "48 heures",
+      "icon": "fa-gauge-high",
+      "fee_percent": 40,
+      "fee_fixed": 0,
+      "sort_order": 4,
+      "active": true
+    },
+    {
+      "id": "dl-72h",
+      "label": "72 heures",
+      "icon": "fa-clock",
+      "fee_percent": 30,
+      "fee_fixed": 0,
+      "sort_order": 5,
+      "active": true
+    },
+    {
+      "id": "dl-5j",
+      "label": "5 jours",
+      "icon": "fa-clock",
+      "fee_percent": 20,
+      "fee_fixed": 0,
+      "sort_order": 6,
+      "active": true
+    },
+    {
+      "id": "dl-7j",
+      "label": "7 jours",
+      "icon": "fa-regular fa-clock",
+      "fee_percent": 10,
+      "fee_fixed": 0,
+      "sort_order": 7,
+      "active": true
+    },
+    {
+      "id": "dl-10j",
+      "label": "10 jours",
+      "icon": "fa-regular fa-calendar",
+      "fee_percent": 0,
+      "fee_fixed": 0,
+      "sort_order": 8,
+      "active": true
+    },
+    {
+      "id": "dl-15j",
+      "label": "15 jours",
+      "icon": "fa-regular fa-calendar-check",
+      "fee_percent": 0,
+      "fee_fixed": 0,
+      "sort_order": 9,
+      "active": true
+    }
+  ],
+  "order_files": [],
+  "notifications": [
+    {
+      "id": "notif-001",
+      "user_email": "admin@wemantche.com",
+      "title": "Nouvelle commande WM-2026-4905",
+      "message": "Amina Diallo a passé une commande de 14 868 FCFA via Fedapay.",
+      "link": "/admin",
+      "read": false,
+      "created_ts": 1796731045822
+    }
+  ],
+  "users": [
+    {
+      "id": "usr-admin-001",
+      "name": "Administrateur WEMANTCHE REDACTION",
+      "first_name": "",
+      "email": "admin@wemantche.com",
+      "phone": "+229 01 97 00 00 00",
+      "photo": "",
+      "country": "Bénin",
+      "city": "Cotonou",
+      "password_hash": "",
+      "role": "super_admin",
+      "status": "actif",
+      "reset_code": "",
+      "must_reset": false,
+      "last_login_ts": 1796810245822,
+      "downloads_count": 0,
+      "created_at": 1794225445822
+    },
+    {
+      "id": "usr-cli-001",
+      "name": "Mensah",
+      "first_name": "Koffi",
+      "email": "koffi.mensah@exemple.com",
+      "phone": "+229 97 11 22 33",
+      "photo": "",
+      "country": "Bénin",
+      "city": "Cotonou",
+      "password_hash": "dff10576d9541100fa4fdf3c8b546cbd68d1ab9619bd6416e9e6565ae44209f6",
+      "role": "client",
+      "status": "actif",
+      "reset_code": "",
+      "must_reset": false,
+      "last_login_ts": 1796731045822,
+      "downloads_count": 2,
+      "created_at": 1795780645822
+    },
+    {
+      "id": "usr-cli-002",
+      "name": "Diallo",
+      "first_name": "Amina",
+      "email": "amina.diallo@exemple.com",
+      "phone": "+221 77 456 78 90",
+      "photo": "",
+      "country": "Sénégal",
+      "city": "Dakar",
+      "password_hash": "dff10576d9541100fa4fdf3c8b546cbd68d1ab9619bd6416e9e6565ae44209f6",
+      "role": "client",
+      "status": "actif",
+      "reset_code": "",
+      "must_reset": false,
+      "last_login_ts": 1796558245822,
+      "downloads_count": 1,
+      "created_at": 1796471845822
+    }
+  ],
+  "product_files": [
+    {
+      "id": "pf-001",
+      "product_id": "prod-001",
+      "title": "Mémoire complet (version Word éditable)",
+      "description": "Texte intégral, tableaux et bibliographie APA",
+      "file_name": "Memoire_Ecommerce_PME.docx",
+      "file_ext": "docx",
+      "file_size": 842000,
+      "file_data": "",
+      "cover_image": "",
+      "sort_order": 1
+    },
+    {
+      "id": "pf-002",
+      "product_id": "prod-001",
+      "title": "Mémoire prêt à imprimer (PDF)",
+      "description": "Mise en page verrouillée avec sommaire cliquable",
+      "file_name": "Memoire_Ecommerce_PME.pdf",
+      "file_ext": "pdf",
+      "file_size": 1450000,
+      "file_data": "",
+      "cover_image": "",
+      "sort_order": 2
+    },
+    {
+      "id": "pf-003",
+      "product_id": "prod-002",
+      "title": "Dossier rédactionnel Business Plan",
+      "description": "Étude de marché, stratégie et plan opérationnel",
+      "file_name": "Business_Plan_Agro.docx",
+      "file_ext": "docx",
+      "file_size": 620000,
+      "file_data": "",
+      "cover_image": "",
+      "sort_order": 1
+    },
+    {
+      "id": "pf-004",
+      "product_id": "prod-002",
+      "title": "Modèle financier automatisé 5 ans",
+      "description": "Bilan, compte de résultat, BFR et trésorerie",
+      "file_name": "Previsionnel_5ans.xlsx",
+      "file_ext": "xlsx",
+      "file_size": 310000,
+      "file_data": "",
+      "cover_image": "",
+      "sort_order": 2
+    }
+  ],
+  "message_replies": [
+    {
+      "id": "rep-001",
+      "message_id": "msg-001",
+      "sender": "admin",
+      "sender_name": "Équipe WEMANTCHE REDACTION",
+      "body": "Bonjour Koffi, oui tout à fait ! L’onglet « Hypothèses » vous permet de modifier directement les durées d’amortissement.",
+      "created_ts": 1796731045822
+    }
+  ],
+  "admin_logs": [],
+  "orders": [
+    {
+      "id": "ord-001",
+      "order_number": "WM-2026-4812",
+      "customer_name": "Koffi Mensah",
+      "customer_email": "koffi.mensah@exemple.com",
+      "items": [
+        "{\"id\":\"prod-002\",\"title\":\"Business Plan Agro-Industrie : Transformation de mangues et ananas bio\",\"price\":25000,\"qty\":1}"
+      ],
+      "subtotal": 25000,
+      "discount": 0,
+      "tax": 4500,
+      "total": 29500,
+      "coupon_code": "",
+      "payment_method": "Mobile Money",
+      "status": "payée",
+      "created_at": 1796558245822
+    },
+    {
+      "id": "ord-002",
+      "order_number": "WM-2026-4905",
+      "customer_name": "Amina Diallo",
+      "customer_email": "amina.diallo@exemple.com",
+      "items": [
+        "{\"id\":\"prod-001\",\"title\":\"Mémoire Master : Impact du e-commerce sur la croissance des PME\",\"price\":14000,\"qty\":1}"
+      ],
+      "subtotal": 14000,
+      "discount": 1400,
+      "tax": 2268,
+      "total": 14868,
+      "coupon_code": "WELCOME10",
+      "payment_method": "Fedapay",
+      "status": "payée",
+      "created_at": 1796731045822
+    }
+  ],
+  "custom_orders": [
+    {
+      "id": "cust-001",
+      "order_number": "WM-SM-2026-2041",
+      "customer_name": "Amina Diallo",
+      "customer_email": "amina.diallo@exemple.com",
+      "phone": "+221 77 456 78 90",
+      "doc_type": "Mémoire",
+      "subject": "L’inclusion financière par le mobile money dans l’espace UEMOA",
+      "level": "Master",
+      "language": "Français",
+      "pages": 75,
+      "deadline": "10 jours",
+      "format": "PDF + Word",
+      "options": [
+        "Rapport anti-plagiat"
+      ],
+      "instructions": "Normes APA 7e édition, étude empirique sur les données BCEAO.",
+      "estimated_price": 91000,
+      "status": "en rédaction",
+      "assigned_to": "Dr. Arnaud Gbédo",
+      "max_downloads": 0,
+      "created_at": 1796644645822
+    }
+  ],
+  "reviews": [
+    {
+      "id": "rev-001",
+      "product_id": "prod-001",
+      "author": "Clarisse A.",
+      "rating": 5,
+      "comment": "Plan extrêmement rigoureux et bibliographie impeccable. Cela m’a énormément aidée à structurer mon propre mémoire de Master.",
+      "approved": true,
+      "created_at": 1796299045822
+    },
+    {
+      "id": "rev-002",
+      "product_id": "prod-001",
+      "author": "Jean-Marc K.",
+      "rating": 5,
+      "comment": "La partie méthodologie et analyse des données est très claire. Téléchargement immédiat après paiement.",
+      "approved": true,
+      "created_at": 1796471845822
+    },
+    {
+      "id": "rev-003",
+      "product_id": "prod-002",
+      "author": "Fadila B.",
+      "rating": 5,
+      "comment": "Le fichier Excel financier nous a permis de présenter un dossier solide à notre banque en moins d’une semaine.",
+      "approved": true,
+      "created_at": 1796558245822
+    },
+    {
+      "id": "rev-004",
+      "product_id": "prod-003",
+      "author": "Rodrigue T.",
+      "rating": 5,
+      "comment": "Des CV vraiment modernes et faciles à modifier sous Word. J’ai décroché deux entretiens dès la première semaine.",
+      "approved": true,
+      "created_at": 1796644645822
+    }
+  ],
+  "testimonials": [
+    {
+      "id": "tem-001",
+      "name": "Amina Diallo",
+      "role": "Étudiante en Master Finance, Dakar",
+      "message": "Grâce à l’accompagnement sur mesure de WEMANTCHE REDACTION, j’ai structuré mon mémoire et obtenu la mention Très Bien devant le jury.",
+      "rating": 5,
+      "photo": "",
+      "date_ts": 1795089445822,
+      "sort_order": 1,
+      "visible": true
+    },
+    {
+      "id": "tem-002",
+      "name": "Koffi Mensah",
+      "role": "Fondateur de GreenFoods SARL, Cotonou",
+      "message": "Le modèle de business plan et le prévisionnel financier Excel nous ont fait gagner des semaines pour notre dossier bancaire.",
+      "rating": 5,
+      "photo": "",
+      "date_ts": 1795521445822,
+      "sort_order": 2,
+      "visible": true
+    },
+    {
+      "id": "tem-003",
+      "name": "Nadine Sossou",
+      "role": "Chargée RH, Lomé",
+      "message": "Les modèles de contrats OHADA sont clairs, complets et immédiatement exploitables. Service client très réactif.",
+      "rating": 4.5,
+      "photo": "",
+      "date_ts": 1795953445822,
+      "sort_order": 3,
+      "visible": true
+    },
+    {
+      "id": "tem-004",
+      "name": "Moussa Traoré",
+      "role": "Étudiant en Licence Informatique, Abidjan",
+      "message": "La commande sur mesure a été livrée avant la date prévue, avec zéro plagiat et un support disponible pour les retouches.",
+      "rating": 5,
+      "photo": "",
+      "date_ts": 1796385445822,
+      "sort_order": 4,
+      "visible": true
+    }
+  ],
+  "blog_posts": [
+    {
+      "id": "blog-001",
+      "title": "Comment rédiger un mémoire de Licence ou Master sans stress en 6 étapes",
+      "slug": "comment-rediger-memoire-licence-master",
+      "excerpt": "De la formulation de la problématique à la soutenance : la méthode complète pour réussir votre mémoire académique.",
+      "content": "<p>Rédiger un mémoire est souvent perçu comme une épreuve redoutable. Pourtant, avec une méthode rigoureuse et un rétroplanning réaliste, vous pouvez avancer sereinement.</p><h3>1. Choisir un sujet précis et faisable</h3><p>Évitez les sujets trop vastes. Délimitez clairement votre champ géographique, temporel et sectoriel dès le départ.</p><h3>2. Formuler une problématique claire</h3><p>Votre problématique est le fil conducteur de tout le document : chaque chapitre doit apporter un élément de réponse concret.</p><h3>3. Construire la revue de littérature</h3><p>Appuyez-vous sur des sources académiques fiables et citez vos références de manière homogène (normes APA ou ISO).</p><h3>4. Soigner l’analyse et la mise en forme</h3><p>Un document aéré, doté de graphiques lisibles et d’un sommaire automatique inspire immédiatement confiance au jury.</p>",
+      "category": "Méthodologie",
+      "tags": [
+        "mémoire",
+        "méthodologie",
+        "soutenance",
+        "APA"
+      ],
+      "author": "Équipe WEMANTCHE REDACTION",
+      "icon": "fa-graduation-cap",
+      "color": "indigo",
+      "image_url": "",
+      "gallery": [],
+      "seo_title": "Rédiger un mémoire en 6 étapes — Guide WEMANTCHE REDACTION",
+      "seo_description": "Méthode complète pour réussir votre mémoire de Licence ou Master.",
+      "published": true,
+      "is_draft": false,
+      "created_at": 1795262245822
+    },
+    {
+      "id": "blog-002",
+      "title": "Les 7 éléments indispensables d’un Business Plan convaincant pour les banques",
+      "slug": "reussir-business-plan-investisseurs",
+      "excerpt": "Ce que les banquiers et investisseurs regardent en priorité avant de financer votre projet entrepreneurial.",
+      "content": "<p>Un bon business plan ne se limite pas à de belles idées : il démontre la viabilité commerciale, opérationnelle et financière de votre entreprise.</p><h3>L’Executive Summary</h3><p>En deux pages maximum, présentez le besoin client, votre solution, l’équipe et le montant recherché.</p><h3>Les prévisions financières réalistes</h3><p>Chiffrez vos hypothèses de ventes, votre besoin en fonds de roulement (BFR) et votre point mort sur 3 à 5 ans.</p>",
+      "category": "Entrepreneuriat",
+      "tags": [
+        "business plan",
+        "financement",
+        "PME",
+        "banque"
+      ],
+      "author": "Cabinet Émeraude Conseil",
+      "icon": "fa-rocket",
+      "color": "emerald",
+      "image_url": "",
+      "gallery": [],
+      "seo_title": "Réussir son business plan — WEMANTCHE REDACTION",
+      "seo_description": "Les 7 éléments clés d’un business plan bancable.",
+      "published": true,
+      "is_draft": false,
+      "created_at": 1795867045822
+    },
+    {
+      "id": "blog-003",
+      "title": "Optimiser son CV pour passer les logiciels de recrutement (ATS)",
+      "slug": "optimiser-cv-lettre-motivation",
+      "excerpt": "Pourquoi des candidatures qualifiées sont rejetées automatiquement et comment structurer un CV efficace.",
+      "content": "<p>De plus en plus d’entreprises utilisent des logiciels de tri automatique (ATS). Voici comment optimiser la lisibilité et les mots-clés de votre CV.</p><h3>Misez sur une structure claire</h3><p>Utilisez des rubriques standards : Expériences professionnelles, Formation, Compétences, Langues.</p><h3>Quantifiez vos réalisations</h3><p>Remplacez les descriptions vagues par des résultats mesurables (+25 % de chiffre d’affaires, gestion d’une équipe de 8 personnes…).</p>",
+      "category": "Carrière",
+      "tags": [
+        "CV",
+        "recrutement",
+        "emploi",
+        "ATS"
+      ],
+      "author": "Équipe RH WEMANTCHE REDACTION",
+      "icon": "fa-id-card",
+      "color": "amber",
+      "image_url": "",
+      "gallery": [],
+      "seo_title": "Optimiser son CV pour les ATS — WEMANTCHE REDACTION",
+      "seo_description": "Conseils pratiques pour un CV moderne et percutant.",
+      "published": true,
+      "is_draft": false,
+      "created_at": 1796299045822
+    },
+    {
+      "id": "blog-004",
+      "title": "Réussir son rapport de stage et sa soutenance orale",
+      "slug": "reussir-rapport-stage-soutenance",
+      "excerpt": "Comment transformer votre expérience en entreprise en un rapport structuré et une présentation orale fluide.",
+      "content": "<p>Le rapport de stage n’est pas un simple journal de bord : il doit montrer votre prise de recul et les compétences acquises.</p><h3>Relier théorie et pratique</h3><p>Montrez comment vos cours ont éclairé les missions réalisées et formulez des recommandations concrètes pour l’entreprise d’accueil.</p>",
+      "category": "Conseils",
+      "tags": [
+        "rapport de stage",
+        "soutenance",
+        "étudiant"
+      ],
+      "author": "Équipe WEMANTCHE REDACTION",
+      "icon": "fa-briefcase",
+      "color": "cyan",
+      "image_url": "",
+      "gallery": [],
+      "seo_title": "Réussir son rapport de stage — WEMANTCHE REDACTION",
+      "seo_description": "Structure et conseils pour un rapport de stage réussi.",
+      "published": true,
+      "is_draft": false,
+      "created_at": 1796644645822
+    }
+  ],
+  "messages": [
+    {
+      "id": "msg-001",
+      "name": "Koffi Mensah",
+      "email": "koffi.mensah@exemple.com",
+      "subject": "Question sur le prévisionnel financier",
+      "message": "Bonjour, est-il possible d’adapter la durée d’amortissement dans le fichier Excel du business plan ?",
+      "status": "lu",
+      "created_at": 1796644645822
+    }
+  ],
+  "settings": [
+    {
+      "id": "set-max-dl",
+      "key": "max_downloads",
+      "value": "3",
+      "label": "Nombre maximal de téléchargements par document livré"
+    }
+  ]
+}

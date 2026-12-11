@@ -1,0 +1,92 @@
+name: Déploiement automatique vers LWS
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-lws-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    name: Build Vite & Déploiement SFTP LWS
+    runs-on: ubuntu-latest
+
+    steps:
+      # Étape A : Récupérer le code source
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+
+      # Étape B : Installer Node.js + Bun (utilisé avec bun.lock) et activer le cache
+      - name: Configurer Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Configurer Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Mettre en cache les dépendances Bun
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+
+      # Étape C : Installer les dépendances exactes depuis bun.lock
+      - name: Installer les dépendances
+        run: bun install --frozen-lockfile
+
+      # Étape D : Vérification TypeScript et compilation Vite vers dist/
+      - name: Vérifier TypeScript
+        run: npm run lint
+
+      - name: Compiler le projet (Vite)
+        run: npm run build
+
+      - name: Vérifier le dossier dist/
+        run: |
+          if [ ! -f "dist/index.html" ]; then
+            echo "Erreur : dist/index.html introuvable après compilation."
+            exit 1
+          fi
+
+      # Étape E : Déployer uniquement dist/ en SFTP sécurisé vers LWS
+      - name: Vérifier la configuration des secrets LWS
+        env:
+          LWS_HOST: ${{ secrets.LWS_HOST }}
+          LWS_USERNAME: ${{ secrets.LWS_USERNAME }}
+          LWS_PASSWORD: ${{ secrets.LWS_PASSWORD }}
+          LWS_REMOTE_PATH: ${{ secrets.LWS_REMOTE_PATH }}
+        run: |
+          missing=""
+          [ -z "$LWS_HOST" ] && missing="$missing LWS_HOST"
+          [ -z "$LWS_USERNAME" ] && missing="$missing LWS_USERNAME"
+          [ -z "$LWS_PASSWORD" ] && missing="$missing LWS_PASSWORD"
+          [ -z "$LWS_REMOTE_PATH" ] && missing="$missing LWS_REMOTE_PATH"
+          if [ -n "$missing" ]; then
+            echo "Déploiement interrompu : secrets GitHub manquants ->$missing"
+            echo "Configurez ces secrets dans Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+
+      - name: Déployer dist/ vers LWS via SFTP
+        uses: wlixcc/SFTP-Deploy-Action@v1.2.6
+        with:
+          server: ${{ secrets.LWS_HOST }}
+          username: ${{ secrets.LWS_USERNAME }}
+          password: ${{ secrets.LWS_PASSWORD }}
+          port: ${{ secrets.LWS_PORT || '22' }}
+          local_path: './dist/*'
+          remote_path: ${{ secrets.LWS_REMOTE_PATH }}
+          sftp_only: true
+          delete_remote_files: false

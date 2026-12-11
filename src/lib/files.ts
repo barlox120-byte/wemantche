@@ -1,0 +1,198 @@
+import { API } from './api';
+import type { NotificationItem, SettingItem } from '../types';
+
+const DOC_EXTS: Record<string, { mime: string[]; icon: string; label: string }> = {
+  pdf:  { mime: ['application/pdf'], icon: 'fa-file-pdf', label: 'PDF' },
+  doc:  { mime: ['application/msword'], icon: 'fa-file-word', label: 'Word' },
+  docx: { mime: ['application/vnd.openxmlformats-officedocument.wordprocessingml.document'], icon: 'fa-file-word', label: 'Word' },
+  xls:  { mime: ['application/vnd.ms-excel'], icon: 'fa-file-excel', label: 'Excel' },
+  xlsx: { mime: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'], icon: 'fa-file-excel', label: 'Excel' },
+  ppt:  { mime: ['application/vnd.ms-powerpoint'], icon: 'fa-file-powerpoint', label: 'PowerPoint' },
+  pptx: { mime: ['application/vnd.openxmlformats-officedocument.presentationml.presentation'], icon: 'fa-file-powerpoint', label: 'PowerPoint' },
+  odt:  { mime: ['application/vnd.oasis.opendocument.text'], icon: 'fa-file-lines', label: 'OpenDocument' },
+  ods:  { mime: ['application/vnd.oasis.opendocument.spreadsheet'], icon: 'fa-file-lines', label: 'OpenDocument' },
+  odp:  { mime: ['application/vnd.oasis.opendocument.presentation'], icon: 'fa-file-lines', label: 'OpenDocument' },
+  rtf:  { mime: ['application/rtf', 'text/rtf'], icon: 'fa-file-lines', label: 'RTF' },
+  txt:  { mime: ['text/plain'], icon: 'fa-file-lines', label: 'TXT' },
+  zip:  { mime: ['application/zip', 'application/x-zip-compressed'], icon: 'fa-file-zipper', label: 'ZIP' },
+  rar:  { mime: ['application/vnd.rar', 'application/x-rar-compressed', 'application/octet-stream'], icon: 'fa-file-zipper', label: 'RAR' }
+};
+
+const IMG_EXTS: Record<string, { mime: string[] }> = {
+  jpg: { mime: ['image/jpeg'] },
+  jpeg: { mime: ['image/jpeg'] },
+  png: { mime: ['image/png'] },
+  webp: { mime: ['image/webp'] },
+  svg: { mime: ['image/svg+xml'] }
+};
+
+export const FileKit = {
+  DOC_EXTS,
+  IMG_EXTS,
+  MAX_DOC_SIZE: 3 * 1024 * 1024,
+  MAX_IMG_SIZE: 8 * 1024 * 1024,
+
+  ext(name: string): string {
+    const m = String(name || '').toLowerCase().match(/\.([a-z0-9]+)$/);
+    return m ? m[1] : '';
+  },
+
+  fmtSize(bytes: number): string {
+    if (!bytes && bytes !== 0) return '—';
+    if (bytes < 1024) return bytes + ' o';
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(0) + ' Ko';
+    return (bytes / (1024 * 1024)).toFixed(2) + ' Mo';
+  },
+
+  iconFor(extension: string): string {
+    const d = DOC_EXTS[extension];
+    return d ? d.icon : 'fa-file';
+  },
+
+  labelFor(extension: string): string {
+    const d = DOC_EXTS[extension];
+    return d ? d.label : (extension || '').toUpperCase();
+  },
+
+  validateDoc(file: File): { ok: boolean; ext?: string; error?: string } {
+    const extension = this.ext(file.name);
+    const spec = DOC_EXTS[extension];
+    if (!spec) {
+      return { ok: false, error: `Format « .${extension || '?'} » non autorisé. Formats acceptés : PDF, Word, Excel, PowerPoint, OpenDocument, RTF, TXT, ZIP, RAR.` };
+    }
+    if (file.type && !spec.mime.includes(file.type) && file.type !== 'application/octet-stream') {
+      return { ok: false, error: `Le contenu de « ${file.name} » ne correspond pas à son extension (type détecté : ${file.type}).` };
+    }
+    if (file.size > this.MAX_DOC_SIZE) {
+      return { ok: false, error: `« ${file.name} » dépasse la limite de ${this.fmtSize(this.MAX_DOC_SIZE)} (démo).` };
+    }
+    if (file.size === 0) return { ok: false, error: `« ${file.name} » est vide.` };
+    return { ok: true, ext: extension };
+  },
+
+  validateImage(file: File): { ok: boolean; ext?: string; error?: string } {
+    const extension = this.ext(file.name);
+    const spec = IMG_EXTS[extension];
+    if (!spec) {
+      return { ok: false, error: `Format d'image « .${extension || '?'} » non autorisé. Formats acceptés : JPG, JPEG, PNG, WEBP, SVG.` };
+    }
+    if (file.type && !spec.mime.includes(file.type)) {
+      return { ok: false, error: `Le contenu de « ${file.name} » ne correspond pas à son extension.` };
+    }
+    if (file.size > this.MAX_IMG_SIZE) {
+      return { ok: false, error: `« ${file.name} » dépasse ${this.fmtSize(this.MAX_IMG_SIZE)}.` };
+    }
+    return { ok: true, ext: extension };
+  },
+
+  readAsDataURL(file: File): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result || ''));
+      r.onerror = () => reject(new Error('Erreur de lecture du fichier.'));
+      r.readAsDataURL(file);
+    });
+  },
+
+  async compressImage(
+    file: File,
+    { maxW = 1200, maxH = 900, quality = 0.82, ratio = null }: { maxW?: number; maxH?: number; quality?: number; ratio?: number | null } = {}
+  ): Promise<string> {
+    if (this.ext(file.name) === 'svg') return this.readAsDataURL(file);
+    const dataUrl = await this.readAsDataURL(file);
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = () => reject(new Error('Image illisible ou corrompue.'));
+      i.src = dataUrl;
+    });
+
+    let sw = img.naturalWidth;
+    let sh = img.naturalHeight;
+    let sx = 0;
+    let sy = 0;
+    if (ratio) {
+      const current = sw / sh;
+      if (current > ratio) {
+        const nw = sh * ratio;
+        sx = (sw - nw) / 2;
+        sw = nw;
+      } else if (current < ratio) {
+        const nh = sw / ratio;
+        sy = (sh - nh) / 2;
+        sh = nh;
+      }
+    }
+    const scale = Math.min(1, maxW / sw, maxH / sh);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(sw * scale);
+    canvas.height = Math.round(sh * scale);
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+    }
+    return canvas.toDataURL('image/jpeg', quality);
+  },
+
+  async makeThumbnail(file: File): Promise<string> {
+    return this.compressImage(file, { maxW: 320, maxH: 240, quality: 0.7, ratio: 4 / 3 });
+  },
+
+  download(dataUrl: string, fileName: string) {
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = fileName || 'document';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+};
+
+export const Notify = {
+  async send(email: string, title: string, message: string, link = ''): Promise<void> {
+    try {
+      await API.create('notifications', {
+        user_email: String(email || '').toLowerCase(),
+        title,
+        message,
+        link,
+        read: false,
+        created_ts: Date.now()
+      });
+    } catch (e) {
+      console.error('Notification non envoyée', e);
+    }
+  },
+
+  async listFor(email: string): Promise<NotificationItem[]> {
+    try {
+      const res = await API.list<NotificationItem>('notifications', { limit: 100 });
+      return (res.data || [])
+        .filter(n => !n.deleted && (n.user_email || '').toLowerCase() === String(email || '').toLowerCase())
+        .sort((a, b) => (b.created_ts || 0) - (a.created_ts || 0));
+    } catch {
+      return [];
+    }
+  },
+
+  async markRead(id: string): Promise<void> {
+    try {
+      await API.update('notifications', id, { read: true });
+    } catch {
+      // ignore
+    }
+  }
+};
+
+export async function getMaxDownloads(): Promise<number> {
+  try {
+    const res = await API.list<SettingItem>('settings', { limit: 100 });
+    const s = (res.data || []).find(x => x.key === 'max_downloads' && !x.deleted);
+    const n = parseInt(s?.value || '', 10);
+    return Number.isFinite(n) && n > 0 ? n : 3;
+  } catch {
+    return 3;
+  }
+}
