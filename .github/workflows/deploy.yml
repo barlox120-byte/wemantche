@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   build-and-deploy:
-    name: Build Vite & Déploiement SFTP LWS
+    name: Build Vite & Déploiement FTPS LWS
     runs-on: ubuntu-latest
 
     steps:
@@ -60,8 +60,9 @@ jobs:
             exit 1
           fi
 
-      # Étape E : Déployer uniquement dist/ en SFTP sécurisé vers LWS
+      # Étape E : Déployer uniquement dist/ en FTPS (FTP explicite sur TLS, port 21) vers LWS
       - name: Vérifier la configuration des secrets LWS
+        id: check_secrets
         env:
           LWS_HOST: ${{ secrets.LWS_HOST }}
           LWS_USERNAME: ${{ secrets.LWS_USERNAME }}
@@ -78,15 +79,24 @@ jobs:
             echo "Configurez ces secrets dans Settings > Secrets and variables > Actions."
             exit 1
           fi
+          remote_dir="$LWS_REMOTE_PATH"
+          case "$remote_dir" in
+            */) ;;
+            *) remote_dir="${remote_dir}/" ;;
+          esac
+          echo "::add-mask::$remote_dir"
+          echo "remote_dir=$remote_dir" >> "$GITHUB_OUTPUT"
 
-      - name: Déployer dist/ vers LWS via SFTP
-        uses: wlixcc/SFTP-Deploy-Action@v1.2.6
+      - name: Déployer dist/ vers LWS via FTPS (TLS explicite)
+        uses: SamKirkland/FTP-Deploy-Action@v4.4.0
         with:
           server: ${{ secrets.LWS_HOST }}
           username: ${{ secrets.LWS_USERNAME }}
           password: ${{ secrets.LWS_PASSWORD }}
-          port: ${{ secrets.LWS_PORT || '22' }}
-          local_path: './dist/*'
-          remote_path: ${{ secrets.LWS_REMOTE_PATH }}
-          sftp_only: true
-          delete_remote_files: false
+          port: ${{ secrets.LWS_PORT || '21' }}
+          protocol: ftps
+          security: loose
+          local-dir: ./dist/
+          server-dir: ${{ steps.check_secrets.outputs.remote_dir }}
+          dangerous-clean-slate: false
+          log-level: standard
