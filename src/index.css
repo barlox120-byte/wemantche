@@ -117,7 +117,7 @@
 .logo-badge img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .logo span em { font-style: normal; color: var(--primary); }
 
-.main-nav { display: flex; gap: 6px; margin-left: 16px; }
+.main-nav { display: flex; justify-content: center; gap: 6px; }
 .main-nav a {
   position: relative;
   padding: 8px 12px;
@@ -166,9 +166,19 @@
 #mobile-nav a.active, #mobile-nav a:hover { color: var(--primary); background: color-mix(in srgb, var(--primary) 10%, transparent); }
 #mobile-nav.open { display: flex; }
 
+@media (min-width: 921px) {
+  .header-inner {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+  }
+  .logo { justify-self: start; }
+  .main-nav { justify-self: center; }
+  .header-actions { justify-self: end; margin-left: 0; }
+}
+
 @media (max-width: 1040px) {
   .header-inner { padding: 0 18px; gap: 12px; }
-  .main-nav { margin-left: 4px; gap: 2px; }
+  .main-nav { gap: 2px; }
   .main-nav a { padding: 7px 11px; font-size: .89rem; }
 }
 
