@@ -31,9 +31,9 @@
       "level": "Master",
       "school_class": "",
       "language": "Français",
-      "rating": 4.9,
-      "reviews_count": 28,
-      "downloads": 342,
+      "rating": 0,
+      "reviews_count": 0,
+      "downloads": 0,
       "icon": "fa-graduation-cap",
       "color": "indigo",
       "tags": [
@@ -45,7 +45,7 @@
       ],
       "featured": true,
       "status": "publié",
-      "created_at": 1795607845822
+      "created_at": 1795858739251
     },
     {
       "id": "prod-002",
@@ -78,9 +78,9 @@
       "level": "Professionnel",
       "school_class": "",
       "language": "Français",
-      "rating": 4.8,
-      "reviews_count": 19,
-      "downloads": 285,
+      "rating": 0,
+      "reviews_count": 0,
+      "downloads": 0,
       "icon": "fa-rocket",
       "color": "emerald",
       "tags": [
@@ -91,7 +91,7 @@
       ],
       "featured": true,
       "status": "publié",
-      "created_at": 1795780645822
+      "created_at": 1796031539251
     },
     {
       "id": "prod-003",
@@ -124,9 +124,9 @@
       "level": "Tous niveaux",
       "school_class": "",
       "language": "Français",
-      "rating": 4.9,
-      "reviews_count": 54,
-      "downloads": 618,
+      "rating": 0,
+      "reviews_count": 0,
+      "downloads": 0,
       "icon": "fa-id-card",
       "color": "amber",
       "tags": [
@@ -137,7 +137,7 @@
       ],
       "featured": true,
       "status": "publié",
-      "created_at": 1795953445822
+      "created_at": 1796204339251
     },
     {
       "id": "prod-004",
@@ -170,9 +170,9 @@
       "level": "Licence",
       "school_class": "",
       "language": "Français",
-      "rating": 4.7,
-      "reviews_count": 15,
-      "downloads": 214,
+      "rating": 0,
+      "reviews_count": 0,
+      "downloads": 0,
       "icon": "fa-briefcase",
       "color": "cyan",
       "tags": [
@@ -183,7 +183,7 @@
       ],
       "featured": false,
       "status": "publié",
-      "created_at": 1796039845822
+      "created_at": 1796290739251
     },
     {
       "id": "prod-005",
@@ -215,9 +215,9 @@
       "level": "Professionnel",
       "school_class": "",
       "language": "Français",
-      "rating": 4.9,
-      "reviews_count": 22,
-      "downloads": 196,
+      "rating": 0,
+      "reviews_count": 0,
+      "downloads": 0,
       "icon": "fa-file-contract",
       "color": "rose",
       "tags": [
@@ -228,7 +228,7 @@
       ],
       "featured": true,
       "status": "publié",
-      "created_at": 1796126245822
+      "created_at": 1796377139251
     },
     {
       "id": "prod-006",
@@ -259,9 +259,9 @@
       "level": "Tous niveaux",
       "school_class": "",
       "language": "Français",
-      "rating": 5,
-      "reviews_count": 41,
-      "downloads": 890,
+      "rating": 0,
+      "reviews_count": 0,
+      "downloads": 0,
       "icon": "fa-book-open",
       "color": "emerald",
       "tags": [
@@ -272,7 +272,7 @@
       ],
       "featured": false,
       "status": "publié",
-      "created_at": 1796212645822
+      "created_at": 1796463539251
     },
     {
       "id": "prod-007",
@@ -304,9 +304,9 @@
       "level": "Professionnel",
       "school_class": "",
       "language": "Français",
-      "rating": 4.8,
-      "reviews_count": 14,
-      "downloads": 175,
+      "rating": 0,
+      "reviews_count": 0,
+      "downloads": 0,
       "icon": "fa-display",
       "color": "violet",
       "tags": [
@@ -317,7 +317,7 @@
       ],
       "featured": false,
       "status": "publié",
-      "created_at": 1796299045822
+      "created_at": 1796549939251
     },
     {
       "id": "prod-008",
@@ -349,9 +349,9 @@
       "level": "Scolaire",
       "school_class": "Terminale",
       "language": "Français",
-      "rating": 4.6,
-      "reviews_count": 9,
-      "downloads": 128,
+      "rating": 0,
+      "reviews_count": 0,
+      "downloads": 0,
       "icon": "fa-school",
       "color": "amber",
       "tags": [
@@ -362,7 +362,7 @@
       ],
       "featured": false,
       "status": "publié",
-      "created_at": 1796385445822
+      "created_at": 1796636339251
     },
     {
       "id": "prod-009",
@@ -394,9 +394,9 @@
       "level": "Professionnel",
       "school_class": "",
       "language": "Français",
-      "rating": 4.9,
-      "reviews_count": 33,
-      "downloads": 520,
+      "rating": 0,
+      "reviews_count": 0,
+      "downloads": 0,
       "icon": "fa-file-invoice-dollar",
       "color": "emerald",
       "tags": [
@@ -407,7 +407,7 @@
       ],
       "featured": false,
       "status": "publié",
-      "created_at": 1796471845822
+      "created_at": 1796722739251
     },
     {
       "id": "prod-010",
@@ -440,9 +440,9 @@
       "level": "Licence",
       "school_class": "",
       "language": "Français",
-      "rating": 4.8,
-      "reviews_count": 11,
-      "downloads": 164,
+      "rating": 0,
+      "reviews_count": 0,
+      "downloads": 0,
       "icon": "fa-laptop-code",
       "color": "cyan",
       "tags": [
@@ -453,7 +453,7 @@
       ],
       "featured": false,
       "status": "publié",
-      "created_at": 1796558245822
+      "created_at": 1796809139251
     }
   ],
   "categories": [
@@ -1092,17 +1092,7 @@
     }
   ],
   "order_files": [],
-  "notifications": [
-    {
-      "id": "notif-001",
-      "user_email": "admin@wemantche.com",
-      "title": "Nouvelle commande WM-2026-4905",
-      "message": "Amina Diallo a passé une commande de 14 868 FCFA via Fedapay.",
-      "link": "/admin",
-      "read": false,
-      "created_ts": 1796731045822
-    }
-  ],
+  "notifications": [],
   "users": [
     {
       "id": "usr-admin-001",
@@ -1118,45 +1108,9 @@
       "status": "actif",
       "reset_code": "",
       "must_reset": false,
-      "last_login_ts": 1796810245822,
+      "last_login_ts": 1797061139251,
       "downloads_count": 0,
-      "created_at": 1794225445822
-    },
-    {
-      "id": "usr-cli-001",
-      "name": "Mensah",
-      "first_name": "Koffi",
-      "email": "koffi.mensah@exemple.com",
-      "phone": "+229 97 11 22 33",
-      "photo": "",
-      "country": "Bénin",
-      "city": "Cotonou",
-      "password_hash": "dff10576d9541100fa4fdf3c8b546cbd68d1ab9619bd6416e9e6565ae44209f6",
-      "role": "client",
-      "status": "actif",
-      "reset_code": "",
-      "must_reset": false,
-      "last_login_ts": 1796731045822,
-      "downloads_count": 2,
-      "created_at": 1795780645822
-    },
-    {
-      "id": "usr-cli-002",
-      "name": "Diallo",
-      "first_name": "Amina",
-      "email": "amina.diallo@exemple.com",
-      "phone": "+221 77 456 78 90",
-      "photo": "",
-      "country": "Sénégal",
-      "city": "Dakar",
-      "password_hash": "dff10576d9541100fa4fdf3c8b546cbd68d1ab9619bd6416e9e6565ae44209f6",
-      "role": "client",
-      "status": "actif",
-      "reset_code": "",
-      "must_reset": false,
-      "last_login_ts": 1796558245822,
-      "downloads_count": 1,
-      "created_at": 1796471845822
+      "created_at": 1794476339251
     },
     {
       "id": "usr-admin-002",
@@ -1174,8 +1128,7 @@
       "must_reset": false,
       "last_login_ts": 0,
       "downloads_count": 0,
-      "created_at": 1797064822779,
-      "updated_at": 1797064822779
+      "created_at": 1797068339251
     }
   ],
   "product_files": [
@@ -1228,116 +1181,11 @@
       "sort_order": 2
     }
   ],
-  "message_replies": [
-    {
-      "id": "rep-001",
-      "message_id": "msg-001",
-      "sender": "admin",
-      "sender_name": "Équipe WEMANTCHE REDACTION",
-      "body": "Bonjour Koffi, oui tout à fait ! L’onglet « Hypothèses » vous permet de modifier directement les durées d’amortissement.",
-      "created_ts": 1796731045822
-    }
-  ],
+  "message_replies": [],
   "admin_logs": [],
-  "orders": [
-    {
-      "id": "ord-001",
-      "order_number": "WM-2026-4812",
-      "customer_name": "Koffi Mensah",
-      "customer_email": "koffi.mensah@exemple.com",
-      "items": [
-        "{\"id\":\"prod-002\",\"title\":\"Business Plan Agro-Industrie : Transformation de mangues et ananas bio\",\"price\":25000,\"qty\":1}"
-      ],
-      "subtotal": 25000,
-      "discount": 0,
-      "tax": 4500,
-      "total": 29500,
-      "coupon_code": "",
-      "payment_method": "Mobile Money",
-      "status": "payée",
-      "created_at": 1796558245822
-    },
-    {
-      "id": "ord-002",
-      "order_number": "WM-2026-4905",
-      "customer_name": "Amina Diallo",
-      "customer_email": "amina.diallo@exemple.com",
-      "items": [
-        "{\"id\":\"prod-001\",\"title\":\"Mémoire Master : Impact du e-commerce sur la croissance des PME\",\"price\":14000,\"qty\":1}"
-      ],
-      "subtotal": 14000,
-      "discount": 1400,
-      "tax": 2268,
-      "total": 14868,
-      "coupon_code": "WELCOME10",
-      "payment_method": "Fedapay",
-      "status": "payée",
-      "created_at": 1796731045822
-    }
-  ],
-  "custom_orders": [
-    {
-      "id": "cust-001",
-      "order_number": "WM-SM-2026-2041",
-      "customer_name": "Amina Diallo",
-      "customer_email": "amina.diallo@exemple.com",
-      "phone": "+221 77 456 78 90",
-      "doc_type": "Mémoire",
-      "subject": "L’inclusion financière par le mobile money dans l’espace UEMOA",
-      "level": "Master",
-      "language": "Français",
-      "pages": 75,
-      "deadline": "10 jours",
-      "format": "PDF + Word",
-      "options": [
-        "Rapport anti-plagiat"
-      ],
-      "instructions": "Normes APA 7e édition, étude empirique sur les données BCEAO.",
-      "estimated_price": 91000,
-      "status": "en rédaction",
-      "assigned_to": "Dr. Arnaud Gbédo",
-      "max_downloads": 0,
-      "created_at": 1796644645822
-    }
-  ],
-  "reviews": [
-    {
-      "id": "rev-001",
-      "product_id": "prod-001",
-      "author": "Clarisse A.",
-      "rating": 5,
-      "comment": "Plan extrêmement rigoureux et bibliographie impeccable. Cela m’a énormément aidée à structurer mon propre mémoire de Master.",
-      "approved": true,
-      "created_at": 1796299045822
-    },
-    {
-      "id": "rev-002",
-      "product_id": "prod-001",
-      "author": "Jean-Marc K.",
-      "rating": 5,
-      "comment": "La partie méthodologie et analyse des données est très claire. Téléchargement immédiat après paiement.",
-      "approved": true,
-      "created_at": 1796471845822
-    },
-    {
-      "id": "rev-003",
-      "product_id": "prod-002",
-      "author": "Fadila B.",
-      "rating": 5,
-      "comment": "Le fichier Excel financier nous a permis de présenter un dossier solide à notre banque en moins d’une semaine.",
-      "approved": true,
-      "created_at": 1796558245822
-    },
-    {
-      "id": "rev-004",
-      "product_id": "prod-003",
-      "author": "Rodrigue T.",
-      "rating": 5,
-      "comment": "Des CV vraiment modernes et faciles à modifier sous Word. J’ai décroché deux entretiens dès la première semaine.",
-      "approved": true,
-      "created_at": 1796644645822
-    }
-  ],
+  "orders": [],
+  "custom_orders": [],
+  "reviews": [],
   "testimonials": [
     {
       "id": "tem-001",
@@ -1346,7 +1194,7 @@
       "message": "Grâce à l’accompagnement sur mesure de WEMANTCHE REDACTION, j’ai structuré mon mémoire et obtenu la mention Très Bien devant le jury.",
       "rating": 5,
       "photo": "",
-      "date_ts": 1795089445822,
+      "date_ts": 1795340339251,
       "sort_order": 1,
       "visible": true
     },
@@ -1357,7 +1205,7 @@
       "message": "Le modèle de business plan et le prévisionnel financier Excel nous ont fait gagner des semaines pour notre dossier bancaire.",
       "rating": 5,
       "photo": "",
-      "date_ts": 1795521445822,
+      "date_ts": 1795772339251,
       "sort_order": 2,
       "visible": true
     },
@@ -1368,7 +1216,7 @@
       "message": "Les modèles de contrats OHADA sont clairs, complets et immédiatement exploitables. Service client très réactif.",
       "rating": 4.5,
       "photo": "",
-      "date_ts": 1795953445822,
+      "date_ts": 1796204339251,
       "sort_order": 3,
       "visible": true
     },
@@ -1379,7 +1227,7 @@
       "message": "La commande sur mesure a été livrée avant la date prévue, avec zéro plagiat et un support disponible pour les retouches.",
       "rating": 5,
       "photo": "",
-      "date_ts": 1796385445822,
+      "date_ts": 1796636339251,
       "sort_order": 4,
       "visible": true
     }
@@ -1407,7 +1255,7 @@
       "seo_description": "Méthode complète pour réussir votre mémoire de Licence ou Master.",
       "published": true,
       "is_draft": false,
-      "created_at": 1795262245822
+      "created_at": 1795513139251
     },
     {
       "id": "blog-002",
@@ -1431,7 +1279,7 @@
       "seo_description": "Les 7 éléments clés d’un business plan bancable.",
       "published": true,
       "is_draft": false,
-      "created_at": 1795867045822
+      "created_at": 1796117939251
     },
     {
       "id": "blog-003",
@@ -1455,7 +1303,7 @@
       "seo_description": "Conseils pratiques pour un CV moderne et percutant.",
       "published": true,
       "is_draft": false,
-      "created_at": 1796299045822
+      "created_at": 1796549939251
     },
     {
       "id": "blog-004",
@@ -1478,20 +1326,10 @@
       "seo_description": "Structure et conseils pour un rapport de stage réussi.",
       "published": true,
       "is_draft": false,
-      "created_at": 1796644645822
+      "created_at": 1796895539251
     }
   ],
-  "messages": [
-    {
-      "id": "msg-001",
-      "name": "Koffi Mensah",
-      "email": "koffi.mensah@exemple.com",
-      "subject": "Question sur le prévisionnel financier",
-      "message": "Bonjour, est-il possible d’adapter la durée d’amortissement dans le fichier Excel du business plan ?",
-      "status": "lu",
-      "created_at": 1796644645822
-    }
-  ],
+  "messages": [],
   "settings": [
     {
       "id": "set-max-dl",

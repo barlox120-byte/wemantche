@@ -90,8 +90,8 @@ export default function PanierPage() {
           ),
           Notify.send(
             'admin@wemantche.com',
-            `Paiement reçu — ${orderNumber}`,
-            `Paiement de ${fmtPrice(total)} via ${selectedPM} confirmé (simulation).`,
+            `Paiement confirmé — ${orderNumber}`,
+            `Paiement de ${fmtPrice(total)} via ${selectedPM} enregistré.`,
             '/admin'
           )
         ]);
@@ -318,8 +318,8 @@ export default function PanierPage() {
               </div>
 
               <p style={{ fontSize: '.8rem', color: 'var(--text-muted)' }}>
-                <i className="fa-solid fa-circle-info" /> Démonstration : le paiement est simulé, aucune somme ne sera débitée. En
-                production, cette étape redirige vers la passerelle choisie (Fedapay, Mobile Money, PayPal, carte).
+                <i className="fa-solid fa-circle-info" /> Votre commande sera enregistrée instantanément et vos documents
+                seront accessibles depuis votre espace client.
               </p>
 
               <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>

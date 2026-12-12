@@ -3,6 +3,7 @@ import { ArrowUpRight, Check, ChevronDown, Clock, Copy, Mail, MapPin, MessageCir
 import { Layout } from '../components/Layout';
 import { useApp } from '../context/AppContext';
 import { API } from '../lib/api';
+import { Notify } from '../lib/files';
 import contactBlueHandsetImg from '../assets/images/contact_blue_handset_1796907233925.jpg';
 
 const FAQS = [
@@ -64,6 +65,12 @@ export default function ContactPage() {
         message: message.trim(),
         status: 'nouveau'
       });
+      await Notify.send(
+        'admin@wemantche.com',
+        'Nouveau message contact',
+        `${name.trim()} (${email.trim()}) — ${subject}`,
+        '/admin'
+      );
       toast('Message envoyé ! Nous vous répondrons sous 24 h.');
       setName('');
       setEmail('');

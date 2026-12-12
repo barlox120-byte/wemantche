@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { motion, useReducedMotion } from 'motion/react';
 import {
   BarController,
   BarElement,
@@ -18,7 +18,7 @@ import { useApp } from '../context/AppContext';
 import { API, fmtPrice, Store } from '../lib/api';
 import { Auth } from '../lib/auth';
 import { FileKit, getMaxDownloads, Notify } from '../lib/files';
-import type { CustomOrder, Message, MessageReply, NotificationItem, Order, OrderFile, Product } from '../types';
+import type { CustomOrder, Message, MessageReply, NotificationItem, Order, OrderFile, Product, ProductFile } from '../types';
 
 Chart.register(BarController, BarElement, LineController, LineElement, PointElement, LinearScale, CategoryScale, Filler, Tooltip);
 
@@ -72,6 +72,7 @@ export default function EspaceClientPage() {
   const [myMessages, setMyMessages] = useState<Message[]>([]);
   const [myReplies, setMyReplies] = useState<MessageReply[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [productFiles, setProductFiles] = useState<ProductFile[]>([]);
   const [maxDl, setMaxDl] = useState(3);
 
   // Chart refs for Overview Bento
@@ -115,12 +116,13 @@ export default function EspaceClientPage() {
       API.list<CustomOrder>('custom_orders', { limit: 100 }),
       API.list<Product>('products', { limit: 100 }),
       API.list<OrderFile>('order_files', { limit: 500 }),
+      API.list<ProductFile>('product_files', { limit: 500 }),
       getMaxDownloads(),
       Notify.listFor(profile.email),
       API.list<Message>('messages', { limit: 100 }),
       API.list<MessageReply>('message_replies', { limit: 500 })
     ])
-      .then(([ordRes, custRes, prodRes, filesRes, maxLimit, notifs, msgRes, repRes]) => {
+      .then(([ordRes, custRes, prodRes, filesRes, prodFilesRes, maxLimit, notifs, msgRes, repRes]) => {
         const ords = (ordRes.data || [])
           .filter(o => !o.deleted && (o.customer_email || '').toLowerCase() === email)
           .sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
@@ -141,6 +143,7 @@ export default function EspaceClientPage() {
         setMyCustom(custs);
         setProducts((prodRes.data || []).filter(p => !p.deleted));
         setMyFiles(files);
+        setProductFiles((prodFilesRes.data || []).filter(f => !f.deleted));
         setMaxDl(maxLimit);
         setMyNotifs(notifs);
         setMyMessages(msgs);
@@ -418,6 +421,44 @@ export default function EspaceClientPage() {
       }
     } catch {
       toast('Erreur lors du téléchargement.', 'error');
+    }
+  };
+
+  const handleDownloadCatalogItem = async (it: { id?: string; title?: string }) => {
+    const matchedProd =
+      (it.id ? products.find(p => p.id === it.id) : undefined) ||
+      products.find(p => p.title === it.title);
+    const prodId = it.id || matchedProd?.id;
+    const attached = prodId
+      ? productFiles
+          .filter(f => f.product_id === prodId && !!f.file_data)
+          .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0))
+      : [];
+
+    if (!attached.length) {
+      toast('Le fichier source de ce document est en cours de mise en ligne par notre équipe.', 'info');
+      return;
+    }
+
+    attached.forEach(f => FileKit.download(f.file_data, f.file_name || `${it.title || 'document'}.pdf`));
+    toast(`Téléchargement de « ${String(it.title || 'Document').slice(0, 36)} » lancé.`);
+
+    if (prodId && matchedProd) {
+      API.update('products', prodId, { downloads: (matchedProd.downloads || 0) + 1 })
+        .then(() => setProducts(prev => prev.map(p => (p.id === prodId ? { ...p, downloads: (p.downloads || 0) + 1 } : p))))
+        .catch(() => {});
+    }
+    const s = Auth.session();
+    if (s) {
+      Notify.send(
+        'admin@wemantche.com',
+        'Téléchargement catalogue client',
+        `${s.name || s.email} a téléchargé « ${it.title || 'document'} ».`,
+        '/admin'
+      );
+      API.get('users', s.userId)
+        .then(u => API.update('users', s.userId, { downloads_count: (u.downloads_count || 0) + 1 }))
+        .catch(() => {});
     }
   };
 
@@ -834,12 +875,10 @@ export default function EspaceClientPage() {
                 </div>
               </>
             ) : (
-              <AnimatePresence mode="wait">
                 <motion.div
                   key={panel}
                   initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
-                  exit={prefersReducedMotion ? undefined : { opacity: 0, y: -4 }}
                   transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
                   style={{ display: 'flex', flexDirection: 'column', gap: 18 }}
                 >
@@ -1168,7 +1207,7 @@ export default function EspaceClientPage() {
                                   <strong style={{ fontVariantNumeric: 'tabular-nums' }}>{fmtPrice(o.total || 0)}</strong>
                                 </span>
                               </div>
-                              {items.map((it: { title?: string; qty?: number }, idx: number) => (
+                              {items.map((it: { id?: string; title?: string; qty?: number }, idx: number) => (
                                 <div
                                   key={idx}
                                   style={{
@@ -1189,12 +1228,7 @@ export default function EspaceClientPage() {
                                     <button
                                       type="button"
                                       className="btn btn-primary btn-sm"
-                                      onClick={() =>
-                                        toast(
-                                          `Démonstration : en production, le fichier « ${String(it.title).slice(0, 30)}… » serait téléchargé via un lien sécurisé.`,
-                                          'info'
-                                        )
-                                      }
+                                      onClick={() => handleDownloadCatalogItem(it)}
                                     >
                                       <i className="fa-solid fa-download" /> Télécharger
                                     </button>
@@ -1622,7 +1656,6 @@ export default function EspaceClientPage() {
                     </div>
                   )}
                 </motion.div>
-              </AnimatePresence>
             )}
           </section>
         </main>

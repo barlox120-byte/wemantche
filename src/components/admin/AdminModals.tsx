@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { API, fmtPrice, slugify } from '../../lib/api';
 import { Auth } from '../../lib/auth';
 import { FileKit, Notify } from '../../lib/files';
+import { getClientDownloadCount } from '../../lib/metrics';
 import type {
   BlogPost,
   Category,
@@ -1025,7 +1026,8 @@ export function DeliveryModal({
   onClose,
   onOrderFilesChange,
   onOrderStatusUpdated,
-  toast
+  toast,
+  logAction
 }: {
   order: CustomOrder | null;
   orderFiles: OrderFile[];
@@ -1033,8 +1035,10 @@ export function DeliveryModal({
   onOrderFilesChange: (next: OrderFile[]) => void;
   onOrderStatusUpdated: (orderId: string, status: string) => void;
   toast: (msg: string, type?: 'success' | 'error' | 'info') => void;
+  logAction: (action: string, target?: string, details?: string) => void;
 }) {
   const [dragging, setDragging] = useState(false);
+  const [confirmDeleteFileId, setConfirmDeleteFileId] = useState<string | null>(null);
   const replaceIdRef = useRef<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -1104,6 +1108,7 @@ export function DeliveryModal({
 
     if (!uploaded) return;
     onOrderFilesChange(nextOrderFiles);
+    logAction('Livraison document', order.id, `${order.order_number} (${uploaded} fichier(s))`);
     toast(`${uploaded} fichier(s) déposé(s).`);
 
     if (!hadFiles || order.status !== 'terminée') {
@@ -1125,11 +1130,12 @@ export function DeliveryModal({
     }
   };
 
-  const handleDelete = async (fileId: string) => {
-    if (!window.confirm('Supprimer ce fichier livré ? Le client ne pourra plus le télécharger.')) return;
+  const handleDelete = async (fileId: string, fileName?: string) => {
     try {
       await API.remove('order_files', fileId);
       onOrderFilesChange(orderFiles.filter(x => x.id !== fileId));
+      setConfirmDeleteFileId(null);
+      logAction('Suppression fichier livré', fileId, fileName || order.order_number);
       toast('Fichier supprimé.', 'info');
     } catch {
       toast('Erreur lors de la suppression.', 'error');
@@ -1194,7 +1200,7 @@ export function DeliveryModal({
           <i className="fa-solid fa-cloud-arrow-up" style={{ fontSize: '2rem', display: 'block', marginBottom: 10 }} />
           Glissez le ou les fichiers ici ou <b style={{ color: 'var(--primary)' }}>cliquez pour parcourir</b>
           <br />
-          <small>PDF, Word, Excel, PowerPoint, OpenDocument, RTF, TXT, ZIP, RAR — 3 Mo max par fichier (démo)</small>
+          <small>PDF, Word, Excel, PowerPoint, OpenDocument, RTF, TXT, ZIP, RAR — 3 Mo max par fichier</small>
           <input
             ref={fileInputRef}
             type="file"
@@ -1257,11 +1263,39 @@ export function DeliveryModal({
                       className="icon-btn"
                       style={{ width: 34, height: 34, color: '#ef4444' }}
                       title="Supprimer"
-                      onClick={() => handleDelete(f.id)}
+                      onClick={() => setConfirmDeleteFileId(f.id)}
                     >
                       <i className="fa-regular fa-trash-can" />
                     </button>
                   </div>
+                  {confirmDeleteFileId === f.id && (
+                    <div
+                      style={{
+                        width: '100%',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 8,
+                        paddingTop: 8,
+                        borderTop: '1px dashed var(--border)'
+                      }}
+                    >
+                      <small style={{ color: '#ef4444' }}>Supprimer définitivement ce fichier ?</small>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button type="button" className="btn btn-outline btn-sm" onClick={() => setConfirmDeleteFileId(null)}>
+                          Annuler
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          style={{ background: '#ef4444', borderColor: '#ef4444' }}
+                          onClick={() => handleDelete(f.id, f.file_name)}
+                        >
+                          Confirmer
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               ))}
             </>
@@ -1320,9 +1354,8 @@ export function DeliveryModal({
             paddingTop: 12
           }}
         >
-          <i className="fa-solid fa-circle-info" /> Au premier dépôt : statut → <b>terminée</b>, notification au client,
-          fichier disponible dans son espace personnel (téléchargements limités). Démo statique : fichiers stockés en
-          base64 ; en production, un stockage objet sécurisé serait utilisé.
+          <i className="fa-solid fa-circle-info" /> Au premier dépôt : statut → <b>terminée</b>, notification envoyée au
+          client et mise à disposition immédiate dans son espace personnel (téléchargements limités).
         </p>
       </div>
     </div>
@@ -1336,7 +1369,8 @@ export function CategoryModal({
   existingCategories,
   onClose,
   onSaved,
-  toast
+  toast,
+  logAction
 }: {
   open: boolean;
   category: Category | null;
@@ -1344,6 +1378,7 @@ export function CategoryModal({
   onClose: () => void;
   onSaved: (saved: Category, isNew: boolean) => void;
   toast: (msg: string, type?: 'success' | 'error' | 'info') => void;
+  logAction: (action: string, target?: string, details?: string) => void;
 }) {
   const [name, setName] = useState('');
   const [group, setGroup] = useState<'Académique' | 'Professionnel' | 'Scolaire'>('Académique');
@@ -1383,6 +1418,7 @@ export function CategoryModal({
     try {
       if (category?.id) {
         const updated = await API.update<Category>('categories', category.id, data);
+        logAction('Modification catégorie', category.id, data.name);
         onSaved(updated, false);
         toast('Catégorie mise à jour.');
       } else {
@@ -1390,6 +1426,7 @@ export function CategoryModal({
         if (existingCategories.some(c => c.slug === slug)) slug += '-' + Date.now().toString(36).slice(-4);
         data.slug = slug;
         const created = await API.create<Category>('categories', data);
+        logAction('Création catégorie', created.id, data.name);
         onSaved(created, true);
         toast('Catégorie créée.');
       }
@@ -1506,13 +1543,15 @@ export function BlogModal({
   post,
   onClose,
   onSaved,
-  toast
+  toast,
+  logAction
 }: {
   open: boolean;
   post: BlogPost | null;
   onClose: () => void;
   onSaved: (saved: BlogPost, isNew: boolean) => void;
   toast: (msg: string, type?: 'success' | 'error' | 'info') => void;
+  logAction: (action: string, target?: string, details?: string) => void;
 }) {
   const [title, setTitle] = useState('');
   const [slug, setSlug] = useState('');
@@ -1579,6 +1618,7 @@ export function BlogModal({
     try {
       if (post?.id) {
         const updated = await API.update<BlogPost>('blog_posts', post.id, data);
+        logAction('Modification article', post.id, data.title);
         onSaved(updated, false);
         toast('Article mis à jour.');
       } else {
@@ -1587,6 +1627,7 @@ export function BlogModal({
           icon: 'fa-newspaper',
           color: 'indigo'
         });
+        logAction('Création article', created.id, data.title);
         onSaved(created, true);
         toast('Article créé.');
       }
@@ -2119,6 +2160,7 @@ export function ClientModal({
   const [status, setStatus] = useState('actif');
   const [resetResult, setResetResult] = useState('');
   const [newPass, setNewPass] = useState('');
+  const [confirmDeleteUser, setConfirmDeleteUser] = useState(false);
 
   useEffect(() => {
     if (!user) return;
@@ -2131,6 +2173,7 @@ export function ClientModal({
     setStatus(user.status || 'actif');
     setResetResult('');
     setNewPass('');
+    setConfirmDeleteUser(false);
   }, [user]);
 
   if (!user) return null;
@@ -2144,8 +2187,7 @@ export function ClientModal({
     .sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
   const uMsgs = messages.filter(m => (m.email || '').toLowerCase() === emailLower);
   const spent = uOrders.filter(o => o.status === 'payée').reduce((s, o) => s + (o.total || 0), 0);
-  const orderIds = new Set([...uOrders, ...uCustom].map(o => o.id));
-  const nbDl = orderFiles.filter(f => orderIds.has(f.order_id)).reduce((s, f) => s + (f.downloads_used || 0), 0);
+  const nbDl = getClientDownloadCount(user, orders, customOrders, orderFiles);
   const isSelf = Auth.session()?.userId === user.id;
 
   const initials = (user.name || user.email || '?')
@@ -2215,7 +2257,6 @@ export function ClientModal({
 
   const handleDeleteUser = async () => {
     if (isSelf) return;
-    if (!window.confirm(`Supprimer définitivement le compte de ${user.email} ?`)) return;
     try {
       await API.remove('users', user.id);
       onUserDeleted(user.id);
@@ -2468,16 +2509,35 @@ export function ClientModal({
         </div>
 
         <div style={{ borderTop: '1px solid var(--border)', marginTop: 18, paddingTop: 14 }}>
-          <button
-            type="button"
-            className="btn btn-outline btn-sm"
-            style={{ color: '#ef4444', borderColor: '#ef4444' }}
-            disabled={isSelf}
-            title={isSelf ? 'Vous ne pouvez pas supprimer votre propre compte.' : ''}
-            onClick={handleDeleteUser}
-          >
-            <i className="fa-regular fa-trash-can" /> Supprimer ce compte
-          </button>
+          {!confirmDeleteUser ? (
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              style={{ color: '#ef4444', borderColor: '#ef4444' }}
+              disabled={isSelf}
+              title={isSelf ? 'Vous ne pouvez pas supprimer votre propre compte.' : ''}
+              onClick={() => setConfirmDeleteUser(true)}
+            >
+              <i className="fa-regular fa-trash-can" /> Supprimer ce compte
+            </button>
+          ) : (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <small style={{ color: '#ef4444', fontWeight: 600 }}>
+                Supprimer définitivement le compte de {user.email} ?
+              </small>
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => setConfirmDeleteUser(false)}>
+                Annuler
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                style={{ background: '#ef4444', borderColor: '#ef4444' }}
+                onClick={handleDeleteUser}
+              >
+                Confirmer la suppression
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </div>

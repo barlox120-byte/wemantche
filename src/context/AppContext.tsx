@@ -1,6 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { API, Store } from '../lib/api';
-import type { CartItem, Product } from '../types';
+import { Auth } from '../lib/auth';
+import { FileKit } from '../lib/files';
+import type { CartItem, Product, ProductFile, User } from '../types';
 
 type ToastType = 'success' | 'error' | 'info';
 
@@ -116,11 +118,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const freeDownload = useCallback(
     async (product: Product) => {
-      toast(`Téléchargement de « ${product.title.slice(0, 40)}… » démarré (simulation : en production, le fichier PDF/Word serait servi).`);
       try {
-        await API.update('products', product.id, { downloads: (product.downloads || 0) + 1 });
+        const filesRes = await API.list<ProductFile>('product_files', { limit: 500 });
+        const attached = (filesRes.data || [])
+          .filter(f => !f.deleted && f.product_id === product.id && !!f.file_data)
+          .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+
+        if (!attached.length) {
+          toast('Le fichier source de ce document est en cours de mise en ligne par notre équipe.', 'info');
+          return;
+        }
+
+        attached.forEach(f => FileKit.download(f.file_data, f.file_name || `${product.title}.pdf`));
+        toast(`Téléchargement de « ${product.title.slice(0, 40)}… » lancé (${attached.length} fichier(s)).`);
+
+        API.update('products', product.id, { downloads: (product.downloads || 0) + 1 }).catch(() => {});
+        const s = Auth.session();
+        if (s?.userId) {
+          API.get<User>('users', s.userId)
+            .then(u => API.update('users', s.userId, { downloads_count: (u.downloads_count || 0) + 1 }))
+            .catch(() => {});
+        }
       } catch {
-        // ignore
+        toast('Erreur lors de la récupération du document.', 'error');
       }
     },
     [toast]

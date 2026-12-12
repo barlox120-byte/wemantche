@@ -3,8 +3,10 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Layout } from '../components/Layout';
 import { useApp } from '../context/AppContext';
 import { API, fmtPrice, Store } from '../lib/api';
+import { Notify } from '../lib/files';
+import { calculateConfiguratorQuote } from '../lib/metrics';
 import { SITE_DEADLINES, SITE_DOC_TYPES } from '../data/configuratorData';
-import type { DocType } from '../types';
+import type { Deadline, DocType } from '../types';
 
 const EXTRAS_LIST = [
   { key: 'stats', label: 'Analyse statistique', price: 15000, icon: 'fa-chart-column' },
@@ -65,8 +67,8 @@ export default function ConfigurateurPage() {
   const { toast } = useApp();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const docTypes = SITE_DOC_TYPES;
-  const deadlines = SITE_DEADLINES;
+  const [docTypes, setDocTypes] = useState<DocType[]>(SITE_DOC_TYPES);
+  const [deadlines, setDeadlines] = useState<Deadline[]>(SITE_DEADLINES);
   const [step, setStep] = useState(1);
   const [selectedDocType, setSelectedDocType] = useState<DocType | null>(() =>
     requestedTypeId ? docTypes.find(d => d.id === requestedTypeId) || null : null
@@ -100,6 +102,33 @@ export default function ConfigurateurPage() {
 
   useEffect(() => {
     document.title = 'Commande sur mesure — WEMANTCHE REDACTION';
+    let cancelled = false;
+    Promise.all([
+      API.list<DocType>('doc_types', { limit: 100 }),
+      API.list<Deadline>('deadlines', { limit: 100 })
+    ])
+      .then(([dtRes, dlRes]) => {
+        if (cancelled) return;
+        const activeDocs = (dtRes.data || [])
+          .filter(d => !d.deleted && d.active !== false)
+          .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+        const activeDeadlines = (dlRes.data || [])
+          .filter(d => !d.deleted && d.active !== false)
+          .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+        if (activeDocs.length) {
+          setDocTypes(activeDocs);
+          setSelectedDocType(prev => (prev ? activeDocs.find(x => x.id === prev.id) || null : prev));
+        }
+        if (activeDeadlines.length) {
+          setDeadlines(activeDeadlines);
+          const stdIdx = activeDeadlines.findIndex(d => !(d.fee_percent > 0) && !(d.fee_fixed > 0));
+          setDeadlineIdx(stdIdx >= 0 ? stdIdx : activeDeadlines.length - 1);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -122,25 +151,10 @@ export default function ConfigurateurPage() {
 
   const activeDeadline = deadlines[deadlineIdx] || { label: '—', fee_percent: 0, fee_fixed: 0 };
 
-  const pricing = useMemo(() => {
-    if (!selectedDocType) return null;
-    const base = selectedDocType.fixed_price;
-    let pagesFee = 0;
-    if (selectedDocType.page_threshold > 0 && pages > selectedDocType.page_threshold) {
-      pagesFee = (pages - selectedDocType.page_threshold) * (selectedDocType.extra_page_fee || 0);
-    }
-    const deadlineFee =
-      Math.round((base + pagesFee) * ((activeDeadline.fee_percent || 0) / 100)) + (activeDeadline.fee_fixed || 0);
-    const extrasFee = EXTRAS_LIST.filter(e => extras.includes(e.label)).reduce((s, e) => s + e.price, 0);
-    const total = Math.round((base + pagesFee + deadlineFee + extrasFee) / 500) * 500;
-    return {
-      base,
-      pagesFee,
-      deadlineFee,
-      extrasFee,
-      total
-    };
-  }, [selectedDocType, pages, activeDeadline, extras]);
+  const pricing = useMemo(
+    () => calculateConfiguratorQuote(selectedDocType, pages, activeDeadline, extras, EXTRAS_LIST),
+    [selectedDocType, pages, activeDeadline, extras]
+  );
 
   const goStep = (n: number) => {
     setStep(Math.min(4, Math.max(1, n)));
@@ -209,6 +223,12 @@ export default function ConfigurateurPage() {
         status: 'reçue',
         assigned_to: ''
       });
+      await Notify.send(
+        'admin@wemantche.com',
+        `Nouvelle commande sur mesure ${orderNumber}`,
+        `${name.trim()} (${email.trim()}) — ${selectedDocType.name} (${pages} p.) · ${fmtPrice(pricing.total)}`,
+        '/admin'
+      );
       Store.set('profile', { ...profile, name: name.trim(), email: email.trim(), phone: phone.trim() });
       navigate(`/confirmation?type=custom&num=${encodeURIComponent(orderNumber)}&total=${pricing.total}`);
     } catch {

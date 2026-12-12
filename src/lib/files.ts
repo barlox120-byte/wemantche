@@ -64,7 +64,7 @@ export const FileKit = {
       return { ok: false, error: `Le contenu de « ${file.name} » ne correspond pas à son extension (type détecté : ${file.type}).` };
     }
     if (file.size > this.MAX_DOC_SIZE) {
-      return { ok: false, error: `« ${file.name} » dépasse la limite de ${this.fmtSize(this.MAX_DOC_SIZE)} (démo).` };
+      return { ok: false, error: `« ${file.name} » dépasse la limite maximale de ${this.fmtSize(this.MAX_DOC_SIZE)}.` };
     }
     if (file.size === 0) return { ok: false, error: `« ${file.name} » est vide.` };
     return { ok: true, ext: extension };

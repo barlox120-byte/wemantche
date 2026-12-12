@@ -4,7 +4,7 @@ import { Layout, ProductCard, Stars } from '../components/Layout';
 import { useApp } from '../context/AppContext';
 import { API, fmtPrice, Store } from '../lib/api';
 import { Auth } from '../lib/auth';
-import { FileKit } from '../lib/files';
+import { FileKit, Notify } from '../lib/files';
 import type { Product, ProductFile, Review } from '../types';
 
 export default function ProductPage() {
@@ -86,6 +86,12 @@ export default function ProductPage() {
         comment: revComment.trim(),
         approved: false
       });
+      await Notify.send(
+        'admin@wemantche.com',
+        'Nouvel avis à modérer',
+        `${revAuthor.trim()} a noté « ${product.title.slice(0, 48)} » (${revRating}/5).`,
+        '/admin'
+      );
       toast('Merci ! Votre avis sera publié après modération.');
       setRevAuthor('');
       setRevRating(5);

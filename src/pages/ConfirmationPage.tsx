@@ -64,8 +64,7 @@ export default function ConfirmationPage() {
                 <i className="fa-solid fa-download" style={{ color: 'var(--primary)' }} /> Vos téléchargements
               </h3>
               <p style={{ fontSize: '.88rem', color: 'var(--text-muted)' }}>
-                Un email contenant vos liens de téléchargement sécurisés vient de vous être envoyé (simulation). Vous les retrouverez aussi
-                dans votre espace client.
+                Votre commande est enregistrée. Vous pouvez télécharger vos documents directement depuis votre espace client.
               </p>
             </div>
           )}

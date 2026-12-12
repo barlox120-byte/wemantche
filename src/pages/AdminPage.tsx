@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { motion, useReducedMotion } from 'motion/react';
 import {
   ArcElement,
   BarController,
@@ -29,6 +29,13 @@ import { Stars } from '../components/Layout';
 import { useApp } from '../context/AppContext';
 import { API, fmtPrice } from '../lib/api';
 import { Auth } from '../lib/auth';
+import { Notify } from '../lib/files';
+import {
+  computeAdminMetrics,
+  computeProductReviewStats,
+  computeSalesSeries,
+  getClientDownloadCount
+} from '../lib/metrics';
 import type {
   AdminLog,
   BlogPost,
@@ -200,7 +207,7 @@ function PricingRow({
         </label>
       </td>
       <td>
-        <button type="button" className="btn btn-primary btn-sm" onClick={handleSave} disabled={saving} title="Enregistrer">
+        <button type="button" className="btn btn-primary btn-sm" onClick={handleSave} disabled={saving} title="Enregistrer" aria-label="Enregistrer">
           <i className="fa-regular fa-floppy-disk" />
         </button>
       </td>
@@ -305,6 +312,7 @@ function DeadlineRow({
           onClick={handleSave}
           disabled={saving}
           title="Enregistrer"
+          aria-label="Enregistrer"
           style={{ marginRight: 6 }}
         >
           <i className="fa-regular fa-floppy-disk" />
@@ -497,33 +505,25 @@ export default function AdminPage() {
     };
   }, [toast]);
 
-  const hasDownloads = useMemo(() => products.some(p => (p.downloads || 0) > 0), [products]);
+  const salesSeries = useMemo(
+    () => computeSalesSeries(orders, customOrders, chartRange),
+    [orders, customOrders, chartRange]
+  );
 
-  const salesSeries = useMemo(() => {
-    const paid = orders.filter(o => o.status === 'payée');
-    const deliveredCustom = customOrders.filter(o => o.status === 'livrée' || o.status === 'terminée');
-    const numDays = chartRange === '30j' ? 14 : 7;
-    const days: string[] = [];
-    const sales: number[] = [];
-    for (let i = numDays - 1; i >= 0; i--) {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
-      days.push(
-        chartRange === '30j'
-          ? d.toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' })
-          : d.toLocaleDateString('fr-FR', { weekday: 'short' })
-      );
-      const dayCatalog = paid
-        .filter(o => o.created_at && new Date(o.created_at).toDateString() === d.toDateString())
-        .reduce((s, o) => s + (o.total || 0), 0);
-      const dayCustom = deliveredCustom
-        .filter(o => o.created_at && new Date(o.created_at).toDateString() === d.toDateString())
-        .reduce((s, o) => s + (o.estimated_price || 0), 0);
-      sales.push(dayCatalog + dayCustom);
-    }
-    const periodTotal = sales.reduce((a, b) => a + b, 0);
-    return { days, sales, hasSales: periodTotal > 0, periodTotal };
-  }, [orders, customOrders, chartRange]);
+  const adminMetrics = useMemo(
+    () =>
+      computeAdminMetrics({
+        orders,
+        customOrders,
+        products,
+        categories,
+        users,
+        reviews,
+        messages,
+        notifs
+      }),
+    [orders, customOrders, products, categories, users, reviews, messages, notifs]
+  );
 
   // Render Charts when on dashboard and data loaded
   useEffect(() => {
@@ -620,14 +620,9 @@ export default function AdminPage() {
       );
     }
 
-    const catCounts: Record<string, number> = {};
-    products.forEach(p => {
-      const cat = categories.find(c => c.slug === p.category);
-      const name = cat ? cat.name : p.category;
-      catCounts[name] = (catCounts[name] || 0) + (p.downloads || 0);
-    });
+    const catCounts = adminMetrics.categoryDownloads;
 
-    if (hasDownloads && catCanvasRef.current) {
+    if (adminMetrics.hasDownloads && catCanvasRef.current) {
       charts.push(
         new Chart(catCanvasRef.current, {
           type: 'doughnut',
@@ -649,8 +644,8 @@ export default function AdminPage() {
       );
     }
 
-    const top = [...products].sort((a, b) => (b.downloads || 0) - (a.downloads || 0)).slice(0, 6);
-    if (hasDownloads && topCanvasRef.current) {
+    const top = adminMetrics.topProducts;
+    if (adminMetrics.hasDownloads && topCanvasRef.current) {
       charts.push(
         new Chart(topCanvasRef.current, {
           type: 'bar',
@@ -679,36 +674,28 @@ export default function AdminPage() {
     return () => {
       charts.forEach(c => c.destroy());
     };
-  }, [loading, panel, salesSeries, products, categories, hasDownloads]);
+  }, [loading, panel, salesSeries, adminMetrics]);
 
   const askConfirm = (message: string, onConfirm: () => Promise<void> | void) => {
     setConfirmState({ message, onConfirm });
   };
 
   // Derived dashboard KPIs & operational queues
-  const paidOrders = useMemo(() => orders.filter(o => o.status === 'payée'), [orders]);
-  const pendingOrdersCount = useMemo(() => orders.filter(o => o.status === 'en attente').length, [orders]);
-  const totalRevenue = useMemo(
-    () =>
-      paidOrders.reduce((s, o) => s + (o.total || 0), 0) +
-      customOrders.filter(o => o.status === 'livrée' || o.status === 'terminée').reduce((s, o) => s + (o.estimated_price || 0), 0),
-    [paidOrders, customOrders]
-  );
-  const avgOrderValue = useMemo(
-    () => (paidOrders.length ? Math.round(paidOrders.reduce((s, o) => s + (o.total || 0), 0) / paidOrders.length) : 0),
-    [paidOrders]
-  );
-  const totalDownloads = useMemo(() => products.reduce((s, p) => s + (p.downloads || 0), 0), [products]);
-  const publishedProductsCount = useMemo(() => products.filter(p => p.status === 'publié').length, [products]);
-  const pendingReviewsCount = useMemo(() => reviews.filter(r => !r.approved).length, [reviews]);
-  const pendingCustomCount = useMemo(
-    () => customOrders.filter(o => o.status === 'reçue' || o.status === 'en analyse').length,
-    [customOrders]
-  );
-  const activeCustomCount = useMemo(
-    () => customOrders.filter(o => ['attribuée', 'en rédaction', 'en révision'].includes(o.status)).length,
-    [customOrders]
-  );
+  const {
+    paidOrdersCount,
+    pendingOrdersCount,
+    totalRevenue,
+    avgOrderValue,
+    totalDownloads,
+    hasDownloads,
+    publishedProductsCount,
+    pendingReviewsCount,
+    pendingCustomCount,
+    activeCustomCount,
+    newUsersCount,
+    unreadAdminNotifs,
+    unreadMessagesCount
+  } = adminMetrics;
   const activeCustomList = useMemo(
     () =>
       [...customOrders]
@@ -718,12 +705,6 @@ export default function AdminPage() {
     [customOrders]
   );
   const clientUsers = useMemo(() => users.filter(u => u.role === 'client'), [users]);
-  const newUsersCount = useMemo(() => {
-    const weekAgo = Date.now() - 7 * 86400000;
-    return clientUsers.filter(u => (u.created_at || 0) >= weekAgo).length;
-  }, [clientUsers]);
-  const unreadAdminNotifs = useMemo(() => notifs.filter(n => !n.read).length, [notifs]);
-  const unreadMessagesCount = useMemo(() => messages.filter(m => m.status === 'nouveau').length, [messages]);
 
   useEffect(() => {
     if (!mobileNavOpen) return;
@@ -834,10 +815,7 @@ export default function AdminPage() {
     const e = (email || '').toLowerCase();
     return customOrders.filter(o => (o.customer_email || '').toLowerCase() === e);
   };
-  const clientDownloadsOf = (email: string) => {
-    const ids = new Set([...clientOrdersOf(email), ...clientCustomOf(email)].map(o => o.id));
-    return orderFiles.filter(f => ids.has(f.order_id)).reduce((s, f) => s + (f.downloads_used || 0), 0);
-  };
+  const clientDownloadsOf = (user: User) => getClientDownloadCount(user, orders, customOrders, orderFiles);
 
   // Handlers
   const handleLogout = () => {
@@ -904,6 +882,8 @@ export default function AdminPage() {
     try {
       await API.update('doc_types', id, data);
       setDocTypes(prev => prev.map(d => (d.id === id ? { ...d, ...data } : d)));
+      const target = docTypes.find(d => d.id === id);
+      logAction('Modification tarif', id, `${target?.name || id} (${data.fixed_price ?? 0} FCFA)`);
       toast('Tarif mis à jour.');
     } catch {
       toast('Erreur de mise à jour.', 'error');
@@ -922,6 +902,7 @@ export default function AdminPage() {
           .map(d => (d.id === id ? { ...d, ...data } : d))
           .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0))
       );
+      logAction('Modification délai', id, data.label);
       toast('Délai mis à jour.');
     } catch {
       toast('Erreur de mise à jour.', 'error');
@@ -929,9 +910,11 @@ export default function AdminPage() {
   };
 
   const handleDeleteDeadline = (id: string) => {
+    const dl = deadlines.find(d => d.id === id);
     askConfirm('Supprimer ce délai ?', async () => {
       await API.remove('deadlines', id);
       setDeadlines(prev => prev.filter(d => d.id !== id));
+      logAction('Suppression délai', id, dl?.label || id);
       toast('Délai supprimé.', 'info');
     });
   };
@@ -951,6 +934,7 @@ export default function AdminPage() {
       setDeadlines(prev => [...prev, created]);
       setNewDeadlineLabel('');
       setAddingDeadline(false);
+      logAction('Création délai', created.id, created.label);
       toast('Délai ajouté — réglez son supplément puis enregistrez.');
     } catch {
       toast("Erreur lors de l'ajout.", 'error');
@@ -976,6 +960,7 @@ export default function AdminPage() {
         });
         setSettings(prev => [...prev, created]);
       }
+      logAction('Modification limite téléchargements', 'max_downloads', String(n));
       toast(`Limite de téléchargements : ${n}`);
     } catch {
       toast("Erreur d'enregistrement.", 'error');
@@ -986,6 +971,16 @@ export default function AdminPage() {
     try {
       await API.update('orders', id, { status });
       setOrders(prev => prev.map(o => (o.id === id ? { ...o, status } : o)));
+      const ord = orders.find(o => o.id === id);
+      logAction('Changement statut commande', id, `${ord?.order_number || id} → ${status}`);
+      if (ord?.customer_email) {
+        Notify.send(
+          ord.customer_email,
+          'Mise à jour de votre commande',
+          `Le statut de votre commande ${ord.order_number} est désormais « ${status} ».`,
+          '/espace-client'
+        );
+      }
       toast(`Statut mis à jour : ${status}`);
     } catch {
       toast('Erreur de mise à jour.', 'error');
@@ -996,6 +991,16 @@ export default function AdminPage() {
     try {
       await API.update('custom_orders', id, { status });
       setCustomOrders(prev => prev.map(o => (o.id === id ? { ...o, status } : o)));
+      const co = customOrders.find(o => o.id === id);
+      logAction('Changement statut sur mesure', id, `${co?.order_number || id} → ${status}`);
+      if (co?.customer_email) {
+        Notify.send(
+          co.customer_email,
+          'Suivi commande sur mesure',
+          `Votre commande personnalisée ${co.order_number} est désormais « ${status} ».`,
+          '/espace-client'
+        );
+      }
       toast(`Statut mis à jour : ${status}`);
     } catch {
       toast('Erreur de mise à jour.', 'error');
@@ -1006,6 +1011,8 @@ export default function AdminPage() {
     try {
       await API.update('custom_orders', id, { assigned_to: writer.trim() });
       setCustomOrders(prev => prev.map(o => (o.id === id ? { ...o, assigned_to: writer.trim() } : o)));
+      const co = customOrders.find(o => o.id === id);
+      logAction('Attribution rédacteur', id, `${co?.order_number || id} → ${writer.trim() || 'aucun'}`);
       toast('Rédacteur attribué.');
     } catch {
       toast('Erreur.', 'error');
@@ -1402,12 +1409,10 @@ export default function AdminPage() {
                 </div>
               </>
             ) : (
-              <AnimatePresence mode="wait">
                 <motion.div
                   key={panel}
                   initial={prefersReducedMotion ? false : { opacity: 0, y: 4 }}
                   animate={{ opacity: 1, y: 0 }}
-                  exit={prefersReducedMotion ? undefined : { opacity: 0, y: -4 }}
                   transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
                   style={{ display: 'flex', flexDirection: 'column', gap: 16 }}
                 >
@@ -1432,7 +1437,7 @@ export default function AdminPage() {
                       </div>
                       <div className="adm-ledger-val">{orders.length}</div>
                       <div className="adm-ledger-sub">
-                        {paidOrders.length} payée(s) · {pendingOrdersCount} en attente
+                        {paidOrdersCount} payée(s) · {pendingOrdersCount} en attente
                       </div>
                     </button>
 
@@ -1504,7 +1509,7 @@ export default function AdminPage() {
                           </div>
                         </div>
                         <div className="adm-rev-split">
-                          <span>Payées : {paidOrders.length}</span>
+                          <span>Payées : {paidOrdersCount}</span>
                           <span>·</span>
                           <span>En attente : {pendingOrdersCount}</span>
                           <div style={{ width: 96, height: 32 }}>
@@ -2247,6 +2252,7 @@ export default function AdminPage() {
                                     setCategories(prev =>
                                       prev.map(x => (x.id === c.id ? { ...x, active: !c.active } : x))
                                     );
+                                    logAction(!c.active ? 'Activation catégorie' : 'Désactivation catégorie', c.id, c.name);
                                     toast(`Catégorie ${!c.active ? 'activée' : 'désactivée'}.`);
                                   }}
                                 >
@@ -2281,6 +2287,7 @@ export default function AdminPage() {
                                       async () => {
                                         await API.remove('categories', c.id);
                                         setCategories(prev => prev.filter(x => x.id !== c.id));
+                                        logAction('Suppression catégorie', c.id, c.name);
                                         toast('Catégorie supprimée.', 'info');
                                       }
                                     );
@@ -2704,7 +2711,7 @@ export default function AdminPage() {
                         <tbody>
                           {filteredClients.map(u => {
                             const nbOrders = clientOrdersOf(u.email).length + clientCustomOf(u.email).length;
-                            const nbDl = clientDownloadsOf(u.email);
+                            const nbDl = clientDownloadsOf(u);
                             const initials = (u.name || u.email || '?')
                               .split(' ')
                               .map(w => w[0])
@@ -2959,7 +2966,14 @@ export default function AdminPage() {
                                 className="btn btn-primary btn-sm"
                                 onClick={async () => {
                                   await API.update('reviews', r.id, { approved: true });
-                                  setReviews(prev => prev.map(x => (x.id === r.id ? { ...x, approved: true } : x)));
+                                  const nextReviews = reviews.map(x => (x.id === r.id ? { ...x, approved: true } : x));
+                                  setReviews(nextReviews);
+                                  if (prod) {
+                                    const stats = computeProductReviewStats(nextReviews, r.product_id);
+                                    API.update('products', r.product_id, stats).catch(() => {});
+                                    setProducts(prev => prev.map(p => (p.id === r.product_id ? { ...p, ...stats } : p)));
+                                  }
+                                  logAction('Approbation avis', r.id, `${r.author} (${r.rating}/5)`);
                                   toast('Avis approuvé et publié.');
                                 }}
                               >
@@ -2974,7 +2988,14 @@ export default function AdminPage() {
                               onClick={() =>
                                 askConfirm('Supprimer cet avis ?', async () => {
                                   await API.remove('reviews', r.id);
-                                  setReviews(prev => prev.filter(x => x.id !== r.id));
+                                  const nextReviews = reviews.filter(x => x.id !== r.id);
+                                  setReviews(nextReviews);
+                                  if (prod) {
+                                    const stats = computeProductReviewStats(nextReviews, r.product_id);
+                                    API.update('products', r.product_id, stats).catch(() => {});
+                                    setProducts(prev => prev.map(p => (p.id === r.product_id ? { ...p, ...stats } : p)));
+                                  }
+                                  logAction('Suppression avis', r.id, r.author);
                                   toast('Avis supprimé.', 'info');
                                 })
                               }
@@ -3078,6 +3099,7 @@ export default function AdminPage() {
                                   onClick={async () => {
                                     await API.update('messages', m.id, { status: 'traité' });
                                     setMessages(prev => prev.map(x => (x.id === m.id ? { ...x, status: 'traité' } : x)));
+                                    logAction('Message traité', m.id, m.subject);
                                     toast('Message marqué comme traité.');
                                   }}
                                 >
@@ -3093,6 +3115,7 @@ export default function AdminPage() {
                                   onClick={async () => {
                                     await API.update('messages', m.id, { status: 'archivé' });
                                     setMessages(prev => prev.map(x => (x.id === m.id ? { ...x, status: 'archivé' } : x)));
+                                    logAction('Archivage message', m.id, m.subject);
                                     toast('Message archivé.', 'info');
                                   }}
                                 >
@@ -3107,6 +3130,7 @@ export default function AdminPage() {
                                   onClick={async () => {
                                     await API.update('messages', m.id, { status: 'lu' });
                                     setMessages(prev => prev.map(x => (x.id === m.id ? { ...x, status: 'lu' } : x)));
+                                    logAction('Désarchivage message', m.id, m.subject);
                                     toast('Message désarchivé.');
                                   }}
                                 >
@@ -3222,6 +3246,7 @@ export default function AdminPage() {
                                         setBlogPosts(prev =>
                                           prev.map(x => (x.id === p.id ? { ...x, is_draft: false, published: true } : x))
                                         );
+                                        logAction('Publication article', p.id, p.title);
                                         toast('Article publié.');
                                       }}
                                     >
@@ -3239,6 +3264,7 @@ export default function AdminPage() {
                                         setBlogPosts(prev =>
                                           prev.map(x => (x.id === p.id ? { ...x, published: next } : x))
                                         );
+                                        logAction(next ? 'Publication article' : 'Dépublication article', p.id, p.title);
                                         toast(`Article ${next ? 'publié' : 'dépublié'}.`);
                                       }}
                                     >
@@ -3266,6 +3292,7 @@ export default function AdminPage() {
                                       askConfirm('Supprimer définitivement cet article ?', async () => {
                                         await API.remove('blog_posts', p.id);
                                         setBlogPosts(prev => prev.filter(x => x.id !== p.id));
+                                        logAction('Suppression article', p.id, p.title);
                                         toast('Article supprimé.', 'info');
                                       })
                                     }
@@ -3357,6 +3384,7 @@ export default function AdminPage() {
                                           setTestimonials(prev =>
                                             prev.map(x => (x.id === t.id ? { ...x, visible: vis } : x))
                                           );
+                                          logAction(vis ? 'Affichage témoignage' : 'Masquage témoignage', t.id, t.name);
                                           toast(`Témoignage ${vis ? 'affiché' : 'masqué'}.`);
                                         }}
                                       />{' '}
@@ -3410,7 +3438,6 @@ export default function AdminPage() {
                 </>
               )}
                   </motion.div>
-                </AnimatePresence>
               )}
             </main>
           </div>
@@ -3441,6 +3468,7 @@ export default function AdminPage() {
           setDeliveryOrder(prev => (prev && prev.id === orderId ? { ...prev, status } : prev));
         }}
         toast={toast}
+        logAction={logAction}
       />
 
       <CategoryModal
@@ -3452,6 +3480,7 @@ export default function AdminPage() {
           setCategories(prev => (isNew ? [...prev, saved] : prev.map(c => (c.id === saved.id ? { ...c, ...saved } : c))));
         }}
         toast={toast}
+        logAction={logAction}
       />
 
       <BlogModal
@@ -3462,6 +3491,7 @@ export default function AdminPage() {
           setBlogPosts(prev => (isNew ? [...prev, saved] : prev.map(p => (p.id === saved.id ? { ...p, ...saved } : p))));
         }}
         toast={toast}
+        logAction={logAction}
       />
 
       <TestimonialModal

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, Eye, EyeOff, LogIn, UserCheck, UserPlus } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, LogIn, UserPlus } from 'lucide-react';
 import { Layout } from '../components/Layout';
 import { AuthDeskIllustration } from '../components/AuthDeskIllustration';
 import { useApp } from '../context/AppContext';
@@ -79,21 +79,6 @@ export default function ConnexionPage() {
         toast('Connexion réussie ! Redirection…');
         setTimeout(() => navigate('/espace-client', { replace: true }), 550);
       }
-    } catch (err: any) {
-      toast(err.message || 'Erreur de connexion', 'error');
-      setBusy(false);
-    }
-  };
-
-  const handleDemoLogin = async () => {
-    setLiEmail('koffi.mensah@exemple.com');
-    setLiPassword('wemantche123');
-    setView('login');
-    setBusy(true);
-    try {
-      await Auth.login('koffi.mensah@exemple.com', 'wemantche123');
-      toast('Connexion au compte démo réussie !');
-      setTimeout(() => navigate('/espace-client'), 500);
     } catch (err: any) {
       toast(err.message || 'Erreur de connexion', 'error');
       setBusy(false);
@@ -472,7 +457,7 @@ export default function ConnexionPage() {
                   <span>ou accès rapide</span>
                 </div>
 
-                <div className="auth-alt-grid">
+                <div className="auth-alt-grid" style={{ gridTemplateColumns: '1fr' }}>
                   {view === 'login' ? (
                     <button type="button" className="auth-alt-btn" onClick={() => setView('register')}>
                       <UserPlus size={17} className="auth-alt-icon" />
@@ -484,11 +469,6 @@ export default function ConnexionPage() {
                       <span>Se connecter</span>
                     </button>
                   )}
-
-                  <button type="button" className="auth-alt-btn" onClick={handleDemoLogin} disabled={busy}>
-                    <UserCheck size={17} className="auth-alt-icon" />
-                    <span>Compte démo</span>
-                  </button>
                 </div>
               </div>
             </section>

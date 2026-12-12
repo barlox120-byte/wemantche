@@ -107,9 +107,9 @@ export function createSeedData(): Record<string, any[]> {
       level: 'Master',
       school_class: '',
       language: 'Français',
-      rating: 4.9,
-      reviews_count: 28,
-      downloads: 342,
+      rating: 0,
+      reviews_count: 0,
+      downloads: 0,
       icon: 'fa-graduation-cap',
       color: 'indigo',
       tags: ['mémoire', 'e-commerce', 'PME', 'master', 'marketing'],
@@ -140,9 +140,9 @@ export function createSeedData(): Record<string, any[]> {
       level: 'Professionnel',
       school_class: '',
       language: 'Français',
-      rating: 4.8,
-      reviews_count: 19,
-      downloads: 285,
+      rating: 0,
+      reviews_count: 0,
+      downloads: 0,
       icon: 'fa-rocket',
       color: 'emerald',
       tags: ['business plan', 'agro-industrie', 'financement', 'excel'],
@@ -173,9 +173,9 @@ export function createSeedData(): Record<string, any[]> {
       level: 'Tous niveaux',
       school_class: '',
       language: 'Français',
-      rating: 4.9,
-      reviews_count: 54,
-      downloads: 618,
+      rating: 0,
+      reviews_count: 0,
+      downloads: 0,
       icon: 'fa-id-card',
       color: 'amber',
       tags: ['CV', 'lettre de motivation', 'emploi', 'carrière'],
@@ -206,9 +206,9 @@ export function createSeedData(): Record<string, any[]> {
       level: 'Licence',
       school_class: '',
       language: 'Français',
-      rating: 4.7,
-      reviews_count: 15,
-      downloads: 214,
+      rating: 0,
+      reviews_count: 0,
+      downloads: 0,
       icon: 'fa-briefcase',
       color: 'cyan',
       tags: ['rapport de stage', 'banque', 'crédit', 'licence'],
@@ -239,9 +239,9 @@ export function createSeedData(): Record<string, any[]> {
       level: 'Professionnel',
       school_class: '',
       language: 'Français',
-      rating: 4.9,
-      reviews_count: 22,
-      downloads: 196,
+      rating: 0,
+      reviews_count: 0,
+      downloads: 0,
       icon: 'fa-file-contract',
       color: 'rose',
       tags: ['contrat', 'OHADA', 'juridique', 'entreprise'],
@@ -272,9 +272,9 @@ export function createSeedData(): Record<string, any[]> {
       level: 'Tous niveaux',
       school_class: '',
       language: 'Français',
-      rating: 5.0,
-      reviews_count: 41,
-      downloads: 890,
+      rating: 0,
+      reviews_count: 0,
+      downloads: 0,
       icon: 'fa-book-open',
       color: 'emerald',
       tags: ['gratuit', 'méthodologie', 'mémoire', 'soutenance'],
@@ -305,9 +305,9 @@ export function createSeedData(): Record<string, any[]> {
       level: 'Professionnel',
       school_class: '',
       language: 'Français',
-      rating: 4.8,
-      reviews_count: 14,
-      downloads: 175,
+      rating: 0,
+      reviews_count: 0,
+      downloads: 0,
       icon: 'fa-display',
       color: 'violet',
       tags: ['pitch deck', 'powerpoint', 'startup', 'présentation'],
@@ -338,9 +338,9 @@ export function createSeedData(): Record<string, any[]> {
       level: 'Scolaire',
       school_class: 'Terminale',
       language: 'Français',
-      rating: 4.6,
-      reviews_count: 9,
-      downloads: 128,
+      rating: 0,
+      reviews_count: 0,
+      downloads: 0,
       icon: 'fa-school',
       color: 'amber',
       tags: ['exposé', 'terminale', 'lycée', 'transition énergétique'],
@@ -371,9 +371,9 @@ export function createSeedData(): Record<string, any[]> {
       level: 'Professionnel',
       school_class: '',
       language: 'Français',
-      rating: 4.9,
-      reviews_count: 33,
-      downloads: 520,
+      rating: 0,
+      reviews_count: 0,
+      downloads: 0,
       icon: 'fa-file-invoice-dollar',
       color: 'emerald',
       tags: ['gratuit', 'facture', 'devis', 'excel'],
@@ -404,9 +404,9 @@ export function createSeedData(): Record<string, any[]> {
       level: 'Licence',
       school_class: '',
       language: 'Français',
-      rating: 4.8,
-      reviews_count: 11,
-      downloads: 164,
+      rating: 0,
+      reviews_count: 0,
+      downloads: 0,
       icon: 'fa-laptop-code',
       color: 'cyan',
       tags: ['informatique', 'UML', 'projet', 'télémédecine'],
@@ -423,12 +423,7 @@ export function createSeedData(): Record<string, any[]> {
     { id: 'pf-004', product_id: 'prod-002', title: 'Modèle financier automatisé 5 ans', description: 'Bilan, compte de résultat, BFR et trésorerie', file_name: 'Previsionnel_5ans.xlsx', file_ext: 'xlsx', file_size: 310000, file_data: '', cover_image: '', sort_order: 2 }
   ];
 
-  const reviews = [
-    { id: 'rev-001', product_id: 'prod-001', author: 'Clarisse A.', rating: 5, comment: 'Plan extrêmement rigoureux et bibliographie impeccable. Cela m’a énormément aidée à structurer mon propre mémoire de Master.', approved: true, created_at: now - 6 * day },
-    { id: 'rev-002', product_id: 'prod-001', author: 'Jean-Marc K.', rating: 5, comment: 'La partie méthodologie et analyse des données est très claire. Téléchargement immédiat après paiement.', approved: true, created_at: now - 4 * day },
-    { id: 'rev-003', product_id: 'prod-002', author: 'Fadila B.', rating: 5, comment: 'Le fichier Excel financier nous a permis de présenter un dossier solide à notre banque en moins d’une semaine.', approved: true, created_at: now - 3 * day },
-    { id: 'rev-004', product_id: 'prod-003', author: 'Rodrigue T.', rating: 5, comment: 'Des CV vraiment modernes et faciles à modifier sous Word. J’ai décroché deux entretiens dès la première semaine.', approved: true, created_at: now - 2 * day }
-  ];
+  const reviews: any[] = [];
 
   const testimonials = [
     { id: 'tem-001', name: 'Amina Diallo', role: 'Étudiante en Master Finance, Dakar', message: 'Grâce à l’accompagnement sur mesure de WEMANTCHE REDACTION, j’ai structuré mon mémoire et obtenu la mention Très Bien devant le jury.', rating: 5, photo: '', date_ts: now - 20 * day, sort_order: 1, visible: true },
@@ -552,136 +547,18 @@ export function createSeedData(): Record<string, any[]> {
       last_login_ts: 0,
       downloads_count: 0,
       created_at: now
-    },
-    {
-      id: 'usr-cli-001',
-      name: 'Mensah',
-      first_name: 'Koffi',
-      email: 'koffi.mensah@exemple.com',
-      phone: '+229 97 11 22 33',
-      photo: '',
-      country: 'Bénin',
-      city: 'Cotonou',
-      password_hash: hashPassword('wemantche123'),
-      role: 'client',
-      status: 'actif',
-      reset_code: '',
-      must_reset: false,
-      last_login_ts: now - 1 * day,
-      downloads_count: 2,
-      created_at: now - 12 * day
-    },
-    {
-      id: 'usr-cli-002',
-      name: 'Diallo',
-      first_name: 'Amina',
-      email: 'amina.diallo@exemple.com',
-      phone: '+221 77 456 78 90',
-      photo: '',
-      country: 'Sénégal',
-      city: 'Dakar',
-      password_hash: hashPassword('wemantche123'),
-      role: 'client',
-      status: 'actif',
-      reset_code: '',
-      must_reset: false,
-      last_login_ts: now - 3 * day,
-      downloads_count: 1,
-      created_at: now - 4 * day
     }
   ];
 
-  const orders = [
-    {
-      id: 'ord-001',
-      order_number: 'WM-2026-4812',
-      customer_name: 'Koffi Mensah',
-      customer_email: 'koffi.mensah@exemple.com',
-      items: [JSON.stringify({ id: 'prod-002', title: 'Business Plan Agro-Industrie : Transformation de mangues et ananas bio', price: 25000, qty: 1 })],
-      subtotal: 25000,
-      discount: 0,
-      tax: 4500,
-      total: 29500,
-      coupon_code: '',
-      payment_method: 'Mobile Money',
-      status: 'payée',
-      created_at: now - 3 * day
-    },
-    {
-      id: 'ord-002',
-      order_number: 'WM-2026-4905',
-      customer_name: 'Amina Diallo',
-      customer_email: 'amina.diallo@exemple.com',
-      items: [JSON.stringify({ id: 'prod-001', title: 'Mémoire Master : Impact du e-commerce sur la croissance des PME', price: 14000, qty: 1 })],
-      subtotal: 14000,
-      discount: 1400,
-      tax: 2268,
-      total: 14868,
-      coupon_code: 'WELCOME10',
-      payment_method: 'Fedapay',
-      status: 'payée',
-      created_at: now - 1 * day
-    }
-  ];
+  const orders: any[] = [];
 
-  const custom_orders = [
-    {
-      id: 'cust-001',
-      order_number: 'WM-SM-2026-2041',
-      customer_name: 'Amina Diallo',
-      customer_email: 'amina.diallo@exemple.com',
-      phone: '+221 77 456 78 90',
-      doc_type: 'Mémoire',
-      subject: 'L’inclusion financière par le mobile money dans l’espace UEMOA',
-      level: 'Master',
-      language: 'Français',
-      pages: 75,
-      deadline: '10 jours',
-      format: 'PDF + Word',
-      options: ['Rapport anti-plagiat'],
-      instructions: 'Normes APA 7e édition, étude empirique sur les données BCEAO.',
-      estimated_price: 91000,
-      status: 'en rédaction',
-      assigned_to: 'Dr. Arnaud Gbédo',
-      max_downloads: 0,
-      created_at: now - 2 * day
-    }
-  ];
+  const custom_orders: any[] = [];
 
-  const messages = [
-    {
-      id: 'msg-001',
-      name: 'Koffi Mensah',
-      email: 'koffi.mensah@exemple.com',
-      subject: 'Question sur le prévisionnel financier',
-      message: 'Bonjour, est-il possible d’adapter la durée d’amortissement dans le fichier Excel du business plan ?',
-      status: 'lu',
-      created_at: now - 2 * day
-    }
-  ];
+  const messages: any[] = [];
 
-  const message_replies = [
-    {
-      id: 'rep-001',
-      message_id: 'msg-001',
-      sender: 'admin',
-      sender_name: 'Équipe WEMANTCHE REDACTION',
-      body: 'Bonjour Koffi, oui tout à fait ! L’onglet « Hypothèses » vous permet de modifier directement les durées d’amortissement.',
-      created_ts: now - 1 * day
-    }
-  ];
+  const message_replies: any[] = [];
 
-  const notifications = [
-    {
-      id: 'notif-001',
-      user_email: 'admin@wemantche.com',
-      title: 'Nouvelle commande WM-2026-4905',
-      message: 'Amina Diallo a passé une commande de 14 868 FCFA via Fedapay.',
-      link: '/admin',
-      read: false,
-      created_ts: now - 1 * day
-    }
-  ];
+  const notifications: any[] = [];
 
   const settings = [
     { id: 'set-max-dl', key: 'max_downloads', value: '3', label: 'Nombre maximal de téléchargements par document livré' }

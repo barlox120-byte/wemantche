@@ -11,7 +11,7 @@ import { API, Store } from '../lib/api';
 import heroStudentImg from '../assets/images/hero_wemantche_student_1796904243842.jpg';
 import ctaWriterImg from '../assets/images/cta_wemantche_writer_1796906242172.jpg';
 import { SITE_DOC_TYPES } from '../data/configuratorData';
-import type { Product, Testimonial } from '../types';
+import type { DocType, Product, Testimonial } from '../types';
 
 
 const HIDDEN_KICKER_IDS = new Set([
@@ -27,7 +27,7 @@ export default function HomePage() {
   const navigate = useNavigate();
   const prefersReducedMotion = useReducedMotion();
   const [products, setProducts] = useState<Product[]>([]);
-  const docTypes = SITE_DOC_TYPES.filter(dt => dt.id !== 'dt-autre');
+  const [docTypes, setDocTypes] = useState<DocType[]>(SITE_DOC_TYPES.filter(dt => dt.id !== 'dt-autre'));
   const [testimonials, setTestimonials] = useState<Testimonial[]>([]);
   const [heroPhotoFailed, setHeroPhotoFailed] = useState(false);
   const [bannerPhotoFailed, setBannerPhotoFailed] = useState(false);
@@ -45,11 +45,16 @@ export default function HomePage() {
     document.title = 'WEMANTCHE REDACTION — Documents académiques & professionnels de qualité';
     Promise.all([
       API.list<Product>('products', { limit: 100 }),
-      API.list<Testimonial>('testimonials')
+      API.list<Testimonial>('testimonials'),
+      API.list<DocType>('doc_types', { limit: 100 })
     ])
-      .then(([prodRes, temRes]) => {
+      .then(([prodRes, temRes, dtRes]) => {
         setProducts((prodRes.data || []).filter(p => p.status === 'publié' && !p.deleted));
         setTestimonials((temRes.data || []).filter(t => t.visible && !t.deleted).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0)));
+        const activeDocs = (dtRes.data || [])
+          .filter(d => !d.deleted && d.active !== false && d.id !== 'dt-autre')
+          .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+        if (activeDocs.length) setDocTypes(activeDocs);
       })
       .catch(() => {});
   }, []);
