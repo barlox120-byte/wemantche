@@ -13,6 +13,46 @@ const EXTRAS_LIST = [
   { key: 'design', label: 'Mise en page premium', price: 7000, icon: 'fa-palette' }
 ];
 
+const STEPS_META = [
+  { n: 1, short: 'Document', label: 'Type de document', sub: 'Sélectionnez le format de votre projet académique ou professionnel.' },
+  { n: 2, short: 'Détails', label: 'Détails & options', sub: 'Précisez le sujet, la volumétrie, le délai et les options souhaitées.' },
+  { n: 3, short: 'Consignes', label: 'Fichiers & consignes', sub: 'Ajoutez vos documents de référence et décrivez vos attentes.' },
+  { n: 4, short: 'Envoi', label: 'Coordonnées & envoi', sub: 'Vérifiez le récapitulatif et transmettez votre demande.' }
+];
+
+const PROCESS_STEPS = [
+  {
+    n: '01',
+    title: 'Commande reçue',
+    desc: 'Votre demande est enregistrée et un email de confirmation vous est envoyé.',
+    state: 'done'
+  },
+  {
+    n: '02',
+    title: 'Analyse & devis confirmé',
+    desc: 'Notre équipe valide vos consignes et confirme le tarif définitif sous 24 h.',
+    state: 'done'
+  },
+  {
+    n: '03',
+    title: 'Rédaction en cours',
+    desc: 'Un rédacteur spécialisé dans votre domaine prend en charge le document.',
+    state: 'current'
+  },
+  {
+    n: '04',
+    title: 'Contrôle qualité',
+    desc: 'Relecture approfondie, vérification anti-plagiat et mise en page soignée.',
+    state: 'pending'
+  },
+  {
+    n: '05',
+    title: 'Livraison sécurisée',
+    desc: 'Téléchargement direct depuis votre espace client et envoi par email.',
+    state: 'pending'
+  }
+];
+
 const DEFAULT_DEADLINE_IDX = Math.max(
   0,
   SITE_DEADLINES.findIndex(d => !(d.fee_percent > 0) && !(d.fee_fixed > 0))
@@ -56,6 +96,7 @@ export default function ConfigurateurPage() {
   const [email, setEmail] = useState(profile.email || '');
   const [phone, setPhone] = useState(profile.phone || '');
   const [submitting, setSubmitting] = useState(false);
+  const [mobileBreakdownOpen, setMobileBreakdownOpen] = useState(false);
 
   useEffect(() => {
     document.title = 'Commande sur mesure — WEMANTCHE REDACTION';
@@ -88,7 +129,8 @@ export default function ConfigurateurPage() {
     if (selectedDocType.page_threshold > 0 && pages > selectedDocType.page_threshold) {
       pagesFee = (pages - selectedDocType.page_threshold) * (selectedDocType.extra_page_fee || 0);
     }
-    const deadlineFee = Math.round((base + pagesFee) * ((activeDeadline.fee_percent || 0) / 100)) + (activeDeadline.fee_fixed || 0);
+    const deadlineFee =
+      Math.round((base + pagesFee) * ((activeDeadline.fee_percent || 0) / 100)) + (activeDeadline.fee_fixed || 0);
     const extrasFee = EXTRAS_LIST.filter(e => extras.includes(e.label)).reduce((s, e) => s + e.price, 0);
     const total = Math.round((base + pagesFee + deadlineFee + extrasFee) / 500) * 500;
     return {
@@ -177,67 +219,164 @@ export default function ConfigurateurPage() {
 
   const minPages = Math.max(1, selectedDocType?.min_pages || 1);
   const maxPages = Math.max(minPages, selectedDocType?.max_pages || 150);
+  const currentStepMeta = STEPS_META[step - 1] || STEPS_META[0];
+
+  const renderSummaryLines = () => {
+    if (!selectedDocType || !pricing) {
+      return (
+        <p style={{ fontSize: '.88rem', color: 'var(--text-muted)', margin: '8px 0' }}>
+          Sélectionnez un type de document à l&apos;étape 1 pour calculer votre estimation.
+        </p>
+      );
+    }
+    return (
+      <>
+        <div className="summary-line">
+          <span>Document</span>
+          <b>{selectedDocType.name}</b>
+        </div>
+        <div className="summary-line">
+          <span>Pages</span>
+          <b>{pages} pages</b>
+        </div>
+        <div className="summary-line">
+          <span>Niveau</span>
+          <b>
+            {level}
+            {level === 'Scolaire' ? ` · ${schoolClass}` : ''}
+          </b>
+        </div>
+        <div className="summary-line">
+          <span>Langue</span>
+          <b>{language}</b>
+        </div>
+        <div className="summary-line">
+          <span>Délai</span>
+          <b>{activeDeadline.label}</b>
+        </div>
+        <div className="summary-line">
+          <span>Base document</span>
+          <b>{fmtPrice(pricing.base)}</b>
+        </div>
+        {pricing.pagesFee > 0 && (
+          <div className="summary-line">
+            <span>Pages supp. (&gt; {selectedDocType.page_threshold})</span>
+            <b>+ {fmtPrice(pricing.pagesFee)}</b>
+          </div>
+        )}
+        {pricing.deadlineFee > 0 && (
+          <div className="summary-line">
+            <span>Supplément délai</span>
+            <b>+ {fmtPrice(pricing.deadlineFee)}</b>
+          </div>
+        )}
+        {pricing.extrasFee > 0 && (
+          <div className="summary-line">
+            <span>Options ({extras.length})</span>
+            <b>+ {fmtPrice(pricing.extrasFee)}</b>
+          </div>
+        )}
+      </>
+    );
+  };
 
   return (
     <Layout>
-      <section className="page-header">
+      <section className="cfg-header">
         <div className="container">
           <div className="breadcrumb">
             <Link to="/">Accueil</Link> / Commande sur mesure
           </div>
           <span className="contact-eyebrow">Rédaction personnalisée</span>
           <h1>Configurateur de document sur mesure</h1>
-          <p>Décrivez votre besoin, le prix se calcule automatiquement. Devis instantané, sans engagement.</p>
+          <p>Configurez votre projet en 4 étapes et obtenez une estimation immédiate, transparente et sans engagement.</p>
+          <div className="cfg-trust-row">
+            <span className="cfg-trust-item">
+              <i className="fa-solid fa-bolt" /> Calcul instantané
+            </span>
+            <span className="cfg-trust-sep" aria-hidden="true">·</span>
+            <span className="cfg-trust-item">
+              <i className="fa-solid fa-user-graduate" /> Rédacteurs spécialisés
+            </span>
+            <span className="cfg-trust-sep" aria-hidden="true">·</span>
+            <span className="cfg-trust-item">
+              <i className="fa-solid fa-shield-halved" /> Contrôle anti-plagiat inclus
+            </span>
+          </div>
         </div>
       </section>
 
-      <main className="container" style={{ padding: '36px 20px 70px' }}>
-        <div className="steps-indicator">
-          {[
-            { n: 1, label: 'Type de document' },
-            { n: 2, label: 'Détails & options' },
-            { n: 3, label: 'Fichiers & consignes' },
-            { n: 4, label: 'Coordonnées & envoi' }
-          ].map(s => (
-            <div key={s.n} className={`step-dot ${step === s.n ? 'active' : ''} ${s.n < step ? 'done' : ''}`} data-n={s.n}>
-              {s.label}
-            </div>
-          ))}
-        </div>
+      <main className="container cfg-main">
+        {/* Stepper */}
+        <nav className="cfg-stepper" aria-label="Étapes du configurateur">
+          {STEPS_META.map(s => {
+            const isActive = step === s.n;
+            const isDone = s.n < step;
+            const canClick = s.n < step;
+            return (
+              <button
+                key={s.n}
+                type="button"
+                className={`cfg-step-btn ${isActive ? 'is-active' : ''} ${isDone ? 'is-done' : ''}`}
+                disabled={!canClick && !isActive}
+                onClick={() => {
+                  if (canClick) goStep(s.n);
+                }}
+              >
+                <span className="cfg-step-num" aria-hidden="true">
+                  {isDone ? <i className="fa-solid fa-check" /> : s.n}
+                </span>
+                <span className="cfg-step-meta">
+                  <span className="cfg-step-kicker">Étape {s.n}</span>
+                  <span className="cfg-step-label">{s.label}</span>
+                </span>
+              </button>
+            );
+          })}
+        </nav>
 
-        <div className="configurator-layout">
-          <form className="card" style={{ padding: 30 }} onSubmit={handleSubmit} noValidate>
+        <div className="cfg-grid">
+          <form className="cfg-form-card" onSubmit={handleSubmit} noValidate>
+            <div className="cfg-form-head">
+              <div className="cfg-form-step-tag">Étape {currentStepMeta.n} sur 4</div>
+              <h2>{currentStepMeta.label}</h2>
+              <p>{currentStepMeta.sub}</p>
+            </div>
+
             {/* ÉTAPE 1 */}
             {step === 1 && (
               <fieldset style={{ border: 'none', padding: 0, margin: 0 }}>
-                <h2 style={{ marginTop: 0, fontSize: '1.25rem', fontWeight: 700 }}>1. Quel type de document voulez-vous ?</h2>
-                <div className="option-cards">
-                  {docTypes.map(d => (
-                    <div
-                      key={d.id}
-                      className={`option-card ${selectedDocType?.id === d.id ? 'selected' : ''}`}
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => selectDocType(d)}
-                      onKeyDown={e => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          selectDocType(d);
-                        }
-                      }}
-                    >
-                      <i className={`fa-solid ${d.icon || 'fa-file'}`} /> {d.name}
-                      <span className="option-price">
-                        {new Intl.NumberFormat('fr-FR').format(d.fixed_price)} F
-                        {d.page_threshold > 0 && (
-                          <>
-                            <br />
-                            <small style={{ fontWeight: 500 }}>jusqu&apos;à {d.page_threshold} p.</small>
-                          </>
-                        )}
-                      </span>
-                    </div>
-                  ))}
+                <div className="cfg-doc-grid">
+                  {docTypes.map(d => {
+                    const selected = selectedDocType?.id === d.id;
+                    return (
+                      <button
+                        key={d.id}
+                        type="button"
+                        className={`cfg-tile ${selected ? 'is-selected' : ''}`}
+                        aria-pressed={selected}
+                        onClick={() => selectDocType(d)}
+                      >
+                        <div className="cfg-tile-top">
+                          <span className="cfg-tile-icon">
+                            <i className={`fa-solid ${d.icon || 'fa-file'}`} />
+                          </span>
+                          <span className="cfg-tile-check" aria-hidden="true">
+                            <i className="fa-solid fa-check" />
+                          </span>
+                        </div>
+                        <div>
+                          <div className="cfg-tile-title">{d.name}</div>
+                          {d.page_threshold > 0 && (
+                            <span className="cfg-tile-sub">jusqu&apos;à {d.page_threshold} pages incluses</span>
+                          )}
+                        </div>
+                        <div className="cfg-tile-price">
+                          {new Intl.NumberFormat('fr-FR').format(d.fixed_price)} FCFA
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               </fieldset>
             )}
@@ -245,7 +384,6 @@ export default function ConfigurateurPage() {
             {/* ÉTAPE 2 */}
             {step === 2 && (
               <fieldset style={{ border: 'none', padding: 0, margin: 0 }}>
-                <h2 style={{ marginTop: 0, fontSize: '1.25rem', fontWeight: 700 }}>2. Détails du document</h2>
                 <div className="form-group">
                   <label className="form-label" htmlFor="cfg-subject">
                     Sujet / Thème du document *
@@ -259,6 +397,7 @@ export default function ConfigurateurPage() {
                     required
                   />
                 </div>
+
                 <div className="form-row">
                   <div className="form-group">
                     <label className="form-label" htmlFor="cfg-level">
@@ -274,7 +413,7 @@ export default function ConfigurateurPage() {
                   </div>
                   <div className="form-group">
                     <label className="form-label" htmlFor="cfg-language">
-                      Langue
+                      Langue de rédaction
                     </label>
                     <select className="form-select" id="cfg-language" value={language} onChange={e => setLanguage(e.target.value)}>
                       <option>Français</option>
@@ -283,6 +422,7 @@ export default function ConfigurateurPage() {
                     </select>
                   </div>
                 </div>
+
                 {level === 'Scolaire' && (
                   <div className="form-group">
                     <label className="form-label" htmlFor="cfg-class">
@@ -299,60 +439,100 @@ export default function ConfigurateurPage() {
                     </select>
                   </div>
                 )}
+
                 <div className="form-group">
-                  <label className="form-label">
-                    Nombre de pages : <b>{pages}</b>
-                  </label>
-                  <input
-                    type="range"
-                    min={minPages}
-                    max={maxPages}
-                    step={1}
-                    value={pages}
-                    onChange={e => setPages(parseInt(e.target.value, 10))}
-                    style={{ width: '100%', accentColor: 'var(--primary)' }}
-                  />
-                  <p className="form-hint">
-                    <i className="fa-solid fa-circle-info" /> De <b>{minPages}</b> à <b>{maxPages} pages</b> pour ce type de document.{' '}
-                    {selectedDocType && selectedDocType.page_threshold > 0 ? (
-                      <>
-                        Prix fixe jusqu&apos;à <b>{selectedDocType.page_threshold} pages</b> — au-delà : +
-                        {new Intl.NumberFormat('fr-FR').format(selectedDocType.extra_page_fee)} FCFA / page supplémentaire.
-                      </>
-                    ) : (
-                      <>Prix fixe, quel que soit le nombre de pages.</>
-                    )}
-                  </p>
+                  <div className="cfg-pages-box">
+                    <div className="cfg-pages-top">
+                      <label className="form-label" htmlFor="cfg-pages-range" style={{ margin: 0 }}>
+                        Volume estimé du document
+                      </label>
+                      <div className="cfg-stepper-ctrl">
+                        <button
+                          type="button"
+                          aria-label="Diminuer le nombre de pages"
+                          disabled={pages <= minPages}
+                          onClick={() => setPages(p => Math.max(minPages, p - 1))}
+                        >
+                          <i className="fa-solid fa-minus" />
+                        </button>
+                        <span>{pages} p.</span>
+                        <button
+                          type="button"
+                          aria-label="Augmenter le nombre de pages"
+                          disabled={pages >= maxPages}
+                          onClick={() => setPages(p => Math.min(maxPages, p + 1))}
+                        >
+                          <i className="fa-solid fa-plus" />
+                        </button>
+                      </div>
+                    </div>
+                    <input
+                      id="cfg-pages-range"
+                      type="range"
+                      min={minPages}
+                      max={maxPages}
+                      step={1}
+                      value={pages}
+                      onChange={e => setPages(parseInt(e.target.value, 10))}
+                      style={{ width: '100%', accentColor: 'var(--primary)' }}
+                    />
+                    <div className="cfg-range-labels">
+                      <span>{minPages} pages</span>
+                      <span>{maxPages} pages</span>
+                    </div>
+                    <p className="form-hint" style={{ marginBottom: 0, marginTop: 8 }}>
+                      <i className="fa-solid fa-circle-info" />{' '}
+                      {selectedDocType && selectedDocType.page_threshold > 0 ? (
+                        <>
+                          Tarif de base jusqu&apos;à <b>{selectedDocType.page_threshold} pages</b> — au-delà : +
+                          {new Intl.NumberFormat('fr-FR').format(selectedDocType.extra_page_fee)} FCFA / page supplémentaire.
+                        </>
+                      ) : (
+                        <>Tarif forfaitaire inclus quel que soit le nombre de pages dans cette plage.</>
+                      )}
+                    </p>
+                  </div>
                 </div>
 
                 <div className="form-group">
-                  <label className="form-label">Délai de livraison</label>
-                  <div className="option-cards">
+                  <label className="form-label">Délai de livraison souhaité</label>
+                  <div className="cfg-choice-grid">
                     {deadlines.map((d, i) => {
                       const parts: string[] = [];
                       if (d.fee_percent > 0) parts.push(`+${d.fee_percent} %`);
                       if (d.fee_fixed > 0) parts.push(`+${new Intl.NumberFormat('fr-FR').format(d.fee_fixed)} F`);
                       const icon = d.icon || 'fa-regular fa-clock';
                       const iconClass = icon.includes('fa-regular') || icon.includes('fa-solid') ? icon : `fa-solid ${icon}`;
+                      const selected = deadlineIdx === i;
                       return (
-                        <div
+                        <button
                           key={d.id}
-                          className={`option-card ${deadlineIdx === i ? 'selected' : ''}`}
+                          type="button"
+                          className={`cfg-tile ${selected ? 'is-selected' : ''}`}
+                          aria-pressed={selected}
                           onClick={() => setDeadlineIdx(i)}
-                          role="button"
-                          tabIndex={0}
                         >
-                          <i className={iconClass} /> {d.label}
-                          <span className="option-price">{parts.length ? parts.join(' ') : 'Tarif normal'}</span>
-                        </div>
+                          <div className="cfg-tile-top">
+                            <span className="cfg-tile-icon">
+                              <i className={iconClass} />
+                            </span>
+                            <span className="cfg-tile-check" aria-hidden="true">
+                              <i className="fa-solid fa-check" />
+                            </span>
+                          </div>
+                          <div className="cfg-tile-title">{d.label}</div>
+                          <div className="cfg-tile-price">{parts.length ? parts.join(' ') : 'Tarif standard'}</div>
+                        </button>
                       );
                     })}
                   </div>
                 </div>
 
                 <div className="form-group">
-                  <label className="form-label">Format de livraison</label>
-                  <select className="form-select" value={format} onChange={e => setFormat(e.target.value)}>
+                  <label className="form-label" htmlFor="cfg-format">
+                    Format de livraison
+                  </label>
+                  <select className="form-select" id="cfg-format" value={format} onChange={e => setFormat(e.target.value)}>
                     <option>PDF + Word</option>
                     <option>PDF uniquement</option>
                     <option>Word uniquement</option>
@@ -361,24 +541,32 @@ export default function ConfigurateurPage() {
                   </select>
                 </div>
 
-                <div className="form-group">
-                  <label className="form-label">Options supplémentaires</label>
-                  <div className="option-cards">
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label">Options complémentaires</label>
+                  <div className="cfg-choice-grid">
                     {EXTRAS_LIST.map(ex => {
                       const active = extras.includes(ex.label);
                       return (
-                        <div
+                        <button
                           key={ex.key}
-                          className={`option-card ${active ? 'selected' : ''}`}
-                          role="button"
-                          tabIndex={0}
+                          type="button"
+                          className={`cfg-tile ${active ? 'is-selected' : ''}`}
+                          aria-pressed={active}
                           onClick={() =>
                             setExtras(prev => (prev.includes(ex.label) ? prev.filter(x => x !== ex.label) : [...prev, ex.label]))
                           }
                         >
-                          <i className={`fa-solid ${ex.icon}`} /> {ex.label}
-                          <span className="option-price">+{new Intl.NumberFormat('fr-FR').format(ex.price)} FCFA</span>
-                        </div>
+                          <div className="cfg-tile-top">
+                            <span className="cfg-tile-icon">
+                              <i className={`fa-solid ${ex.icon}`} />
+                            </span>
+                            <span className="cfg-tile-check" aria-hidden="true">
+                              <i className="fa-solid fa-check" />
+                            </span>
+                          </div>
+                          <div className="cfg-tile-title">{ex.label}</div>
+                          <div className="cfg-tile-price">+{new Intl.NumberFormat('fr-FR').format(ex.price)} FCFA</div>
+                        </button>
                       );
                     })}
                   </div>
@@ -389,7 +577,6 @@ export default function ConfigurateurPage() {
             {/* ÉTAPE 3 */}
             {step === 3 && (
               <fieldset style={{ border: 'none', padding: 0, margin: 0 }}>
-                <h2 style={{ marginTop: 0, fontSize: '1.25rem', fontWeight: 700 }}>3. Fichiers &amp; consignes</h2>
                 <div className="form-group">
                   <label className="form-label">Documents de référence (facultatif)</label>
                   <div
@@ -399,7 +586,10 @@ export default function ConfigurateurPage() {
                     aria-label="Déposer des fichiers"
                     onClick={() => fileInputRef.current?.click()}
                     onKeyDown={e => {
-                      if (e.key === 'Enter' || e.key === ' ') fileInputRef.current?.click();
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        fileInputRef.current?.click();
+                      }
                     }}
                     onDragOver={e => {
                       e.preventDefault();
@@ -412,7 +602,7 @@ export default function ConfigurateurPage() {
                       addFiles(e.dataTransfer.files);
                     }}
                   >
-                    <i className="fa-solid fa-cloud-arrow-up" style={{ fontSize: '2rem', display: 'block', marginBottom: 10 }} />
+                    <i className="fa-solid fa-cloud-arrow-up" style={{ fontSize: '2rem', display: 'block', marginBottom: 10, color: 'var(--primary)' }} />
                     Glissez vos fichiers ici ou <b style={{ color: 'var(--primary)' }}>cliquez pour parcourir</b>
                     <br />
                     <small>PDF, Word, images — 10 Mo max par fichier</small>
@@ -426,17 +616,21 @@ export default function ConfigurateurPage() {
                     />
                   </div>
                   {files.length > 0 && (
-                    <ul style={{ listStyle: 'none', padding: 0, margin: '12px 0 0', fontSize: '.9rem' }}>
+                    <ul className="cfg-file-list">
                       {files.map((f, i) => (
-                        <li key={i} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '7px 0' }}>
+                        <li key={i} className="cfg-file-item">
                           <i className="fa-regular fa-file" style={{ color: 'var(--primary)' }} />
-                          <span style={{ flex: 1 }}>{f.name}</span>
-                          <small style={{ color: 'var(--text-muted)' }}>{(f.size / 1024).toFixed(0)} Ko</small>
+                          <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 600 }}>
+                            {f.name}
+                          </span>
+                          <small style={{ color: 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>
+                            {(f.size / 1024).toFixed(0)} Ko
+                          </small>
                           <button
                             type="button"
                             className="icon-btn"
-                            style={{ width: 30, height: 30 }}
-                            aria-label="Retirer"
+                            style={{ width: 32, height: 32 }}
+                            aria-label="Retirer ce fichier"
                             onClick={() => setFiles(prev => prev.filter((_, idx) => idx !== i))}
                           >
                             <i className="fa-solid fa-xmark" />
@@ -446,7 +640,7 @@ export default function ConfigurateurPage() {
                     </ul>
                   )}
                 </div>
-                <div className="form-group">
+                <div className="form-group" style={{ marginBottom: 0 }}>
                   <label className="form-label" htmlFor="cfg-instructions">
                     Consignes détaillées *
                   </label>
@@ -454,6 +648,7 @@ export default function ConfigurateurPage() {
                     className="form-textarea"
                     id="cfg-instructions"
                     required
+                    style={{ minHeight: 160 }}
                     value={instructions}
                     onChange={e => setInstructions(e.target.value)}
                     placeholder="Décrivez précisément vos attentes : plan souhaité, normes de citation (APA, ISO…), exigences de votre établissement, contexte, etc."
@@ -465,7 +660,6 @@ export default function ConfigurateurPage() {
             {/* ÉTAPE 4 */}
             {step === 4 && selectedDocType && pricing && (
               <fieldset style={{ border: 'none', padding: 0, margin: 0 }}>
-                <h2 style={{ marginTop: 0, fontSize: '1.25rem', fontWeight: 700 }}>4. Vos coordonnées</h2>
                 <div className="form-row">
                   <div className="form-group">
                     <label className="form-label" htmlFor="cfg-name">
@@ -494,17 +688,18 @@ export default function ConfigurateurPage() {
                     onChange={e => setPhone(e.target.value)}
                   />
                 </div>
-                <div className="card" style={{ padding: 20, background: 'var(--bg-soft)', boxShadow: 'none' }}>
-                  <h4 style={{ margin: '0 0 12px', fontWeight: 700 }}>
+
+                <div className="cfg-recap-well">
+                  <h3>
                     <i className="fa-solid fa-clipboard-check" style={{ color: 'var(--primary)' }} /> Récapitulatif de votre commande
-                  </h4>
+                  </h3>
                   <div className="summary-line">
                     <span>Type</span>
                     <b>{selectedDocType.name}</b>
                   </div>
                   <div className="summary-line">
                     <span>Sujet</span>
-                    <b style={{ textAlign: 'right', maxWidth: '60%' }}>{subject}</b>
+                    <b style={{ textAlign: 'right', maxWidth: '62%' }}>{subject}</b>
                   </div>
                   <div className="summary-line">
                     <span>Pages (indicatif)</span>
@@ -545,133 +740,129 @@ export default function ConfigurateurPage() {
               </fieldset>
             )}
 
-            <div style={{ display: 'flex', gap: 12, marginTop: 28, justifyContent: 'space-between' }}>
-              {step > 1 && (
+            <div className="cfg-form-nav">
+              {step > 1 ? (
                 <button type="button" className="btn btn-outline" onClick={() => goStep(step - 1)}>
                   <i className="fa-solid fa-arrow-left" /> Précédent
                 </button>
+              ) : (
+                <span />
               )}
               {step < 4 ? (
-                <button type="button" className="btn btn-primary" style={{ marginLeft: 'auto' }} onClick={handleNext}>
-                  Suivant <i className="fa-solid fa-arrow-right" />
+                <button type="button" className="btn btn-primary" onClick={handleNext}>
+                  Continuer <i className="fa-solid fa-arrow-right" />
                 </button>
               ) : (
-                <button type="submit" className="btn btn-accent" style={{ marginLeft: 'auto' }} disabled={submitting}>
-                  <i className="fa-solid fa-paper-plane" /> Envoyer ma commande
+                <button type="submit" className="btn btn-accent" disabled={submitting}>
+                  <i className="fa-solid fa-paper-plane" /> {submitting ? 'Envoi en cours…' : 'Envoyer ma commande'}
                 </button>
               )}
             </div>
           </form>
 
-          {/* Récapitulatif prix */}
-          <aside className="card summary-panel" aria-label="Devis instantané">
-            <h3 style={{ margin: '0 0 6px', fontWeight: 700 }}>
-              <i className="fa-solid fa-calculator" style={{ color: 'var(--primary)' }} /> Devis instantané
-            </h3>
-            <p style={{ fontSize: '.85rem', color: 'var(--text-muted)', margin: '0 0 14px' }}>Mis à jour en temps réel selon vos choix.</p>
-            <div>
-              {!selectedDocType || !pricing ? (
-                <p style={{ fontSize: '.88rem', color: 'var(--text-muted)' }}>Choisissez d&apos;abord un type de document.</p>
-              ) : (
-                <>
-                  <div className="summary-line">
-                    <span>Document</span>
-                    <b>{selectedDocType.name}</b>
-                  </div>
-                  <div className="summary-line">
-                    <span>Niveau</span>
-                    <b>
-                      {level}
-                      {level === 'Scolaire' ? ` · ${schoolClass}` : ''}
-                    </b>
-                  </div>
-                  <div className="summary-line">
-                    <span>Langue</span>
-                    <b>{language}</b>
-                  </div>
-                  <div className="summary-line">
-                    <span>Délai</span>
-                    <b>{activeDeadline.label}</b>
-                  </div>
-                  <div className="summary-line">
-                    <span>Prix fixe</span>
-                    <b>{fmtPrice(pricing.base)}</b>
-                  </div>
-                  {pricing.pagesFee > 0 && (
-                    <div className="summary-line">
-                      <span>Pages supp. (&gt; {selectedDocType.page_threshold})</span>
-                      <b>+ {fmtPrice(pricing.pagesFee)}</b>
-                    </div>
-                  )}
-                  {pricing.deadlineFee > 0 && (
-                    <div className="summary-line">
-                      <span>Supplément délai</span>
-                      <b>+ {fmtPrice(pricing.deadlineFee)}</b>
-                    </div>
-                  )}
-                  {pricing.extrasFee > 0 && (
-                    <div className="summary-line">
-                      <span>Options</span>
-                      <b>+ {fmtPrice(pricing.extrasFee)}</b>
-                    </div>
-                  )}
-                </>
-              )}
+          {/* Récapitulatif prix desktop */}
+          <aside className="cfg-summary-card" aria-label="Devis instantané">
+            <div className="cfg-summary-head">
+              <div>
+                <h3>
+                  <i className="fa-solid fa-calculator" style={{ color: 'var(--primary)' }} /> Devis instantané
+                </h3>
+                <p>Calcul automatique en temps réel.</p>
+              </div>
             </div>
-            <div className="summary-total">
+            <div>{renderSummaryLines()}</div>
+            <div className="cfg-summary-total-box">
               <span>Total estimé</span>
-              <span>{pricing ? fmtPrice(pricing.total) : '—'}</span>
+              <strong>{pricing ? fmtPrice(pricing.total) : '—'}</strong>
             </div>
-            <p style={{ fontSize: '.78rem', color: 'var(--text-muted)', marginTop: 14 }}>
-              <i className="fa-solid fa-circle-info" /> Prix indicatif. Un devis définitif vous sera confirmé sous 24 h après analyse de
-              votre demande.
+            <p className="cfg-summary-note">
+              <i className="fa-solid fa-circle-info" style={{ color: 'var(--primary)', marginTop: 2 }} />
+              <span>Estimation indicative. Un devis définitif vous est confirmé sous 24 h après analyse de vos consignes.</span>
             </p>
           </aside>
         </div>
 
-        {/* Suivi de commande */}
-        <section className="section" style={{ paddingBottom: 0 }}>
-          <div className="section-head">
+        {/* Suivi étape par étape */}
+        <section className="cfg-process-section">
+          <div className="section-head" style={{ marginBottom: 30 }}>
             <span className="kicker">Transparence</span>
             <h2>Suivez votre commande étape par étape</h2>
-            <p>Une fois votre commande envoyée, suivez son avancement depuis votre espace client.</p>
+            <p>Une fois votre demande transmise, suivez son avancement en direct depuis votre espace client.</p>
           </div>
-          <div className="card" style={{ maxWidth: 620, margin: '0 auto', padding: 30 }}>
-            <div className="timeline">
-              <div className="timeline-item done">
-                <b>Commande reçue</b>
-                <p style={{ margin: '4px 0 0', fontSize: '.87rem', color: 'var(--text-muted)' }}>
-                  Votre demande est enregistrée et un email de confirmation vous est envoyé.
-                </p>
-              </div>
-              <div className="timeline-item done">
-                <b>Analyse &amp; devis confirmé</b>
-                <p style={{ margin: '4px 0 0', fontSize: '.87rem', color: 'var(--text-muted)' }}>
-                  Notre équipe analyse votre demande et confirme le prix définitif.
-                </p>
-              </div>
-              <div className="timeline-item current">
-                <b>Rédaction en cours</b>
-                <p style={{ margin: '4px 0 0', fontSize: '.87rem', color: 'var(--text-muted)' }}>
-                  Un rédacteur expert travaille sur votre document.
-                </p>
-              </div>
-              <div className="timeline-item">
-                <b>Révision &amp; contrôle qualité</b>
-                <p style={{ margin: '4px 0 0', fontSize: '.87rem', color: 'var(--text-muted)' }}>
-                  Relecture, vérification anti-plagiat et mise en forme.
-                </p>
-              </div>
-              <div className="timeline-item">
-                <b>Livraison</b>
-                <p style={{ margin: '4px 0 0', fontSize: '.87rem', color: 'var(--text-muted)' }}>
-                  Téléchargement sécurisé + envoi par email.
-                </p>
-              </div>
-            </div>
+          <div className="cfg-process-grid">
+            {PROCESS_STEPS.map(item => (
+              <article
+                key={item.n}
+                className={`cfg-process-card ${item.state === 'done' ? 'is-done' : item.state === 'current' ? 'is-current' : ''}`}
+              >
+                <span className="cfg-process-num">{item.n}</span>
+                <h3>{item.title}</h3>
+                <p>{item.desc}</p>
+              </article>
+            ))}
           </div>
         </section>
       </main>
+
+      {/* Mobile sticky quote bar */}
+      <div className="cfg-mobile-bar" role="region" aria-label="Résumé du devis">
+        {mobileBreakdownOpen && (
+          <div className="cfg-mobile-sheet">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <strong style={{ fontSize: '.9rem', color: 'var(--primary-dark)' }}>Détail du devis estimatif</strong>
+              <button
+                type="button"
+                className="icon-btn"
+                style={{ width: 32, height: 32 }}
+                aria-label="Fermer le détail"
+                onClick={() => setMobileBreakdownOpen(false)}
+              >
+                <i className="fa-solid fa-xmark" />
+              </button>
+            </div>
+            {renderSummaryLines()}
+          </div>
+        )}
+        <div className="cfg-mobile-bar-row">
+          <button
+            type="button"
+            onClick={() => setMobileBreakdownOpen(v => !v)}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              background: 'none',
+              border: 'none',
+              padding: 0,
+              textAlign: 'left'
+            }}
+          >
+            <div className="cfg-mobile-bar-price">
+              <small>Total estimé · Étape {step}/4</small>
+              <strong>{pricing ? fmtPrice(pricing.total) : 'Choisir un type'}</strong>
+            </div>
+            <i
+              className={`fa-solid fa-chevron-${mobileBreakdownOpen ? 'down' : 'up'}`}
+              style={{ color: 'var(--text-muted)', fontSize: '.82rem' }}
+            />
+          </button>
+          {step < 4 ? (
+            <button type="button" className="btn btn-primary btn-sm" style={{ minHeight: 42 }} onClick={handleNext}>
+              Continuer <i className="fa-solid fa-arrow-right" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-accent btn-sm"
+              style={{ minHeight: 42 }}
+              disabled={submitting}
+              onClick={e => handleSubmit(e as unknown as React.FormEvent)}
+            >
+              <i className="fa-solid fa-paper-plane" /> Envoyer
+            </button>
+          )}
+        </div>
+      </div>
     </Layout>
   );
 }

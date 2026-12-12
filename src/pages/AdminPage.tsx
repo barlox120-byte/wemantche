@@ -328,6 +328,7 @@ export default function AdminPage() {
   const session = Auth.session();
 
   const [panel, setPanel] = useState<PanelId>('admin-dashboard');
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const [products, setProducts] = useState<Product[]>([]);
@@ -495,7 +496,7 @@ export default function AdminPage() {
     const gridColor = 'rgba(15,23,42,.07)';
     const textColor = '#64748b';
     Chart.defaults.color = textColor;
-    Chart.defaults.font.family = 'Inter';
+    Chart.defaults.font.family = "'Plus Jakarta Sans', system-ui, sans-serif";
 
     const paid = orders.filter(o => o.status === 'payée');
     const days: string[] = [];
@@ -622,6 +623,16 @@ export default function AdminPage() {
     return clientUsers.filter(u => (u.created_at || 0) >= weekAgo).length;
   }, [clientUsers]);
   const unreadAdminNotifs = useMemo(() => notifs.filter(n => !n.read).length, [notifs]);
+  const unreadMessagesCount = useMemo(() => messages.filter(m => m.status === 'nouveau').length, [messages]);
+
+  useEffect(() => {
+    if (!mobileNavOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileNavOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [mobileNavOpen]);
 
   // Product filtering & pagination
   const productTypes = useMemo(() => [...new Set(products.map(p => p.type))].sort(), [products]);
@@ -930,38 +941,18 @@ export default function AdminPage() {
   );
 
   const renderDashRow = (key: string, icon: string, titleNode: React.ReactNode, sub: string, right: string) => (
-    <div
-      key={key}
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: 10,
-        padding: '9px 0',
-        borderBottom: '1px solid var(--border,rgba(148,163,184,.18))'
-      }}
-    >
-      <span
-        style={{
-          flexShrink: 0,
-          width: 32,
-          height: 32,
-          borderRadius: 8,
-          display: 'grid',
-          placeItems: 'center',
-          background: 'rgba(27,100,176,.1)',
-          color: 'var(--primary)'
-        }}
-      >
+    <div key={key} className="dash-feed-row">
+      <span className="dash-feed-ico">
         <i className={icon} />
       </span>
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+        <div style={{ fontWeight: 600, fontSize: '.89rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
           {titleNode}
         </div>
         <div
           style={{
             color: 'var(--text-muted)',
-            fontSize: '.8rem',
+            fontSize: '.79rem',
             whiteSpace: 'nowrap',
             overflow: 'hidden',
             textOverflow: 'ellipsis'
@@ -970,928 +961,991 @@ export default function AdminPage() {
           {sub}
         </div>
       </div>
-      <span style={{ flexShrink: 0, color: 'var(--text-muted)', fontSize: '.78rem' }}>{right}</span>
+      <span style={{ flexShrink: 0, color: 'var(--text-muted)', fontSize: '.78rem', fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>
+        {right}
+      </span>
     </div>
   );
+
+  const navGroups: {
+    group: string;
+    items: { id: PanelId; icon: string; label: string; badge?: number }[];
+  }[] = [
+    {
+      group: 'Pilotage',
+      items: [{ id: 'admin-dashboard', icon: 'fa-solid fa-chart-pie', label: 'Tableau de bord' }]
+    },
+    {
+      group: 'Catalogue & Offre',
+      items: [
+        { id: 'admin-products', icon: 'fa-solid fa-boxes-stacked', label: 'Produits' },
+        { id: 'admin-categories', icon: 'fa-solid fa-folder-tree', label: 'Catégories' },
+        { id: 'admin-pricing', icon: 'fa-solid fa-tags', label: 'Tarifs & délais' }
+      ]
+    },
+    {
+      group: 'Opérations',
+      items: [
+        { id: 'admin-orders', icon: 'fa-solid fa-bag-shopping', label: 'Commandes' },
+        { id: 'admin-custom', icon: 'fa-solid fa-wand-magic-sparkles', label: 'Sur mesure' },
+        { id: 'admin-clients', icon: 'fa-solid fa-users', label: 'Clients' }
+      ]
+    },
+    {
+      group: 'Relation & Contenu',
+      items: [
+        { id: 'admin-notifs', icon: 'fa-regular fa-bell', label: 'Notifications', badge: unreadAdminNotifs },
+        { id: 'admin-reviews', icon: 'fa-regular fa-star', label: 'Avis' },
+        { id: 'admin-messages', icon: 'fa-regular fa-envelope', label: 'Messages', badge: unreadMessagesCount },
+        { id: 'admin-content', icon: 'fa-regular fa-newspaper', label: 'Contenus' }
+      ]
+    }
+  ];
+
+  const allNavItems = navGroups.flatMap(g => g.items);
+  const activeNavItem = allNavItems.find(x => x.id === panel) || allNavItems[0];
+
+  const panelSubtitles: Record<PanelId, string> = {
+    'admin-dashboard': 'Vue consolidée des ventes, commandes sur mesure et activité clients.',
+    'admin-products': 'Gérez le catalogue, les fiches téléchargeables, prix et mises en avant.',
+    'admin-categories': 'Organisez les rubriques académiques, professionnelles et scolaires.',
+    'admin-pricing': 'Configurez les tarifs du configurateur sur mesure et les délais de livraison.',
+    'admin-orders': 'Suivez les commandes catalogue et mettez à jour les statuts de paiement.',
+    'admin-custom': 'Attribuez les rédacteurs et déposez les livrables finaux des clients.',
+    'admin-clients': 'Consultez les fiches clients, rôles et historiques de téléchargement.',
+    'admin-notifs': 'Alertes opérationnelles et journal des actions administrateur.',
+    'admin-reviews': 'Approuvez ou supprimez les avis clients publiés sur les documents.',
+    'admin-messages': 'Répondez aux demandes clients et archivez les échanges résolus.',
+    'admin-content': 'Publiez vos articles de blog et gérez les témoignages clients.'
+  };
+
+  const selectPanel = (id: PanelId) => {
+    setPanel(id);
+    setMobileNavOpen(false);
+  };
+
+  const renderSidebarNav = () =>
+    navGroups.map(group => (
+      <div key={group.group} className="dash-nav-group">
+        <div className="dash-nav-group-title">{group.group}</div>
+        {group.items.map(item => (
+          <button
+            key={item.id}
+            type="button"
+            className={`dash-nav-btn ${panel === item.id ? 'is-active' : ''}`}
+            onClick={() => selectPanel(item.id)}
+          >
+            <i className={item.icon} />
+            <span>{item.label}</span>
+            {item.badge ? <span className="dash-nav-count">{item.badge}</span> : null}
+          </button>
+        ))}
+      </div>
+    ));
 
   return (
     <>
       <SiteHeader />
 
-      <section className="page-header">
-        <div className="container">
-          <div className="breadcrumb">
-            <Link to="/">Accueil</Link> / Administration
-          </div>
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'flex-start',
-              flexWrap: 'wrap',
-              gap: 12
-            }}
-          >
-            <div>
-              <h1>
-                <i className="fa-solid fa-gauge-high" style={{ color: 'var(--primary)' }} /> Panneau d&apos;administration
-              </h1>
-              <p>Gérez produits, tarifs, commandes, blog, avis et messages — sans toucher au code.</p>
+      <div className="dash-shell">
+        <div className="dash-container">
+          <header className="dash-topbar">
+            <div className="dash-topbar-left">
+              <button
+                type="button"
+                className="dash-menu-trigger"
+                aria-label="Ouvrir le menu d'administration"
+                onClick={() => setMobileNavOpen(true)}
+              >
+                <i className="fa-solid fa-bars" />
+                {unreadAdminNotifs + unreadMessagesCount > 0 && <span className="dash-menu-dot" aria-hidden="true" />}
+              </button>
+              <div style={{ minWidth: 0 }}>
+                <div className="dash-breadcrumb">
+                  <Link to="/">Accueil</Link>
+                  <span aria-hidden="true">/</span>
+                  <span>Administration</span>
+                  <span aria-hidden="true">/</span>
+                  <span>{activeNavItem.label}</span>
+                </div>
+                <h1>{activeNavItem.label}</h1>
+                <p className="dash-topbar-sub">{panelSubtitles[panel]}</p>
+              </div>
             </div>
-            <div style={{ textAlign: 'right' }}>
+
+            <div className="dash-topbar-right">
               {session && (
-                <span className="badge badge-blue" style={{ marginBottom: 8, display: 'inline-block' }}>
-                  <i className="fa-regular fa-user" /> {session.name || session.email} · {session.role}
-                </span>
+                <div className="dash-user-meta">
+                  <strong>{session.name || session.email}</strong>
+                  <span>{session.role}</span>
+                </div>
               )}
-              <br />
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => {
+                  setEditingProduct(null);
+                  setProductModalOpen(true);
+                }}
+              >
+                <i className="fa-solid fa-plus" /> Nouveau produit
+              </button>
               <button type="button" className="btn btn-outline btn-sm" onClick={handleLogout}>
                 <i className="fa-solid fa-right-from-bracket" /> Déconnexion
               </button>
             </div>
-          </div>
-          <p style={{ fontSize: '.8rem', color: 'var(--text-muted)', marginTop: 8 }}>
-            <i className="fa-solid fa-triangle-exclamation" style={{ color: '#f59e0b' }} /> Démonstration : la
-            protection de cette page est simulée côté client (site statique). En production, l&apos;accès serait
-            restreint par une authentification côté serveur.
-          </p>
-        </div>
-      </section>
+          </header>
 
-      <main className="container dash-layout">
-        <aside className="card dash-sidebar" aria-label="Menu d'administration">
-          {[
-            { id: 'admin-dashboard' as const, icon: 'fa-solid fa-chart-pie', label: 'Tableau de bord' },
-            { id: 'admin-products' as const, icon: 'fa-solid fa-boxes-stacked', label: 'Produits' },
-            { id: 'admin-categories' as const, icon: 'fa-solid fa-folder-tree', label: 'Catégories' },
-            { id: 'admin-pricing' as const, icon: 'fa-solid fa-tags', label: 'Tarifs & délais' },
-            { id: 'admin-orders' as const, icon: 'fa-solid fa-bag-shopping', label: 'Commandes' },
-            { id: 'admin-custom' as const, icon: 'fa-solid fa-wand-magic-sparkles', label: 'Sur mesure' },
-            { id: 'admin-clients' as const, icon: 'fa-solid fa-users', label: 'Clients' },
-            {
-              id: 'admin-notifs' as const,
-              icon: 'fa-regular fa-bell',
-              label: 'Notifications',
-              badge: unreadAdminNotifs
-            },
-            { id: 'admin-reviews' as const, icon: 'fa-regular fa-star', label: 'Avis (modération)' },
-            { id: 'admin-messages' as const, icon: 'fa-regular fa-envelope', label: 'Messages' },
-            { id: 'admin-content' as const, icon: 'fa-regular fa-newspaper', label: 'Contenus' }
-          ].map(item => (
-            <button
-              key={item.id}
-              type="button"
-              className={`dash-nav-item ${panel === item.id ? 'active' : ''}`}
-              onClick={() => setPanel(item.id)}
+          {/* Mobile / Tablet Drawer */}
+          {mobileNavOpen && (
+            <div
+              className="dash-drawer-backdrop"
+              onClick={e => {
+                if (e.target === e.currentTarget) setMobileNavOpen(false);
+              }}
             >
-              <i className={item.icon} /> {item.label}
-              {item.badge ? (
-                <span className="badge badge-red" style={{ marginLeft: 4 }}>
-                  {item.badge}
-                </span>
-              ) : null}
-            </button>
-          ))}
-        </aside>
-
-        <section style={{ minWidth: 0 }}>
-          {/* 1. Dashboard */}
-          {panel === 'admin-dashboard' && (
-            <div className="dash-panel">
-              <div className="stat-cards">
-                <div className="card stat-card">
-                  <span className="stat-icon grad-emerald">
-                    <i className="fa-solid fa-coins" />
-                  </span>
-                  <div>
-                    <b>{fmtPrice(totalRevenue)}</b>
-                    <span>Revenus totaux</span>
-                  </div>
+              <aside className="dash-drawer" aria-label="Menu mobile administration">
+                <div className="dash-drawer-head">
+                  <strong>Administration</strong>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    style={{ width: 36, height: 36 }}
+                    aria-label="Fermer le menu"
+                    onClick={() => setMobileNavOpen(false)}
+                  >
+                    <i className="fa-solid fa-xmark" />
+                  </button>
                 </div>
-                <div className="card stat-card">
-                  <span className="stat-icon grad-indigo">
-                    <i className="fa-solid fa-bag-shopping" />
-                  </span>
-                  <div>
-                    <b>{orders.length}</b>
-                    <span>Commandes</span>
-                  </div>
-                </div>
-                <div className="card stat-card">
-                  <span className="stat-icon grad-violet">
-                    <i className="fa-solid fa-wand-magic-sparkles" />
-                  </span>
-                  <div>
-                    <b>{customOrders.length}</b>
-                    <span>Sur mesure</span>
-                  </div>
-                </div>
-                <div className="card stat-card">
-                  <span className="stat-icon grad-sky" style={{ background: 'linear-gradient(135deg,#0ea5e9,#2563eb)' }}>
-                    <i className="fa-solid fa-users" />
-                  </span>
-                  <div>
-                    <b>{clientUsers.length}</b>
-                    <span>Clients</span>
-                  </div>
-                </div>
-                <div className="card stat-card">
-                  <span className="stat-icon grad-emerald" style={{ background: 'linear-gradient(135deg,#22c55e,#16a34a)' }}>
-                    <i className="fa-solid fa-user-plus" />
-                  </span>
-                  <div>
-                    <b>{newUsersCount}</b>
-                    <span>Nouveaux inscrits (7 j)</span>
-                  </div>
-                </div>
-                <div className="card stat-card">
-                  <span className="stat-icon grad-amber">
-                    <i className="fa-solid fa-download" />
-                  </span>
-                  <div>
-                    <b>{new Intl.NumberFormat('fr-FR').format(totalDownloads)}</b>
-                    <span>Téléchargements</span>
-                  </div>
-                </div>
-                <div className="card stat-card">
-                  <span className="stat-icon grad-rose">
-                    <i className="fa-regular fa-envelope" />
-                  </span>
-                  <div>
-                    <b>{messages.filter(m => m.status === 'nouveau').length}</b>
-                    <span>Messages non lus</span>
-                  </div>
-                </div>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr', gap: 20 }} className="charts-grid">
-                <div className="card" style={{ padding: 22 }}>
-                  <h3 style={{ marginTop: 0, fontSize: '1.05rem' }}>Ventes des 7 derniers jours</h3>
-                  <div style={{ height: 280 }}>
-                    <canvas ref={salesCanvasRef} />
-                  </div>
-                </div>
-                <div className="card" style={{ padding: 22 }}>
-                  <h3 style={{ marginTop: 0, fontSize: '1.05rem' }}>Répartition par catégorie</h3>
-                  <div style={{ height: 280 }}>
-                    <canvas ref={catCanvasRef} />
-                  </div>
-                </div>
-              </div>
-
-              <div className="card" style={{ padding: 22, marginTop: 20 }}>
-                <h3 style={{ marginTop: 0, fontSize: '1.05rem' }}>Top documents (téléchargements)</h3>
-                <div style={{ height: 260 }}>
-                  <canvas ref={topCanvasRef} />
-                </div>
-              </div>
-
-              <div
-                style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20, marginTop: 20 }}
-                className="charts-grid"
-              >
-                <div className="card" style={{ padding: 22 }}>
-                  <h3 style={{ marginTop: 0, fontSize: '1.05rem' }}>
-                    <i className="fa-solid fa-bag-shopping" style={{ color: 'var(--primary)' }} /> Dernières commandes
-                  </h3>
-                  <div style={{ fontSize: '.88rem' }}>
-                    {recentOrdersMerged.length ? (
-                      recentOrdersMerged.map(o => renderDashRow(o.id, o.icon, o.title, o.sub, o.right))
-                    ) : (
-                      <p style={{ color: 'var(--text-muted)', fontSize: '.85rem', margin: '8px 0' }}>
-                        Aucune commande pour le moment.
-                      </p>
-                    )}
-                  </div>
-                </div>
-
-                <div className="card" style={{ padding: 22 }}>
-                  <h3 style={{ marginTop: 0, fontSize: '1.05rem' }}>
-                    <i className="fa-regular fa-envelope" style={{ color: 'var(--primary)' }} /> Derniers messages
-                  </h3>
-                  <div style={{ fontSize: '.88rem' }}>
-                    {recentMessagesList.length ? (
-                      recentMessagesList.map(m =>
-                        renderDashRow(
-                          m.id,
-                          `fa-regular fa-envelope${m.status === 'nouveau' ? '-open' : ''}`,
-                          <>
-                            {m.name || m.email || 'Anonyme'}
-                            {m.status === 'nouveau' && (
-                              <span
-                                className="badge"
-                                style={{
-                                  background: 'rgba(244,63,94,.12)',
-                                  color: '#f43f5e',
-                                  fontSize: '.68rem',
-                                  padding: '2px 7px',
-                                  borderRadius: 99,
-                                  marginLeft: 6
-                                }}
-                              >
-                                nouveau
-                              </span>
-                            )}
-                          </>,
-                          (m.subject || m.message || '').slice(0, 60),
-                          fmtDate(m.created_at)
-                        )
-                      )
-                    ) : (
-                      <p style={{ color: 'var(--text-muted)', fontSize: '.85rem', margin: '8px 0' }}>
-                        Aucun message reçu.
-                      </p>
-                    )}
-                  </div>
-                </div>
-
-                <div className="card" style={{ padding: 22 }}>
-                  <h3 style={{ marginTop: 0, fontSize: '1.05rem' }}>
-                    <i className="fa-solid fa-user-plus" style={{ color: 'var(--primary)' }} /> Nouveaux inscrits
-                  </h3>
-                  <div style={{ fontSize: '.88rem' }}>
-                    {recentClientsList.length ? (
-                      recentClientsList.map(u =>
-                        renderDashRow(
-                          u.id,
-                          'fa-solid fa-user-plus',
-                          `${u.first_name || ''} ${u.name || ''}`.trim() || u.email,
-                          `${u.email || ''}${u.city ? ` · ${u.city}` : ''}`,
-                          fmtDate(u.created_at)
-                        )
-                      )
-                    ) : (
-                      <p style={{ color: 'var(--text-muted)', fontSize: '.85rem', margin: '8px 0' }}>
-                        Aucun client inscrit.
-                      </p>
-                    )}
-                  </div>
-                </div>
-
-                <div className="card" style={{ padding: 22 }}>
-                  <h3 style={{ marginTop: 0, fontSize: '1.05rem' }}>
-                    <i className="fa-solid fa-download" style={{ color: 'var(--primary)' }} /> Derniers téléchargements
-                    livrés
-                  </h3>
-                  <div style={{ fontSize: '.88rem' }}>
-                    {recentDownloadsList.length ? (
-                      recentDownloadsList.map(f => {
-                        const ord =
-                          f.order_kind === 'catalog'
-                            ? orders.find(o => o.id === f.order_id)
-                            : customOrders.find(o => o.id === f.order_id);
-                        return renderDashRow(
-                          f.id,
-                          'fa-solid fa-download',
-                          f.file_name || 'Document',
-                          `${ord?.customer_email || ''} · ${f.downloads_used || 0} téléch.`,
-                          fmtDate(f.updated_at || f.uploaded_at)
-                        );
-                      })
-                    ) : (
-                      <p style={{ color: 'var(--text-muted)', fontSize: '.85rem', margin: '8px 0' }}>
-                        Aucun téléchargement enregistré.
-                      </p>
-                    )}
-                  </div>
-                </div>
-              </div>
+                {renderSidebarNav()}
+              </aside>
             </div>
           )}
 
-          {/* 2. Produits */}
-          {panel === 'admin-products' && (
-            <div className="dash-panel">
-              <div className="card" style={{ padding: 22 }}>
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    flexWrap: 'wrap',
-                    gap: 12,
-                    marginBottom: 18
-                  }}
-                >
-                  <h3 style={{ margin: 0 }}>
-                    <i className="fa-solid fa-boxes-stacked" style={{ color: 'var(--primary)' }} /> Gestion des produits
-                  </h3>
+          <main className="dash-workspace">
+            <aside className="dash-sidebar-desktop" aria-label="Menu d'administration">
+              {renderSidebarNav()}
+            </aside>
+
+            <section className="dash-content">
+              {/* Mobile / Tablet Quick Tabs */}
+              <div className="dash-mobile-bar" role="tablist" aria-label="Sections d'administration">
+                {allNavItems.map(item => (
                   <button
+                    key={item.id}
                     type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() => {
-                      setEditingProduct(null);
-                      setProductModalOpen(true);
-                    }}
+                    role="tab"
+                    aria-selected={panel === item.id}
+                    className={`dash-mobile-tab ${panel === item.id ? 'is-active' : ''}`}
+                    onClick={() => selectPanel(item.id)}
                   >
-                    <i className="fa-solid fa-plus" /> Nouveau produit
+                    <i className={item.icon} />
+                    <span>{item.label}</span>
+                    {item.badge ? <span className="dash-nav-count">{item.badge}</span> : null}
                   </button>
-                </div>
+                ))}
+              </div>
 
-                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 16 }}>
-                  <input
-                    className="form-input"
-                    placeholder="Rechercher un produit…"
-                    style={{ flex: 1, minWidth: 180, padding: '9px 14px', fontSize: '.9rem' }}
-                    aria-label="Rechercher un produit"
-                    value={prodSearch}
-                    onChange={e => {
-                      setProdSearch(e.target.value);
-                      setProdPage(1);
-                    }}
-                  />
-                  <select
-                    className="form-select"
-                    style={{ width: 'auto', padding: '9px 12px', fontSize: '.9rem' }}
-                    aria-label="Filtrer par type"
-                    value={prodTypeFilter}
-                    onChange={e => {
-                      setProdTypeFilter(e.target.value);
-                      setProdPage(1);
-                    }}
-                  >
-                    <option value="">Tous les types</option>
-                    {productTypes.map(t => (
-                      <option key={t} value={t}>
-                        {t}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    className="form-select"
-                    style={{ width: 'auto', padding: '9px 12px', fontSize: '.9rem' }}
-                    aria-label="Filtrer par statut"
-                    value={prodStatusFilter}
-                    onChange={e => {
-                      setProdStatusFilter(e.target.value);
-                      setProdPage(1);
-                    }}
-                  >
-                    <option value="">Tous les statuts</option>
-                    <option value="publié">Publié</option>
-                    <option value="brouillon">Brouillon</option>
-                    <option value="désactivé">Désactivé</option>
-                  </select>
-                  <select
-                    className="form-select"
-                    style={{ width: 'auto', padding: '9px 12px', fontSize: '.9rem' }}
-                    aria-label="Filtrer gratuit/payant"
-                    value={prodFreeFilter}
-                    onChange={e => {
-                      setProdFreeFilter(e.target.value);
-                      setProdPage(1);
-                    }}
-                  >
-                    <option value="">Gratuit &amp; payant</option>
-                    <option value="free">Gratuits</option>
-                    <option value="paid">Payants</option>
-                  </select>
-                </div>
-
-                <div className="table-wrap">
-                  {pagedProducts.length ? (
-                    <table className="data-table">
-                      <thead>
-                        <tr>
-                          <th>Titre</th>
-                          <th>Type</th>
-                          <th>Niveau</th>
-                          <th>Prix</th>
-                          <th>Gratuit</th>
-                          <th>Téléch.</th>
-                          <th>Statut</th>
-                          <th>Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {pagedProducts.map(p => (
-                          <tr key={p.id}>
-                            <td style={{ maxWidth: 260 }}>
-                              <b>
-                                {p.title.slice(0, 44)}
-                                {p.title.length > 44 ? '…' : ''}
-                              </b>
-                              {p.author && (
-                                <>
-                                  <br />
-                                  <small style={{ color: 'var(--text-muted)' }}>
-                                    <i className="fa-regular fa-user" /> {p.author}
-                                  </small>
-                                </>
-                              )}
-                            </td>
-                            <td>{p.type}</td>
-                            <td>
-                              {p.level}
-                              {p.school_class ? ` · ${p.school_class}` : ''}
-                            </td>
-                            <td>{p.is_free ? '—' : fmtPrice(p.price)}</td>
-                            <td>
-                              {p.is_free ? (
-                                <span className="badge badge-green">Oui</span>
-                              ) : (
-                                <span className="badge badge-blue">Non</span>
-                              )}
-                            </td>
-                            <td>{p.downloads || 0}</td>
-                            <td>
-                              <span
-                                className={`badge ${
-                                  p.status === 'publié'
-                                    ? 'badge-green'
-                                    : p.status === 'désactivé'
-                                    ? 'badge-red'
-                                    : 'badge-amber'
-                                }`}
-                              >
-                                {p.status}
-                              </span>
-                            </td>
-                            <td style={{ whiteSpace: 'nowrap' }}>
-                              <button
-                                type="button"
-                                className="icon-btn"
-                                style={{ width: 32, height: 32, display: 'inline-grid', marginRight: 4 }}
-                                title="Modifier"
-                                onClick={() => {
-                                  setEditingProduct(p);
-                                  setProductModalOpen(true);
-                                }}
-                              >
-                                <i className="fa-regular fa-pen-to-square" />
-                              </button>
-                              <Link
-                                className="icon-btn"
-                                style={{ width: 32, height: 32, display: 'inline-grid', marginRight: 4 }}
-                                to={`/produit?id=${p.id}&preview=1`}
-                                target="_blank"
-                                rel="noopener"
-                                title="Prévisualiser"
-                              >
-                                <i className="fa-regular fa-eye" />
-                              </Link>
-                              <button
-                                type="button"
-                                className="icon-btn"
-                                style={{ width: 32, height: 32, display: 'inline-grid', marginRight: 4 }}
-                                title="Dupliquer"
-                                onClick={() => handleDuplicateProduct(p)}
-                              >
-                                <i className="fa-regular fa-copy" />
-                              </button>
-                              <button
-                                type="button"
-                                className="icon-btn"
-                                style={{
-                                  width: 32,
-                                  height: 32,
-                                  display: 'inline-grid',
-                                  marginRight: 4,
-                                  color: p.status === 'désactivé' ? '#10b981' : '#f59e0b'
-                                }}
-                                title={p.status === 'désactivé' ? 'Réactiver' : 'Désactiver'}
-                                onClick={() => handleToggleProduct(p)}
-                              >
-                                <i className={`fa-solid ${p.status === 'désactivé' ? 'fa-toggle-off' : 'fa-toggle-on'}`} />
-                              </button>
-                              <button
-                                type="button"
-                                className="icon-btn"
-                                style={{ width: 32, height: 32, display: 'inline-grid', color: '#ef4444' }}
-                                title="Supprimer"
-                                onClick={() => handleDeleteProduct(p)}
-                              >
-                                <i className="fa-regular fa-trash-can" />
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  ) : (
-                    <div className="empty-state">
-                      <i className="fa-solid fa-magnifying-glass" />
-                      Aucun produit ne correspond à ces critères.
+              {/* 1. Dashboard */}
+              {panel === 'admin-dashboard' && (
+                <>
+                  <div className="dash-kpi-grid-4">
+                    <div className="dash-kpi-card">
+                      <div className="dash-kpi-head">
+                        <span className="dash-kpi-label">Revenus totaux</span>
+                        <span className="dash-kpi-ico is-emerald">
+                          <i className="fa-solid fa-coins" />
+                        </span>
+                      </div>
+                      <div className="dash-kpi-val">{fmtPrice(totalRevenue)}</div>
+                      <div className="dash-kpi-sub">{paidOrders.length} commande(s) payée(s)</div>
                     </div>
-                  )}
-                </div>
 
-                {totalProdPages > 1 && (
-                  <div className="pagination" style={{ marginTop: 16 }}>
-                    {Array.from({ length: totalProdPages }, (_, i) => (
-                      <button
-                        key={i + 1}
-                        type="button"
-                        className={`page-btn ${i + 1 === safeProdPage ? 'active' : ''}`}
-                        onClick={() => setProdPage(i + 1)}
-                      >
-                        {i + 1}
-                      </button>
-                    ))}
+                    <div className="dash-kpi-card">
+                      <div className="dash-kpi-head">
+                        <span className="dash-kpi-label">Commandes catalogue</span>
+                        <span className="dash-kpi-ico is-indigo">
+                          <i className="fa-solid fa-bag-shopping" />
+                        </span>
+                      </div>
+                      <div className="dash-kpi-val">{orders.length}</div>
+                      <div className="dash-kpi-sub">Total enregistré</div>
+                    </div>
+
+                    <div className="dash-kpi-card">
+                      <div className="dash-kpi-head">
+                        <span className="dash-kpi-label">Commandes sur mesure</span>
+                        <span className="dash-kpi-ico">
+                          <i className="fa-solid fa-wand-magic-sparkles" />
+                        </span>
+                      </div>
+                      <div className="dash-kpi-val">{customOrders.length}</div>
+                      <div className="dash-kpi-sub">
+                        {customOrders.filter(o => o.status === 'reçue' || o.status === 'en analyse').length} à traiter
+                      </div>
+                    </div>
+
+                    <div className="dash-kpi-card">
+                      <div className="dash-kpi-head">
+                        <span className="dash-kpi-label">Clients inscrits</span>
+                        <span className="dash-kpi-ico">
+                          <i className="fa-solid fa-users" />
+                        </span>
+                      </div>
+                      <div className="dash-kpi-val">{clientUsers.length}</div>
+                      <div className="dash-kpi-sub">Comptes actifs sur la plateforme</div>
+                    </div>
                   </div>
-                )}
-              </div>
-            </div>
-          )}
 
-          {/* 3. Catégories */}
-          {panel === 'admin-categories' && (
-            <div className="dash-panel">
-              <div className="card" style={{ padding: 22 }}>
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    flexWrap: 'wrap',
-                    gap: 12,
-                    marginBottom: 14
-                  }}
-                >
-                  <h3 style={{ margin: 0 }}>
-                    <i className="fa-solid fa-folder-tree" style={{ color: 'var(--primary)' }} /> Catégories de documents
-                  </h3>
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() => {
-                      setEditingCategory(null);
-                      setCategoryModalOpen(true);
-                    }}
-                  >
-                    <i className="fa-solid fa-plus" /> Nouvelle catégorie
-                  </button>
-                </div>
-
-                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
-                  <select
-                    className="form-select"
-                    style={{ width: 'auto', padding: '9px 12px', fontSize: '.9rem' }}
-                    aria-label="Filtrer par groupe"
-                    value={catGroupFilter}
-                    onChange={e => setCatGroupFilter(e.target.value)}
-                  >
-                    <option value="">Tous les groupes</option>
-                    <option>Académique</option>
-                    <option>Professionnel</option>
-                    <option>Scolaire</option>
-                  </select>
-                </div>
-
-                <div className="table-wrap">
-                  {filteredCategories.length ? (
-                    <table className="data-table">
-                      <thead>
-                        <tr>
-                          <th>Catégorie</th>
-                          <th>Groupe</th>
-                          <th>Slug</th>
-                          <th>Active</th>
-                          <th>Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {filteredCategories.map(c => (
-                          <tr key={c.id}>
-                            <td>
-                              <b>
-                                <i className={`fa-solid ${c.icon || 'fa-folder'}`} style={{ color: 'var(--primary)' }} />{' '}
-                                {c.name}
-                              </b>
-                              <br />
-                              <small style={{ color: 'var(--text-muted)' }}>{(c.description || '').slice(0, 60)}</small>
-                            </td>
-                            <td>
-                              <span
-                                className={`badge ${
-                                  c.group === 'Académique'
-                                    ? 'badge-blue'
-                                    : c.group === 'Professionnel'
-                                    ? 'badge-violet'
-                                    : 'badge-amber'
-                                }`}
-                              >
-                                {c.group || '—'}
-                              </span>
-                            </td>
-                            <td>
-                              <code style={{ fontSize: '.8rem' }}>{c.slug}</code>
-                            </td>
-                            <td>
-                              <button
-                                type="button"
-                                className={`btn btn-sm ${c.active ? 'btn-primary' : 'btn-outline'}`}
-                                title={c.active ? 'Désactiver' : 'Activer'}
-                                onClick={async () => {
-                                  await API.update('categories', c.id, { active: !c.active });
-                                  setCategories(prev =>
-                                    prev.map(x => (x.id === c.id ? { ...x, active: !c.active } : x))
-                                  );
-                                  toast(`Catégorie ${!c.active ? 'activée' : 'désactivée'}.`);
-                                }}
-                              >
-                                <i className={`fa-solid ${c.active ? 'fa-eye' : 'fa-eye-slash'}`} />{' '}
-                                {c.active ? 'Oui' : 'Non'}
-                              </button>
-                            </td>
-                            <td style={{ whiteSpace: 'nowrap' }}>
-                              <button
-                                type="button"
-                                className="icon-btn"
-                                style={{ width: 34, height: 34, display: 'inline-grid', marginRight: 4 }}
-                                title="Modifier"
-                                onClick={() => {
-                                  setEditingCategory(c);
-                                  setCategoryModalOpen(true);
-                                }}
-                              >
-                                <i className="fa-regular fa-pen-to-square" />
-                              </button>
-                              <button
-                                type="button"
-                                className="icon-btn"
-                                style={{ width: 34, height: 34, display: 'inline-grid', color: '#ef4444' }}
-                                title="Supprimer"
-                                onClick={() => {
-                                  const used = products.filter(p => p.category === c.slug).length;
-                                  askConfirm(
-                                    `Supprimer la catégorie « ${c.name} » ?${
-                                      used ? ` (${used} produit(s) l'utilisent encore.)` : ''
-                                    }`,
-                                    async () => {
-                                      await API.remove('categories', c.id);
-                                      setCategories(prev => prev.filter(x => x.id !== c.id));
-                                      toast('Catégorie supprimée.', 'info');
-                                    }
-                                  );
-                                }}
-                              >
-                                <i className="fa-regular fa-trash-can" />
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  ) : (
-                    <div className="empty-state">
-                      <i className="fa-solid fa-folder-tree" />
-                      Aucune catégorie.
+                  <div className="dash-kpi-grid-3">
+                    <div className="dash-kpi-card">
+                      <div className="dash-kpi-head">
+                        <span className="dash-kpi-label">Nouveaux inscrits (7 j)</span>
+                        <span className="dash-kpi-ico is-emerald">
+                          <i className="fa-solid fa-user-plus" />
+                        </span>
+                      </div>
+                      <div className="dash-kpi-val">{newUsersCount}</div>
+                      <div className="dash-kpi-sub">Croissance hebdomadaire</div>
                     </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
 
-          {/* 4. Tarifs & délais */}
-          {panel === 'admin-pricing' && (
-            <div className="dash-panel">
-              <div className="card" style={{ padding: 22, marginBottom: 20 }}>
-                <h3 style={{ marginTop: 0 }}>
-                  <i className="fa-solid fa-tags" style={{ color: 'var(--primary)' }} /> Tarifs des commandes sur mesure
-                </h3>
-                <p style={{ fontSize: '.88rem', color: 'var(--text-muted)' }}>
-                  Prix fixe par type de document, pages minimum/maximum autorisées dans le configurateur, et supplément
-                  par page au-delà du seuil. Les modifications sont visibles immédiatement dans le configurateur.
-                </p>
-                <div className="table-wrap">
-                  {docTypes.length ? (
-                    <table className="data-table">
-                      <thead>
-                        <tr>
-                          <th>Type de document</th>
-                          <th>Prix fixe (FCFA)</th>
-                          <th>Pages min</th>
-                          <th>Pages max</th>
-                          <th>Seuil inclus</th>
-                          <th>Suppl. / page</th>
-                          <th>Actif</th>
-                          <th />
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {docTypes.map(d => (
-                          <PricingRow key={d.id} docType={d} onSave={handleSaveDocType} />
-                        ))}
-                      </tbody>
-                    </table>
-                  ) : (
-                    <div className="empty-state">
-                      <i className="fa-solid fa-tags" />
-                      Aucun type de document configuré.
+                    <div className="dash-kpi-card">
+                      <div className="dash-kpi-head">
+                        <span className="dash-kpi-label">Téléchargements catalogue</span>
+                        <span className="dash-kpi-ico is-amber">
+                          <i className="fa-solid fa-download" />
+                        </span>
+                      </div>
+                      <div className="dash-kpi-val">{new Intl.NumberFormat('fr-FR').format(totalDownloads)}</div>
+                      <div className="dash-kpi-sub">{products.length} document(s) publiés/brouillons</div>
                     </div>
-                  )}
-                </div>
-              </div>
 
-              <div className="card" style={{ padding: 22, marginBottom: 20 }}>
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    flexWrap: 'wrap',
-                    gap: 12,
-                    marginBottom: 10
-                  }}
-                >
-                  <h3 style={{ margin: 0 }}>
-                    <i className="fa-regular fa-clock" style={{ color: 'var(--primary)' }} /> Délais de livraison
-                  </h3>
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() => setAddingDeadline(v => !v)}
-                  >
-                    <i className="fa-solid fa-plus" /> Ajouter un délai
-                  </button>
-                </div>
+                    <div className="dash-kpi-card">
+                      <div className="dash-kpi-head">
+                        <span className="dash-kpi-label">Messages non lus</span>
+                        <span className="dash-kpi-ico is-rose">
+                          <i className="fa-regular fa-envelope" />
+                        </span>
+                      </div>
+                      <div className="dash-kpi-val">{unreadMessagesCount}</div>
+                      <div className="dash-kpi-sub">Support &amp; demandes entrantes</div>
+                    </div>
+                  </div>
 
-                {addingDeadline && (
-                  <form
-                    onSubmit={handleCreateDeadline}
-                    style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14, alignItems: 'center' }}
-                  >
-                    <input
-                      className="form-input"
-                      placeholder="Libellé du nouveau délai (ex : 24 heures, 5 jours)"
-                      style={{ flex: 1, minWidth: 220, padding: '8px 12px', fontSize: '.9rem' }}
-                      value={newDeadlineLabel}
-                      onChange={e => setNewDeadlineLabel(e.target.value)}
-                      autoFocus
-                    />
-                    <button type="submit" className="btn btn-primary btn-sm">
-                      Créer
-                    </button>
+                  <div className="dash-charts-asymmetric">
+                    <div className="dash-card">
+                      <div className="dash-card-head">
+                        <div>
+                          <h3>Ventes des 7 derniers jours</h3>
+                          <p className="dash-card-sub">Évolution quotidienne du chiffre d&apos;affaires (FCFA)</p>
+                        </div>
+                      </div>
+                      <div className="dash-chart-box">
+                        <canvas ref={salesCanvasRef} />
+                      </div>
+                    </div>
+
+                    <div className="dash-card">
+                      <div className="dash-card-head">
+                        <div>
+                          <h3>Répartition par catégorie</h3>
+                          <p className="dash-card-sub">Part des téléchargements par thématique</p>
+                        </div>
+                      </div>
+                      <div className="dash-chart-box">
+                        <canvas ref={catCanvasRef} />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="dash-card">
+                    <div className="dash-card-head">
+                      <div>
+                        <h3>Top documents les plus téléchargés</h3>
+                        <p className="dash-card-sub">Classement des 6 ressources les plus consultées</p>
+                      </div>
+                    </div>
+                    <div className="dash-chart-box" style={{ height: 250 }}>
+                      <canvas ref={topCanvasRef} />
+                    </div>
+                  </div>
+
+                  <div className="dash-split-2">
+                    <div className="dash-card">
+                      <div className="dash-card-head">
+                        <h3>
+                          <i className="fa-solid fa-bag-shopping" /> Dernières commandes
+                        </h3>
+                        <button type="button" className="btn btn-outline btn-sm" onClick={() => selectPanel('admin-orders')}>
+                          Voir tout
+                        </button>
+                      </div>
+                      <div>
+                        {recentOrdersMerged.length ? (
+                          recentOrdersMerged.map(o => renderDashRow(o.id, o.icon, o.title, o.sub, o.right))
+                        ) : (
+                          <p style={{ color: 'var(--text-muted)', fontSize: '.85rem', margin: '8px 0' }}>
+                            Aucune commande pour le moment.
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="dash-card">
+                      <div className="dash-card-head">
+                        <h3>
+                          <i className="fa-regular fa-envelope" /> Derniers messages
+                        </h3>
+                        <button type="button" className="btn btn-outline btn-sm" onClick={() => selectPanel('admin-messages')}>
+                          Ouvrir
+                        </button>
+                      </div>
+                      <div>
+                        {recentMessagesList.length ? (
+                          recentMessagesList.map(m =>
+                            renderDashRow(
+                              m.id,
+                              `fa-regular fa-envelope${m.status === 'nouveau' ? '-open' : ''}`,
+                              <>
+                                {m.name || m.email || 'Anonyme'}
+                                {m.status === 'nouveau' && (
+                                  <span className="dash-status is-danger" style={{ marginLeft: 8, padding: '1px 7px', fontSize: '.68rem' }}>
+                                    Nouveau
+                                  </span>
+                                )}
+                              </>,
+                              (m.subject || m.message || '').slice(0, 60),
+                              fmtDate(m.created_at)
+                            )
+                          )
+                        ) : (
+                          <p style={{ color: 'var(--text-muted)', fontSize: '.85rem', margin: '8px 0' }}>
+                            Aucun message reçu.
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="dash-card">
+                      <div className="dash-card-head">
+                        <h3>
+                          <i className="fa-solid fa-user-plus" /> Nouveaux inscrits
+                        </h3>
+                        <button type="button" className="btn btn-outline btn-sm" onClick={() => selectPanel('admin-clients')}>
+                          Clients
+                        </button>
+                      </div>
+                      <div>
+                        {recentClientsList.length ? (
+                          recentClientsList.map(u =>
+                            renderDashRow(
+                              u.id,
+                              'fa-solid fa-user-plus',
+                              `${u.first_name || ''} ${u.name || ''}`.trim() || u.email,
+                              `${u.email || ''}${u.city ? ` · ${u.city}` : ''}`,
+                              fmtDate(u.created_at)
+                            )
+                          )
+                        ) : (
+                          <p style={{ color: 'var(--text-muted)', fontSize: '.85rem', margin: '8px 0' }}>
+                            Aucun client inscrit.
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="dash-card">
+                      <div className="dash-card-head">
+                        <h3>
+                          <i className="fa-solid fa-download" /> Derniers téléchargements livrés
+                        </h3>
+                        <button type="button" className="btn btn-outline btn-sm" onClick={() => selectPanel('admin-custom')}>
+                          Sur mesure
+                        </button>
+                      </div>
+                      <div>
+                        {recentDownloadsList.length ? (
+                          recentDownloadsList.map(f => {
+                            const ord =
+                              f.order_kind === 'catalog'
+                                ? orders.find(o => o.id === f.order_id)
+                                : customOrders.find(o => o.id === f.order_id);
+                            return renderDashRow(
+                              f.id,
+                              'fa-solid fa-download',
+                              f.file_name || 'Document',
+                              `${ord?.customer_email || ''} · ${f.downloads_used || 0} téléch.`,
+                              fmtDate(f.updated_at || f.uploaded_at)
+                            );
+                          })
+                        ) : (
+                          <p style={{ color: 'var(--text-muted)', fontSize: '.85rem', margin: '8px 0' }}>
+                            Aucun téléchargement enregistré.
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="dash-demo-note">
+                    <i className="fa-solid fa-circle-info" />
+                    <span>
+                      Note environnement : l&apos;accès administrateur est géré par session applicative ; en production, les routes sensibles doivent rester protégées côté serveur.
+                    </span>
+                  </div>
+                </>
+              )}
+
+              {/* 2. Produits */}
+              {panel === 'admin-products' && (
+                <div className="dash-card">
+                  <div className="dash-card-head">
+                    <div>
+                      <h3>
+                        <i className="fa-solid fa-boxes-stacked" /> Catalogue produits
+                      </h3>
+                      <p className="dash-card-sub">
+                        {filteredProducts.length} produit(s) affiché(s) · {products.length} au total
+                      </p>
+                    </div>
                     <button
                       type="button"
-                      className="btn btn-outline btn-sm"
+                      className="btn btn-primary btn-sm"
                       onClick={() => {
-                        setAddingDeadline(false);
-                        setNewDeadlineLabel('');
+                        setEditingProduct(null);
+                        setProductModalOpen(true);
                       }}
                     >
-                      Annuler
+                      <i className="fa-solid fa-plus" /> Nouveau produit
                     </button>
-                  </form>
-                )}
+                  </div>
 
-                <p style={{ fontSize: '.88rem', color: 'var(--text-muted)' }}>
-                  Chaque délai peut avoir un supplément en % du prix de base et/ou un montant fixe. Le formulaire de
-                  commande affiche automatiquement les délais actifs.
-                </p>
-                <div className="table-wrap">
-                  {deadlines.length ? (
-                    <table className="data-table">
-                      <thead>
-                        <tr>
-                          <th>Délai</th>
-                          <th>Supplément (%)</th>
-                          <th>Supplément fixe (FCFA)</th>
-                          <th>Ordre</th>
-                          <th>Actif</th>
-                          <th>Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {deadlines.map(d => (
-                          <DeadlineRow
-                            key={d.id}
-                            deadline={d}
-                            onSave={handleSaveDeadline}
-                            onDelete={handleDeleteDeadline}
-                          />
-                        ))}
-                      </tbody>
-                    </table>
-                  ) : (
-                    <div className="empty-state">
-                      <i className="fa-regular fa-clock" />
-                      Aucun délai configuré. Ajoutez-en un !
+                  <div className="dash-toolbar">
+                    <div className="dash-search-box">
+                      <i className="fa-solid fa-magnifying-glass" />
+                      <input
+                        className="form-input"
+                        placeholder="Rechercher un produit ou un auteur…"
+                        aria-label="Rechercher un produit"
+                        value={prodSearch}
+                        onChange={e => {
+                          setProdSearch(e.target.value);
+                          setProdPage(1);
+                        }}
+                      />
                     </div>
-                  )}
-                </div>
-              </div>
+                    <select
+                      className="form-select dash-filter-select"
+                      aria-label="Filtrer par type"
+                      value={prodTypeFilter}
+                      onChange={e => {
+                        setProdTypeFilter(e.target.value);
+                        setProdPage(1);
+                      }}
+                    >
+                      <option value="">Tous les types</option>
+                      {productTypes.map(t => (
+                        <option key={t} value={t}>
+                          {t}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      className="form-select dash-filter-select"
+                      aria-label="Filtrer par statut"
+                      value={prodStatusFilter}
+                      onChange={e => {
+                        setProdStatusFilter(e.target.value);
+                        setProdPage(1);
+                      }}
+                    >
+                      <option value="">Tous les statuts</option>
+                      <option value="publié">Publié</option>
+                      <option value="brouillon">Brouillon</option>
+                      <option value="désactivé">Désactivé</option>
+                    </select>
+                    <select
+                      className="form-select dash-filter-select"
+                      aria-label="Filtrer gratuit/payant"
+                      value={prodFreeFilter}
+                      onChange={e => {
+                        setProdFreeFilter(e.target.value);
+                        setProdPage(1);
+                      }}
+                    >
+                      <option value="">Gratuit &amp; payant</option>
+                      <option value="free">Gratuits</option>
+                      <option value="paid">Payants</option>
+                    </select>
+                  </div>
 
-              <div className="card" style={{ padding: 22 }}>
-                <h3 style={{ marginTop: 0 }}>
-                  <i className="fa-solid fa-download" style={{ color: 'var(--primary)' }} /> Limite de téléchargements
-                </h3>
-                <p style={{ fontSize: '.88rem', color: 'var(--text-muted)' }}>
-                  Nombre maximal de téléchargements autorisés par document livré (par défaut : 3). Au-delà, le lien
-                  devient inactif.
-                </p>
-                <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <input
-                    className="form-input"
-                    type="number"
-                    min={1}
-                    max={20}
-                    style={{ width: 110 }}
-                    aria-label="Limite de téléchargements"
-                    value={maxDownloadsInput}
-                    onChange={e => setMaxDownloadsInput(e.target.value)}
-                  />
-                  <button type="button" className="btn btn-primary btn-sm" onClick={handleSaveMaxDownloads}>
-                    <i className="fa-regular fa-floppy-disk" /> Enregistrer
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* 5. Commandes */}
-          {panel === 'admin-orders' && (
-            <div className="dash-panel">
-              <div className="card" style={{ padding: 22 }}>
-                <h3 style={{ marginTop: 0 }}>
-                  <i className="fa-solid fa-bag-shopping" style={{ color: 'var(--primary)' }} /> Commandes
-                </h3>
-                <div className="table-wrap">
-                  {orders.length ? (
-                    <table className="data-table">
-                      <thead>
-                        <tr>
-                          <th>N°</th>
-                          <th>Client</th>
-                          <th>Total</th>
-                          <th>Paiement</th>
-                          <th>Date</th>
-                          <th>Statut</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {orders.map(o => (
-                          <tr key={o.id}>
-                            <td>
-                              <b>{o.order_number}</b>
-                            </td>
-                            <td>
-                              {o.customer_name}
-                              <br />
-                              <small style={{ color: 'var(--text-muted)' }}>{o.customer_email}</small>
-                            </td>
-                            <td>{fmtPrice(o.total || 0)}</td>
-                            <td>{o.payment_method || '—'}</td>
-                            <td>{o.created_at ? new Date(o.created_at).toLocaleDateString('fr-FR') : '—'}</td>
-                            <td>
-                              <select
-                                className="form-select"
-                                style={{ padding: '7px 10px', fontSize: '.85rem', width: 'auto' }}
-                                value={o.status}
-                                onChange={e => handleOrderStatusChange(o.id, e.target.value)}
-                              >
-                                {ORDER_STATUSES.map(s => (
-                                  <option key={s}>{s}</option>
-                                ))}
-                              </select>
-                            </td>
+                  <div className="dash-table-wrap">
+                    {pagedProducts.length ? (
+                      <table className="data-table">
+                        <thead>
+                          <tr>
+                            <th>Titre</th>
+                            <th>Type</th>
+                            <th>Niveau</th>
+                            <th style={{ textAlign: 'right' }}>Prix</th>
+                            <th>Accès</th>
+                            <th style={{ textAlign: 'right' }}>Téléch.</th>
+                            <th>Statut</th>
+                            <th>Actions</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  ) : (
-                    <div className="empty-state">
-                      <i className="fa-regular fa-folder-open" />
-                      Aucune commande.
+                        </thead>
+                        <tbody>
+                          {pagedProducts.map(p => (
+                            <tr key={p.id}>
+                              <td style={{ maxWidth: 260 }}>
+                                <b>
+                                  {p.title.slice(0, 44)}
+                                  {p.title.length > 44 ? '…' : ''}
+                                </b>
+                                {p.author && (
+                                  <>
+                                    <br />
+                                    <small style={{ color: 'var(--text-muted)' }}>
+                                      <i className="fa-regular fa-user" /> {p.author}
+                                    </small>
+                                  </>
+                                )}
+                              </td>
+                              <td>{p.type}</td>
+                              <td>
+                                {p.level}
+                                {p.school_class ? ` · ${p.school_class}` : ''}
+                              </td>
+                              <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{p.is_free ? '—' : fmtPrice(p.price)}</td>
+                              <td>
+                                {p.is_free ? (
+                                  <span className="dash-status is-success">Gratuit</span>
+                                ) : (
+                                  <span className="dash-status is-info">Payant</span>
+                                )}
+                              </td>
+                              <td style={{ textAlign: 'right' }}>{p.downloads || 0}</td>
+                              <td>
+                                <span
+                                  className={`dash-status ${
+                                    p.status === 'publié'
+                                      ? 'is-success'
+                                      : p.status === 'désactivé'
+                                      ? 'is-danger'
+                                      : 'is-warning'
+                                  }`}
+                                >
+                                  {p.status}
+                                </span>
+                              </td>
+                              <td style={{ whiteSpace: 'nowrap' }}>
+                                <button
+                                  type="button"
+                                  className="icon-btn"
+                                  style={{ width: 32, height: 32, display: 'inline-grid', marginRight: 4 }}
+                                  title="Modifier"
+                                  onClick={() => {
+                                    setEditingProduct(p);
+                                    setProductModalOpen(true);
+                                  }}
+                                >
+                                  <i className="fa-regular fa-pen-to-square" />
+                                </button>
+                                <Link
+                                  className="icon-btn"
+                                  style={{ width: 32, height: 32, display: 'inline-grid', marginRight: 4 }}
+                                  to={`/produit?id=${p.id}&preview=1`}
+                                  target="_blank"
+                                  rel="noopener"
+                                  title="Prévisualiser"
+                                >
+                                  <i className="fa-regular fa-eye" />
+                                </Link>
+                                <button
+                                  type="button"
+                                  className="icon-btn"
+                                  style={{ width: 32, height: 32, display: 'inline-grid', marginRight: 4 }}
+                                  title="Dupliquer"
+                                  onClick={() => handleDuplicateProduct(p)}
+                                >
+                                  <i className="fa-regular fa-copy" />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="icon-btn"
+                                  style={{
+                                    width: 32,
+                                    height: 32,
+                                    display: 'inline-grid',
+                                    marginRight: 4,
+                                    color: p.status === 'désactivé' ? '#10b981' : '#f59e0b'
+                                  }}
+                                  title={p.status === 'désactivé' ? 'Réactiver' : 'Désactiver'}
+                                  onClick={() => handleToggleProduct(p)}
+                                >
+                                  <i className={`fa-solid ${p.status === 'désactivé' ? 'fa-toggle-off' : 'fa-toggle-on'}`} />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="icon-btn"
+                                  style={{ width: 32, height: 32, display: 'inline-grid', color: '#ef4444' }}
+                                  title="Supprimer"
+                                  onClick={() => handleDeleteProduct(p)}
+                                >
+                                  <i className="fa-regular fa-trash-can" />
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    ) : (
+                      <div className="empty-state">
+                        <i className="fa-solid fa-magnifying-glass" />
+                        Aucun produit ne correspond à ces critères.
+                      </div>
+                    )}
+                  </div>
+
+                  {totalProdPages > 1 && (
+                    <div className="pagination" style={{ marginTop: 18 }}>
+                      {Array.from({ length: totalProdPages }, (_, i) => (
+                        <button
+                          key={i + 1}
+                          type="button"
+                          className={`page-btn ${i + 1 === safeProdPage ? 'active' : ''}`}
+                          onClick={() => setProdPage(i + 1)}
+                        >
+                          {i + 1}
+                        </button>
+                      ))}
                     </div>
                   )}
                 </div>
-              </div>
-            </div>
-          )}
+              )}
 
-          {/* 6. Sur mesure */}
-          {panel === 'admin-custom' && (
-            <div className="dash-panel">
-              <div className="card" style={{ padding: 22 }}>
-                <h3 style={{ marginTop: 0 }}>
-                  <i className="fa-solid fa-wand-magic-sparkles" style={{ color: 'var(--primary)' }} /> Commandes
-                  personnalisées
-                </h3>
-                <p style={{ fontSize: '.85rem', color: 'var(--text-muted)' }}>
-                  Utilisez « Déposer le document final » pour livrer la commande : le statut passe automatiquement à{' '}
-                  <b>terminée</b>, le client est notifié et le fichier apparaît dans son espace personnel.
-                </p>
-                <div className="table-wrap">
-                  {customOrders.length ? (
-                    <table className="data-table">
-                      <thead>
-                        <tr>
-                          <th>N°</th>
-                          <th>Client</th>
-                          <th>Document</th>
-                          <th>Prix est.</th>
-                          <th>Rédacteur</th>
-                          <th>Statut</th>
-                          <th>Livraison</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {customOrders.map(o => {
-                          const nbFiles = orderFiles.filter(f => f.order_id === o.id && f.is_current).length;
-                          return (
+              {/* 3. Catégories */}
+              {panel === 'admin-categories' && (
+                <div className="dash-card">
+                  <div className="dash-card-head">
+                    <div>
+                      <h3>
+                        <i className="fa-solid fa-folder-tree" /> Catégories de documents
+                      </h3>
+                      <p className="dash-card-sub">{filteredCategories.length} catégorie(s) configurée(s)</p>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => {
+                        setEditingCategory(null);
+                        setCategoryModalOpen(true);
+                      }}
+                    >
+                      <i className="fa-solid fa-plus" /> Nouvelle catégorie
+                    </button>
+                  </div>
+
+                  <div className="dash-toolbar">
+                    <select
+                      className="form-select dash-filter-select"
+                      aria-label="Filtrer par groupe"
+                      value={catGroupFilter}
+                      onChange={e => setCatGroupFilter(e.target.value)}
+                    >
+                      <option value="">Tous les groupes</option>
+                      <option>Académique</option>
+                      <option>Professionnel</option>
+                      <option>Scolaire</option>
+                    </select>
+                  </div>
+
+                  <div className="dash-table-wrap">
+                    {filteredCategories.length ? (
+                      <table className="data-table">
+                        <thead>
+                          <tr>
+                            <th>Catégorie</th>
+                            <th>Groupe</th>
+                            <th>Slug</th>
+                            <th>Statut</th>
+                            <th>Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {filteredCategories.map(c => (
+                            <tr key={c.id}>
+                              <td>
+                                <b>
+                                  <i className={`fa-solid ${c.icon || 'fa-folder'}`} style={{ color: 'var(--primary)' }} />{' '}
+                                  {c.name}
+                                </b>
+                                <br />
+                                <small style={{ color: 'var(--text-muted)' }}>{(c.description || '').slice(0, 60)}</small>
+                              </td>
+                              <td>
+                                <span
+                                  className={`dash-status ${
+                                    c.group === 'Académique'
+                                      ? 'is-info'
+                                      : c.group === 'Professionnel'
+                                      ? 'is-violet'
+                                      : 'is-warning'
+                                  }`}
+                                >
+                                  {c.group || '—'}
+                                </span>
+                              </td>
+                              <td>
+                                <code style={{ fontSize: '.8rem' }}>{c.slug}</code>
+                              </td>
+                              <td>
+                                <button
+                                  type="button"
+                                  className={`btn btn-sm ${c.active ? 'btn-primary' : 'btn-outline'}`}
+                                  title={c.active ? 'Désactiver' : 'Activer'}
+                                  onClick={async () => {
+                                    await API.update('categories', c.id, { active: !c.active });
+                                    setCategories(prev =>
+                                      prev.map(x => (x.id === c.id ? { ...x, active: !c.active } : x))
+                                    );
+                                    toast(`Catégorie ${!c.active ? 'activée' : 'désactivée'}.`);
+                                  }}
+                                >
+                                  <i className={`fa-solid ${c.active ? 'fa-eye' : 'fa-eye-slash'}`} />{' '}
+                                  {c.active ? 'Active' : 'Masquée'}
+                                </button>
+                              </td>
+                              <td style={{ whiteSpace: 'nowrap' }}>
+                                <button
+                                  type="button"
+                                  className="icon-btn"
+                                  style={{ width: 34, height: 34, display: 'inline-grid', marginRight: 4 }}
+                                  title="Modifier"
+                                  onClick={() => {
+                                    setEditingCategory(c);
+                                    setCategoryModalOpen(true);
+                                  }}
+                                >
+                                  <i className="fa-regular fa-pen-to-square" />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="icon-btn"
+                                  style={{ width: 34, height: 34, display: 'inline-grid', color: '#ef4444' }}
+                                  title="Supprimer"
+                                  onClick={() => {
+                                    const used = products.filter(p => p.category === c.slug).length;
+                                    askConfirm(
+                                      `Supprimer la catégorie « ${c.name} » ?${
+                                        used ? ` (${used} produit(s) l'utilisent encore.)` : ''
+                                      }`,
+                                      async () => {
+                                        await API.remove('categories', c.id);
+                                        setCategories(prev => prev.filter(x => x.id !== c.id));
+                                        toast('Catégorie supprimée.', 'info');
+                                      }
+                                    );
+                                  }}
+                                >
+                                  <i className="fa-regular fa-trash-can" />
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    ) : (
+                      <div className="empty-state">
+                        <i className="fa-solid fa-folder-tree" />
+                        Aucune catégorie.
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* 4. Tarifs & délais */}
+              {panel === 'admin-pricing' && (
+                <>
+                  <div className="dash-card">
+                    <div className="dash-card-head">
+                      <div>
+                        <h3>
+                          <i className="fa-solid fa-tags" /> Tarifs des commandes sur mesure
+                        </h3>
+                        <p className="dash-card-sub">
+                          Prix fixe par type de document, plage de pages et supplément par page au-delà du seuil.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="dash-table-wrap">
+                      {docTypes.length ? (
+                        <table className="data-table">
+                          <thead>
+                            <tr>
+                              <th>Type de document</th>
+                              <th>Prix fixe (FCFA)</th>
+                              <th>Pages min</th>
+                              <th>Pages max</th>
+                              <th>Seuil inclus</th>
+                              <th>Suppl. / page</th>
+                              <th>Actif</th>
+                              <th />
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {docTypes.map(d => (
+                              <PricingRow key={d.id} docType={d} onSave={handleSaveDocType} />
+                            ))}
+                          </tbody>
+                        </table>
+                      ) : (
+                        <div className="empty-state">
+                          <i className="fa-solid fa-tags" />
+                          Aucun type de document configuré.
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="dash-card">
+                    <div className="dash-card-head">
+                      <div>
+                        <h3>
+                          <i className="fa-regular fa-clock" /> Délais de livraison
+                        </h3>
+                        <p className="dash-card-sub">
+                          Suppléments en pourcentage ou montant fixe appliqués automatiquement dans le configurateur.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => setAddingDeadline(v => !v)}
+                      >
+                        <i className="fa-solid fa-plus" /> Ajouter un délai
+                      </button>
+                    </div>
+
+                    {addingDeadline && (
+                      <form
+                        onSubmit={handleCreateDeadline}
+                        style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14, alignItems: 'center' }}
+                      >
+                        <input
+                          className="form-input"
+                          placeholder="Libellé du nouveau délai (ex : 24 heures, 5 jours)"
+                          style={{ flex: 1, minWidth: 220, padding: '8px 12px', fontSize: '.9rem' }}
+                          value={newDeadlineLabel}
+                          onChange={e => setNewDeadlineLabel(e.target.value)}
+                          autoFocus
+                        />
+                        <button type="submit" className="btn btn-primary btn-sm">
+                          Créer
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          onClick={() => {
+                            setAddingDeadline(false);
+                            setNewDeadlineLabel('');
+                          }}
+                        >
+                          Annuler
+                        </button>
+                      </form>
+                    )}
+
+                    <div className="dash-table-wrap">
+                      {deadlines.length ? (
+                        <table className="data-table">
+                          <thead>
+                            <tr>
+                              <th>Délai</th>
+                              <th>Supplément (%)</th>
+                              <th>Supplément fixe (FCFA)</th>
+                              <th>Ordre</th>
+                              <th>Actif</th>
+                              <th>Actions</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {deadlines.map(d => (
+                              <DeadlineRow
+                                key={d.id}
+                                deadline={d}
+                                onSave={handleSaveDeadline}
+                                onDelete={handleDeleteDeadline}
+                              />
+                            ))}
+                          </tbody>
+                        </table>
+                      ) : (
+                        <div className="empty-state">
+                          <i className="fa-regular fa-clock" />
+                          Aucun délai configuré. Ajoutez-en un !
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="dash-card">
+                    <div className="dash-card-head">
+                      <div>
+                        <h3>
+                          <i className="fa-solid fa-download" /> Limite de téléchargements
+                        </h3>
+                        <p className="dash-card-sub">
+                          Nombre maximal de téléchargements autorisés par document livré (défaut : 3).
+                        </p>
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                      <input
+                        className="form-input"
+                        type="number"
+                        min={1}
+                        max={20}
+                        style={{ width: 110 }}
+                        aria-label="Limite de téléchargements"
+                        value={maxDownloadsInput}
+                        onChange={e => setMaxDownloadsInput(e.target.value)}
+                      />
+                      <button type="button" className="btn btn-primary btn-sm" onClick={handleSaveMaxDownloads}>
+                        <i className="fa-regular fa-floppy-disk" /> Enregistrer
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {/* 5. Commandes */}
+              {panel === 'admin-orders' && (
+                <div className="dash-card">
+                  <div className="dash-card-head">
+                    <div>
+                      <h3>
+                        <i className="fa-solid fa-bag-shopping" /> Commandes catalogue
+                      </h3>
+                      <p className="dash-card-sub">{orders.length} commande(s) enregistrée(s)</p>
+                    </div>
+                  </div>
+                  <div className="dash-table-wrap">
+                    {orders.length ? (
+                      <table className="data-table">
+                        <thead>
+                          <tr>
+                            <th>N°</th>
+                            <th>Client</th>
+                            <th style={{ textAlign: 'right' }}>Total</th>
+                            <th>Paiement</th>
+                            <th>Date</th>
+                            <th>Statut</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {orders.map(o => (
                             <tr key={o.id}>
                               <td>
                                 <b>{o.order_number}</b>
@@ -1901,865 +1955,900 @@ export default function AdminPage() {
                                 <br />
                                 <small style={{ color: 'var(--text-muted)' }}>{o.customer_email}</small>
                               </td>
-                              <td style={{ maxWidth: 220 }}>
-                                {o.doc_type}
-                                <br />
-                                <small style={{ color: 'var(--text-muted)' }}>{(o.subject || '').slice(0, 46)}…</small>
-                              </td>
-                              <td>{fmtPrice(o.estimated_price || 0)}</td>
-                              <td>
-                                <input
-                                  className="form-input"
-                                  style={{ padding: '7px 10px', fontSize: '.85rem', width: 130 }}
-                                  defaultValue={o.assigned_to || ''}
-                                  placeholder="Attribuer…"
-                                  onBlur={e => {
-                                    if (e.target.value.trim() !== (o.assigned_to || '')) {
-                                      handleAssignWriter(o.id, e.target.value);
-                                    }
-                                  }}
-                                />
-                              </td>
+                              <td style={{ textAlign: 'right', whiteSpace: 'nowrap', fontWeight: 700 }}>{fmtPrice(o.total || 0)}</td>
+                              <td>{o.payment_method || '—'}</td>
+                              <td>{o.created_at ? new Date(o.created_at).toLocaleDateString('fr-FR') : '—'}</td>
                               <td>
                                 <select
                                   className="form-select"
                                   style={{ padding: '7px 10px', fontSize: '.85rem', width: 'auto' }}
                                   value={o.status}
-                                  onChange={e => handleCustomStatusChange(o.id, e.target.value)}
+                                  onChange={e => handleOrderStatusChange(o.id, e.target.value)}
                                 >
-                                  {CUSTOM_STATUSES.map(s => (
+                                  {ORDER_STATUSES.map(s => (
                                     <option key={s}>{s}</option>
                                   ))}
                                 </select>
                               </td>
-                              <td>
-                                <button
-                                  type="button"
-                                  className={`btn ${nbFiles ? 'btn-outline' : 'btn-primary'} btn-sm`}
-                                  style={{ whiteSpace: 'nowrap' }}
-                                  onClick={() => setDeliveryOrder(o)}
-                                >
-                                  <i className="fa-solid fa-file-arrow-up" />{' '}
-                                  {nbFiles ? `${nbFiles} fichier${nbFiles > 1 ? 's' : ''}` : 'Déposer le document final'}
-                                </button>
-                              </td>
                             </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  ) : (
-                    <div className="empty-state">
-                      <i className="fa-solid fa-wand-magic-sparkles" />
-                      Aucune commande sur mesure.
+                          ))}
+                        </tbody>
+                      </table>
+                    ) : (
+                      <div className="empty-state">
+                        <i className="fa-regular fa-folder-open" />
+                        Aucune commande.
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* 6. Sur mesure */}
+              {panel === 'admin-custom' && (
+                <div className="dash-card">
+                  <div className="dash-card-head">
+                    <div>
+                      <h3>
+                        <i className="fa-solid fa-wand-magic-sparkles" /> Commandes personnalisées
+                      </h3>
+                      <p className="dash-card-sub">
+                        Déposez le document final pour passer automatiquement le statut à « terminée » et notifier le client.
+                      </p>
                     </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* 7. Clients */}
-          {panel === 'admin-clients' && (
-            <div className="dash-panel">
-              <div className="card" style={{ padding: 22 }}>
-                <h3 style={{ marginTop: 0 }}>
-                  <i className="fa-solid fa-users" style={{ color: 'var(--primary)' }} /> Gestion des clients
-                </h3>
-                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 16 }}>
-                  <input
-                    className="form-input"
-                    placeholder="Rechercher nom, email, téléphone…"
-                    style={{ flex: 1, minWidth: 180, padding: '9px 14px', fontSize: '.9rem' }}
-                    aria-label="Rechercher un client"
-                    value={clientSearchInput}
-                    onChange={e => setClientSearchInput(e.target.value)}
-                  />
-                  <select
-                    className="form-select"
-                    style={{ width: 'auto', padding: '9px 12px', fontSize: '.9rem' }}
-                    aria-label="Filtrer par rôle"
-                    value={clientRoleFilter}
-                    onChange={e => setClientRoleFilter(e.target.value)}
-                  >
-                    <option value="">Tous les rôles</option>
-                    <option>client</option>
-                    <option>admin</option>
-                    <option>super_admin</option>
-                    <option>moderateur</option>
-                    <option>redacteur</option>
-                    <option>support</option>
-                  </select>
-                  <select
-                    className="form-select"
-                    style={{ width: 'auto', padding: '9px 12px', fontSize: '.9rem' }}
-                    aria-label="Filtrer par statut"
-                    value={clientStatusFilter}
-                    onChange={e => setClientStatusFilter(e.target.value)}
-                  >
-                    <option value="">Tous les statuts</option>
-                    <option>actif</option>
-                    <option>suspendu</option>
-                    <option>désactivé</option>
-                  </select>
-                </div>
-
-                <div className="table-wrap">
-                  {filteredClients.length ? (
-                    <table className="data-table">
-                      <thead>
-                        <tr>
-                          <th>Client</th>
-                          <th>Contact</th>
-                          <th>Localisation</th>
-                          <th>Inscrit le</th>
-                          <th>Dern. connexion</th>
-                          <th>Cmd.</th>
-                          <th>Téléch.</th>
-                          <th>Rôle</th>
-                          <th>Statut</th>
-                          <th />
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {filteredClients.map(u => {
-                          const nbOrders = clientOrdersOf(u.email).length + clientCustomOf(u.email).length;
-                          const nbDl = clientDownloadsOf(u.email);
-                          const initials = (u.name || u.email || '?')
-                            .split(' ')
-                            .map(w => w[0])
-                            .slice(0, 2)
-                            .join('')
-                            .toUpperCase();
-                          return (
-                            <tr key={u.id}>
-                              <td style={{ whiteSpace: 'nowrap' }}>
-                                {u.photo ? (
-                                  <img
-                                    src={u.photo}
-                                    alt=""
-                                    style={{
-                                      width: 32,
-                                      height: 32,
-                                      borderRadius: '50%',
-                                      objectFit: 'cover',
-                                      verticalAlign: 'middle',
-                                      marginRight: 8
+                  </div>
+                  <div className="dash-table-wrap">
+                    {customOrders.length ? (
+                      <table className="data-table">
+                        <thead>
+                          <tr>
+                            <th>N°</th>
+                            <th>Client</th>
+                            <th>Document</th>
+                            <th style={{ textAlign: 'right' }}>Prix est.</th>
+                            <th>Rédacteur</th>
+                            <th>Statut</th>
+                            <th>Livraison</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {customOrders.map(o => {
+                            const nbFiles = orderFiles.filter(f => f.order_id === o.id && f.is_current).length;
+                            return (
+                              <tr key={o.id}>
+                                <td>
+                                  <b>{o.order_number}</b>
+                                </td>
+                                <td>
+                                  {o.customer_name}
+                                  <br />
+                                  <small style={{ color: 'var(--text-muted)' }}>{o.customer_email}</small>
+                                </td>
+                                <td style={{ maxWidth: 220 }}>
+                                  {o.doc_type}
+                                  <br />
+                                  <small style={{ color: 'var(--text-muted)' }}>{(o.subject || '').slice(0, 46)}…</small>
+                                </td>
+                                <td style={{ textAlign: 'right', whiteSpace: 'nowrap', fontWeight: 700 }}>
+                                  {fmtPrice(o.estimated_price || 0)}
+                                </td>
+                                <td>
+                                  <input
+                                    className="form-input"
+                                    style={{ padding: '7px 10px', fontSize: '.85rem', width: 130 }}
+                                    defaultValue={o.assigned_to || ''}
+                                    placeholder="Attribuer…"
+                                    onBlur={e => {
+                                      if (e.target.value.trim() !== (o.assigned_to || '')) {
+                                        handleAssignWriter(o.id, e.target.value);
+                                      }
                                     }}
                                   />
-                                ) : (
-                                  <span
-                                    className="avatar"
-                                    style={{
-                                      width: 32,
-                                      height: 32,
-                                      fontSize: '.75rem',
-                                      display: 'inline-grid',
-                                      placeItems: 'center',
-                                      verticalAlign: 'middle',
-                                      marginRight: 8
-                                    }}
+                                </td>
+                                <td>
+                                  <select
+                                    className="form-select"
+                                    style={{ padding: '7px 10px', fontSize: '.85rem', width: 'auto' }}
+                                    value={o.status}
+                                    onChange={e => handleCustomStatusChange(o.id, e.target.value)}
                                   >
-                                    {initials}
-                                  </span>
-                                )}
-                                <b>{u.name || '—'}</b>
-                                {u.first_name ? ` ${u.first_name}` : ''}
-                              </td>
-                              <td>
-                                <small>
-                                  {u.email}
-                                  <br />
-                                  {u.phone || '—'}
-                                </small>
-                              </td>
-                              <td>
-                                <small>
-                                  {u.country || '—'}
-                                  {u.city ? ` · ${u.city}` : ''}
-                                </small>
-                              </td>
-                              <td>
-                                <small>{u.created_at ? new Date(u.created_at).toLocaleDateString('fr-FR') : '—'}</small>
-                              </td>
-                              <td>
-                                <small>
-                                  {u.last_login_ts ? new Date(u.last_login_ts).toLocaleDateString('fr-FR') : '—'}
-                                </small>
-                              </td>
-                              <td>{nbOrders}</td>
-                              <td>{nbDl}</td>
-                              <td>
-                                <span className={`badge ${u.role === 'client' ? 'badge-blue' : 'badge-violet'}`}>
-                                  {u.role || 'client'}
-                                </span>
-                              </td>
-                              <td>
-                                <span
-                                  className={`badge ${
-                                    (u.status || 'actif') === 'actif'
-                                      ? 'badge-green'
-                                      : u.status === 'suspendu'
-                                      ? 'badge-amber'
-                                      : 'badge-red'
-                                  }`}
-                                >
-                                  {u.status || 'actif'}
-                                </span>
-                              </td>
-                              <td>
-                                <button
-                                  type="button"
-                                  className="btn btn-outline btn-sm"
-                                  onClick={() => setSelectedClient(u)}
-                                >
-                                  <i className="fa-regular fa-id-card" /> Fiche
-                                </button>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  ) : (
-                    <div className="empty-state">
-                      <i className="fa-solid fa-users" />
-                      Aucun client ne correspond à ces critères.
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* 8. Notifications admin & logs */}
-          {panel === 'admin-notifs' && (
-            <div className="dash-panel">
-              <div className="card" style={{ padding: 22 }}>
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    flexWrap: 'wrap',
-                    gap: 12,
-                    marginBottom: 12
-                  }}
-                >
-                  <h3 style={{ margin: 0 }}>
-                    <i className="fa-regular fa-bell" style={{ color: 'var(--primary)' }} /> Notifications
-                  </h3>
-                  <button
-                    type="button"
-                    className="btn btn-outline btn-sm"
-                    onClick={async () => {
-                      const unread = notifs.filter(n => !n.read);
-                      for (const n of unread) {
-                        API.update('notifications', n.id, { read: true }).catch(() => {});
-                      }
-                      setNotifs(prev => prev.map(n => ({ ...n, read: true })));
-                      toast('Toutes les notifications sont marquées lues.');
-                    }}
-                  >
-                    <i className="fa-solid fa-check-double" /> Tout marquer lu
-                  </button>
-                </div>
-
-                <div>
-                  {notifs.length ? (
-                    notifs.slice(0, 50).map(n => (
-                      <div
-                        key={n.id}
-                        className="review-item"
-                        style={{ display: 'flex', gap: 12, alignItems: 'flex-start', opacity: n.read ? 0.65 : 1 }}
-                      >
-                        <i
-                          className={`fa-solid ${n.read ? 'fa-envelope-open' : 'fa-envelope'}`}
-                          style={{ color: 'var(--primary)', marginTop: 3 }}
-                        />
-                        <div style={{ flex: 1 }}>
-                          <b style={{ fontSize: '.92rem' }}>{n.title}</b>
-                          <p style={{ margin: '4px 0', fontSize: '.88rem', color: 'var(--text-muted)' }}>{n.message}</p>
-                          <small style={{ color: 'var(--text-muted)' }}>
-                            {n.created_ts ? new Date(n.created_ts).toLocaleString('fr-FR') : ''}
-                          </small>
-                        </div>
-                        {!n.read && (
-                          <button
-                            type="button"
-                            className="btn btn-outline btn-sm"
-                            onClick={async () => {
-                              await API.update('notifications', n.id, { read: true });
-                              setNotifs(prev => prev.map(x => (x.id === n.id ? { ...x, read: true } : x)));
-                            }}
-                          >
-                            Lu
-                          </button>
-                        )}
+                                    {CUSTOM_STATUSES.map(s => (
+                                      <option key={s}>{s}</option>
+                                    ))}
+                                  </select>
+                                </td>
+                                <td>
+                                  <button
+                                    type="button"
+                                    className={`btn ${nbFiles ? 'btn-outline' : 'btn-primary'} btn-sm`}
+                                    style={{ whiteSpace: 'nowrap' }}
+                                    onClick={() => setDeliveryOrder(o)}
+                                  >
+                                    <i className="fa-solid fa-file-arrow-up" />{' '}
+                                    {nbFiles ? `${nbFiles} fichier${nbFiles > 1 ? 's' : ''}` : 'Déposer le document final'}
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    ) : (
+                      <div className="empty-state">
+                        <i className="fa-solid fa-wand-magic-sparkles" />
+                        Aucune commande sur mesure.
                       </div>
-                    ))
-                  ) : (
-                    <div className="empty-state">
-                      <i className="fa-regular fa-bell" />
-                      Aucune notification.
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </div>
-              </div>
+              )}
 
-              <div className="card" style={{ padding: 22, marginTop: 20 }}>
-                <h3 style={{ marginTop: 0 }}>
-                  <i className="fa-solid fa-clipboard-list" style={{ color: 'var(--primary)' }} /> Journal des actions
-                  administrateur
-                </h3>
-                <div style={{ fontSize: '.85rem' }}>
-                  {logs.length ? (
-                    logs.slice(0, 40).map(l => (
-                      <div
-                        key={l.id}
-                        style={{
-                          display: 'flex',
-                          gap: 10,
-                          padding: '7px 0',
-                          borderBottom: '1px dashed var(--border)'
+              {/* 7. Clients */}
+              {panel === 'admin-clients' && (
+                <div className="dash-card">
+                  <div className="dash-card-head">
+                    <div>
+                      <h3>
+                        <i className="fa-solid fa-users" /> Répertoire clients
+                      </h3>
+                      <p className="dash-card-sub">{filteredClients.length} compte(s) trouvé(s)</p>
+                    </div>
+                  </div>
+                  <div className="dash-toolbar">
+                    <div className="dash-search-box">
+                      <i className="fa-solid fa-magnifying-glass" />
+                      <input
+                        className="form-input"
+                        placeholder="Rechercher nom, email, téléphone…"
+                        aria-label="Rechercher un client"
+                        value={clientSearchInput}
+                        onChange={e => setClientSearchInput(e.target.value)}
+                      />
+                    </div>
+                    <select
+                      className="form-select dash-filter-select"
+                      aria-label="Filtrer par rôle"
+                      value={clientRoleFilter}
+                      onChange={e => setClientRoleFilter(e.target.value)}
+                    >
+                      <option value="">Tous les rôles</option>
+                      <option>client</option>
+                      <option>admin</option>
+                      <option>super_admin</option>
+                      <option>moderateur</option>
+                      <option>redacteur</option>
+                      <option>support</option>
+                    </select>
+                    <select
+                      className="form-select dash-filter-select"
+                      aria-label="Filtrer par statut"
+                      value={clientStatusFilter}
+                      onChange={e => setClientStatusFilter(e.target.value)}
+                    >
+                      <option value="">Tous les statuts</option>
+                      <option>actif</option>
+                      <option>suspendu</option>
+                      <option>désactivé</option>
+                    </select>
+                  </div>
+
+                  <div className="dash-table-wrap">
+                    {filteredClients.length ? (
+                      <table className="data-table">
+                        <thead>
+                          <tr>
+                            <th>Client</th>
+                            <th>Contact</th>
+                            <th>Localisation</th>
+                            <th>Inscrit le</th>
+                            <th>Dern. connexion</th>
+                            <th style={{ textAlign: 'right' }}>Cmd.</th>
+                            <th style={{ textAlign: 'right' }}>Téléch.</th>
+                            <th>Rôle</th>
+                            <th>Statut</th>
+                            <th />
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {filteredClients.map(u => {
+                            const nbOrders = clientOrdersOf(u.email).length + clientCustomOf(u.email).length;
+                            const nbDl = clientDownloadsOf(u.email);
+                            const initials = (u.name || u.email || '?')
+                              .split(' ')
+                              .map(w => w[0])
+                              .slice(0, 2)
+                              .join('')
+                              .toUpperCase();
+                            return (
+                              <tr key={u.id}>
+                                <td style={{ whiteSpace: 'nowrap' }}>
+                                  {u.photo ? (
+                                    <img
+                                      src={u.photo}
+                                      alt=""
+                                      style={{
+                                        width: 32,
+                                        height: 32,
+                                        borderRadius: '50%',
+                                        objectFit: 'cover',
+                                        verticalAlign: 'middle',
+                                        marginRight: 8
+                                      }}
+                                    />
+                                  ) : (
+                                    <span
+                                      className="avatar"
+                                      style={{
+                                        width: 32,
+                                        height: 32,
+                                        fontSize: '.75rem',
+                                        display: 'inline-grid',
+                                        placeItems: 'center',
+                                        verticalAlign: 'middle',
+                                        marginRight: 8
+                                      }}
+                                    >
+                                      {initials}
+                                    </span>
+                                  )}
+                                  <b>{u.name || '—'}</b>
+                                  {u.first_name ? ` ${u.first_name}` : ''}
+                                </td>
+                                <td>
+                                  <small>
+                                    {u.email}
+                                    <br />
+                                    {u.phone || '—'}
+                                  </small>
+                                </td>
+                                <td>
+                                  <small>
+                                    {u.country || '—'}
+                                    {u.city ? ` · ${u.city}` : ''}
+                                  </small>
+                                </td>
+                                <td>
+                                  <small>{u.created_at ? new Date(u.created_at).toLocaleDateString('fr-FR') : '—'}</small>
+                                </td>
+                                <td>
+                                  <small>
+                                    {u.last_login_ts ? new Date(u.last_login_ts).toLocaleDateString('fr-FR') : '—'}
+                                  </small>
+                                </td>
+                                <td style={{ textAlign: 'right' }}>{nbOrders}</td>
+                                <td style={{ textAlign: 'right' }}>{nbDl}</td>
+                                <td>
+                                  <span className={`dash-status ${u.role === 'client' ? 'is-info' : 'is-violet'}`}>
+                                    {u.role || 'client'}
+                                  </span>
+                                </td>
+                                <td>
+                                  <span
+                                    className={`dash-status ${
+                                      (u.status || 'actif') === 'actif'
+                                        ? 'is-success'
+                                        : u.status === 'suspendu'
+                                        ? 'is-warning'
+                                        : 'is-danger'
+                                    }`}
+                                  >
+                                    {u.status || 'actif'}
+                                  </span>
+                                </td>
+                                <td>
+                                  <button
+                                    type="button"
+                                    className="btn btn-outline btn-sm"
+                                    onClick={() => setSelectedClient(u)}
+                                  >
+                                    <i className="fa-regular fa-id-card" /> Fiche
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    ) : (
+                      <div className="empty-state">
+                        <i className="fa-solid fa-users" />
+                        Aucun client ne correspond à ces critères.
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* 8. Notifications admin & logs */}
+              {panel === 'admin-notifs' && (
+                <>
+                  <div className="dash-card">
+                    <div className="dash-card-head">
+                      <div>
+                        <h3>
+                          <i className="fa-regular fa-bell" /> Notifications
+                        </h3>
+                        <p className="dash-card-sub">{unreadAdminNotifs} notification(s) non lue(s)</p>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        onClick={async () => {
+                          const unread = notifs.filter(n => !n.read);
+                          for (const n of unread) {
+                            API.update('notifications', n.id, { read: true }).catch(() => {});
+                          }
+                          setNotifs(prev => prev.map(n => ({ ...n, read: true })));
+                          toast('Toutes les notifications sont marquées lues.');
                         }}
                       >
-                        <i
-                          className="fa-solid fa-circle-dot"
-                          style={{ color: 'var(--primary)', fontSize: '.6rem', marginTop: 6 }}
-                        />
-                        <div style={{ flex: 1 }}>
-                          <b>{l.action}</b>
-                          {l.details ? ` — ${String(l.details).slice(0, 60)}` : ''}
-                          <br />
-                          <small style={{ color: 'var(--text-muted)' }}>
-                            {l.admin_email || ''} · {l.created_ts ? new Date(l.created_ts).toLocaleString('fr-FR') : ''}
-                          </small>
-                        </div>
-                      </div>
-                    ))
-                  ) : (
-                    <p style={{ color: 'var(--text-muted)', fontSize: '.88rem' }}>
-                      Aucune action journalisée pour le moment.
-                    </p>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
+                        <i className="fa-solid fa-check-double" /> Tout marquer lu
+                      </button>
+                    </div>
 
-          {/* 9. Avis (modération) */}
-          {panel === 'admin-reviews' && (
-            <div className="dash-panel">
-              <div className="card" style={{ padding: 22 }}>
-                <h3 style={{ marginTop: 0 }}>
-                  <i className="fa-regular fa-star" style={{ color: 'var(--primary)' }} /> Modération des avis
-                </h3>
-                {reviews.length ? (
-                  reviews.map(r => {
-                    const prod = products.find(p => p.id === r.product_id);
-                    return (
-                      <div
-                        key={r.id}
-                        className="review-item"
-                        style={{ display: 'flex', gap: 14, alignItems: 'flex-start', flexWrap: 'wrap' }}
-                      >
-                        <div style={{ flex: 1, minWidth: 220 }}>
-                          <b>{r.author}</b> <Stars rating={r.rating} />
-                          <p style={{ margin: '6px 0', fontSize: '.9rem', color: 'var(--text-muted)' }}>{r.comment}</p>
-                          <small style={{ color: 'var(--text-muted)' }}>
-                            <i className="fa-regular fa-file" /> {prod ? prod.title.slice(0, 44) : 'Produit supprimé'}
-                          </small>
+                    <div>
+                      {notifs.length ? (
+                        notifs.slice(0, 50).map(n => (
+                          <div
+                            key={n.id}
+                            className="review-item"
+                            style={{ display: 'flex', gap: 12, alignItems: 'flex-start', opacity: n.read ? 0.65 : 1 }}
+                          >
+                            <i
+                              className={`fa-solid ${n.read ? 'fa-envelope-open' : 'fa-envelope'}`}
+                              style={{ color: 'var(--primary)', marginTop: 3 }}
+                            />
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <b style={{ fontSize: '.92rem' }}>{n.title}</b>
+                              <p style={{ margin: '4px 0', fontSize: '.88rem', color: 'var(--text-muted)' }}>{n.message}</p>
+                              <small style={{ color: 'var(--text-muted)' }}>
+                                {n.created_ts ? new Date(n.created_ts).toLocaleString('fr-FR') : ''}
+                              </small>
+                            </div>
+                            {!n.read && (
+                              <button
+                                type="button"
+                                className="btn btn-outline btn-sm"
+                                onClick={async () => {
+                                  await API.update('notifications', n.id, { read: true });
+                                  setNotifs(prev => prev.map(x => (x.id === n.id ? { ...x, read: true } : x)));
+                                }}
+                              >
+                                Lu
+                              </button>
+                            )}
+                          </div>
+                        ))
+                      ) : (
+                        <div className="empty-state">
+                          <i className="fa-regular fa-bell" />
+                          Aucune notification.
                         </div>
-                        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                          <span className={`badge ${r.approved ? 'badge-green' : 'badge-amber'}`}>
-                            {r.approved ? 'Approuvé' : 'En attente'}
-                          </span>
-                          {!r.approved && (
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="dash-card">
+                    <div className="dash-card-head">
+                      <div>
+                        <h3>
+                          <i className="fa-solid fa-clipboard-list" /> Journal des actions administrateur
+                        </h3>
+                        <p className="dash-card-sub">Historique récent des modifications</p>
+                      </div>
+                    </div>
+                    <div style={{ fontSize: '.85rem' }}>
+                      {logs.length ? (
+                        logs.slice(0, 40).map(l => (
+                          <div key={l.id} className="dash-feed-row">
+                            <span className="dash-feed-ico" style={{ width: 28, height: 28, fontSize: '.75rem' }}>
+                              <i className="fa-solid fa-check" />
+                            </span>
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <b>{l.action}</b>
+                              {l.details ? ` — ${String(l.details).slice(0, 60)}` : ''}
+                              <br />
+                              <small style={{ color: 'var(--text-muted)' }}>
+                                {l.admin_email || ''} · {l.created_ts ? new Date(l.created_ts).toLocaleString('fr-FR') : ''}
+                              </small>
+                            </div>
+                          </div>
+                        ))
+                      ) : (
+                        <p style={{ color: 'var(--text-muted)', fontSize: '.88rem' }}>
+                          Aucune action journalisée pour le moment.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {/* 9. Avis (modération) */}
+              {panel === 'admin-reviews' && (
+                <div className="dash-card">
+                  <div className="dash-card-head">
+                    <div>
+                      <h3>
+                        <i className="fa-regular fa-star" /> Modération des avis
+                      </h3>
+                      <p className="dash-card-sub">
+                        {reviews.filter(r => !r.approved).length} avis en attente de validation
+                      </p>
+                    </div>
+                  </div>
+                  {reviews.length ? (
+                    reviews.map(r => {
+                      const prod = products.find(p => p.id === r.product_id);
+                      return (
+                        <div
+                          key={r.id}
+                          className="review-item"
+                          style={{ display: 'flex', gap: 14, alignItems: 'flex-start', flexWrap: 'wrap' }}
+                        >
+                          <div style={{ flex: 1, minWidth: 220 }}>
+                            <b>{r.author}</b> <Stars rating={r.rating} />
+                            <p style={{ margin: '6px 0', fontSize: '.9rem', color: 'var(--text-muted)' }}>{r.comment}</p>
+                            <small style={{ color: 'var(--text-muted)' }}>
+                              <i className="fa-regular fa-file" /> {prod ? prod.title.slice(0, 44) : 'Produit supprimé'}
+                            </small>
+                          </div>
+                          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                            <span className={`dash-status ${r.approved ? 'is-success' : 'is-warning'}`}>
+                              {r.approved ? 'Approuvé' : 'En attente'}
+                            </span>
+                            {!r.approved && (
+                              <button
+                                type="button"
+                                className="btn btn-primary btn-sm"
+                                onClick={async () => {
+                                  await API.update('reviews', r.id, { approved: true });
+                                  setReviews(prev => prev.map(x => (x.id === r.id ? { ...x, approved: true } : x)));
+                                  toast('Avis approuvé et publié.');
+                                }}
+                              >
+                                <i className="fa-solid fa-check" /> Approuver
+                              </button>
+                            )}
                             <button
                               type="button"
-                              className="btn btn-primary btn-sm"
-                              onClick={async () => {
-                                await API.update('reviews', r.id, { approved: true });
-                                setReviews(prev => prev.map(x => (x.id === r.id ? { ...x, approved: true } : x)));
-                                toast('Avis approuvé et publié.');
-                              }}
+                              className="icon-btn"
+                              style={{ width: 34, height: 34, color: '#ef4444' }}
+                              title="Supprimer"
+                              onClick={() =>
+                                askConfirm('Supprimer cet avis ?', async () => {
+                                  await API.remove('reviews', r.id);
+                                  setReviews(prev => prev.filter(x => x.id !== r.id));
+                                  toast('Avis supprimé.', 'info');
+                                })
+                              }
                             >
-                              <i className="fa-solid fa-check" /> Approuver
+                              <i className="fa-regular fa-trash-can" />
                             </button>
-                          )}
-                          <button
-                            type="button"
-                            className="icon-btn"
-                            style={{ width: 34, height: 34, color: '#ef4444' }}
-                            title="Supprimer"
-                            onClick={() =>
-                              askConfirm('Supprimer cet avis ?', async () => {
-                                await API.remove('reviews', r.id);
-                                setReviews(prev => prev.filter(x => x.id !== r.id));
-                                toast('Avis supprimé.', 'info');
-                              })
-                            }
-                          >
-                            <i className="fa-regular fa-trash-can" />
-                          </button>
+                          </div>
                         </div>
-                      </div>
-                    );
-                  })
-                ) : (
-                  <div className="empty-state">
-                    <i className="fa-regular fa-star" />
-                    Aucun avis.
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
+                      );
+                    })
+                  ) : (
+                    <div className="empty-state">
+                      <i className="fa-regular fa-star" />
+                      Aucun avis.
+                    </div>
+                  )}
+                </div>
+              )}
 
-          {/* 10. Messages */}
-          {panel === 'admin-messages' && (
-            <div className="dash-panel">
-              <div className="card" style={{ padding: 22 }}>
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    flexWrap: 'wrap',
-                    gap: 12,
-                    marginBottom: 12
-                  }}
-                >
-                  <h3 style={{ margin: 0 }}>
-                    <i className="fa-regular fa-envelope" style={{ color: 'var(--primary)' }} /> Boîte de réception
-                  </h3>
-                  <div style={{ display: 'flex', gap: 8 }}>
+              {/* 10. Messages */}
+              {panel === 'admin-messages' && (
+                <div className="dash-card">
+                  <div className="dash-card-head">
+                    <div>
+                      <h3>
+                        <i className="fa-regular fa-envelope" /> Boîte de réception
+                      </h3>
+                      <p className="dash-card-sub">{unreadMessagesCount} message(s) non lu(s)</p>
+                    </div>
                     <select
-                      className="form-select"
-                      style={{ width: 'auto', padding: '8px 12px', fontSize: '.88rem' }}
+                      className="form-select dash-filter-select"
                       aria-label="Filtrer les messages"
                       value={msgFilter}
                       onChange={e => setMsgFilter(e.target.value)}
                     >
-                      <option value="">Tous</option>
+                      <option value="">Tous (hors archivés)</option>
                       <option value="nouveau">Non lus</option>
                       <option value="lu">Lus</option>
                       <option value="traité">Traités</option>
                       <option value="archivé">Archivés</option>
                     </select>
                   </div>
-                </div>
 
-                {filteredMessages.length ? (
-                  filteredMessages.map(m => {
-                    const replies = msgReplies.filter(r => r.message_id === m.id);
-                    const isNew = m.status === 'nouveau';
-                    return (
-                      <div
-                        key={m.id}
-                        className="review-item"
-                        style={{
-                          cursor: 'pointer',
-                          ...(isNew ? { borderLeft: '3px solid var(--primary)', background: 'var(--bg-soft)' } : {})
-                        }}
-                        role="button"
-                        tabIndex={0}
-                        aria-label="Ouvrir la conversation"
-                        onClick={() => handleOpenMessage(m)}
-                        onKeyDown={e => {
-                          if (e.key === 'Enter') handleOpenMessage(m);
-                        }}
-                      >
+                  {filteredMessages.length ? (
+                    filteredMessages.map(m => {
+                      const replies = msgReplies.filter(r => r.message_id === m.id);
+                      const isNew = m.status === 'nouveau';
+                      return (
                         <div
-                          style={{
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            flexWrap: 'wrap',
-                            gap: 8,
-                            marginBottom: 6
+                          key={m.id}
+                          className={`dash-msg-row ${isNew ? 'is-unread' : ''}`}
+                          role="button"
+                          tabIndex={0}
+                          aria-label="Ouvrir la conversation"
+                          onClick={() => handleOpenMessage(m)}
+                          onKeyDown={e => {
+                            if (e.key === 'Enter') handleOpenMessage(m);
                           }}
                         >
-                          <b>
-                            {isNew && (
-                              <i
-                                className="fa-solid fa-circle"
-                                style={{ fontSize: '.5rem', color: 'var(--primary)', verticalAlign: 'middle', marginRight: 6 }}
-                              />
-                            )}
-                            {m.subject}
-                            {replies.length > 0 && (
-                              <span className="badge badge-blue" style={{ marginLeft: 6 }}>
-                                <i className="fa-solid fa-reply" /> {replies.length}
-                              </span>
-                            )}
-                          </b>
-                          <span
-                            style={{ display: 'flex', gap: 8, alignItems: 'center' }}
-                            onClick={e => e.stopPropagation()}
+                          <div
+                            style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              flexWrap: 'wrap',
+                              gap: 8,
+                              marginBottom: 6
+                            }}
                           >
-                            <span
-                              className={`badge ${
-                                m.status === 'nouveau'
-                                  ? 'badge-amber'
-                                  : m.status === 'lu'
-                                  ? 'badge-blue'
-                                  : m.status === 'archivé'
-                                  ? 'badge-violet'
-                                  : 'badge-green'
-                              }`}
-                            >
-                              {m.status}
-                            </span>
-                            {m.status !== 'traité' && m.status !== 'archivé' && (
-                              <button
-                                type="button"
-                                className="btn btn-outline btn-sm"
-                                title="Marquer traité"
-                                onClick={async () => {
-                                  await API.update('messages', m.id, { status: 'traité' });
-                                  setMessages(prev => prev.map(x => (x.id === m.id ? { ...x, status: 'traité' } : x)));
-                                  toast('Message marqué comme traité.');
-                                }}
-                              >
-                                <i className="fa-solid fa-check" />
-                              </button>
-                            )}
-                            {m.status !== 'archivé' ? (
-                              <button
-                                type="button"
-                                className="icon-btn"
-                                style={{ width: 32, height: 32 }}
-                                title="Archiver"
-                                onClick={async () => {
-                                  await API.update('messages', m.id, { status: 'archivé' });
-                                  setMessages(prev => prev.map(x => (x.id === m.id ? { ...x, status: 'archivé' } : x)));
-                                  toast('Message archivé.', 'info');
-                                }}
-                              >
-                                <i className="fa-solid fa-box-archive" />
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                className="icon-btn"
-                                style={{ width: 32, height: 32 }}
-                                title="Désarchiver"
-                                onClick={async () => {
-                                  await API.update('messages', m.id, { status: 'lu' });
-                                  setMessages(prev => prev.map(x => (x.id === m.id ? { ...x, status: 'lu' } : x)));
-                                  toast('Message désarchivé.');
-                                }}
-                              >
-                                <i className="fa-solid fa-box-open" />
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              className="icon-btn"
-                              style={{ width: 32, height: 32, color: '#ef4444' }}
-                              title="Supprimer"
-                              onClick={() =>
-                                askConfirm('Supprimer ce message et son historique ?', async () => {
-                                  await API.remove('messages', m.id);
-                                  for (const r of msgReplies.filter(x => x.message_id === m.id)) {
-                                    API.remove('message_replies', r.id).catch(() => {});
-                                  }
-                                  setMessages(prev => prev.filter(x => x.id !== m.id));
-                                  setMsgReplies(prev => prev.filter(r => r.message_id !== m.id));
-                                  logAction('Suppression message', m.id);
-                                  toast('Message supprimé.', 'info');
-                                })
-                              }
-                            >
-                              <i className="fa-regular fa-trash-can" />
-                            </button>
-                          </span>
-                        </div>
-                        <small style={{ color: 'var(--text-muted)' }}>
-                          {m.name} · {m.email} · {m.created_at ? new Date(m.created_at).toLocaleString('fr-FR') : ''}
-                        </small>
-                        <p style={{ margin: '8px 0 0', fontSize: '.92rem', color: 'var(--text-muted)' }}>
-                          {String(m.message || '').slice(0, 140)}
-                          {String(m.message || '').length > 140 ? '…' : ''}
-                        </p>
-                      </div>
-                    );
-                  })
-                ) : (
-                  <div className="empty-state">
-                    <i className="fa-regular fa-envelope" />
-                    Aucun message dans cette vue.
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* 11. Contenus (Blog & Témoignages) */}
-          {panel === 'admin-content' && (
-            <div className="dash-panel">
-              <div className="card" style={{ padding: 22, marginBottom: 20 }}>
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    flexWrap: 'wrap',
-                    gap: 12,
-                    marginBottom: 14
-                  }}
-                >
-                  <h3 style={{ margin: 0 }}>
-                    <i className="fa-regular fa-newspaper" style={{ color: 'var(--primary)' }} /> Articles du blog
-                  </h3>
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() => {
-                      setEditingBlog(null);
-                      setBlogModalOpen(true);
-                    }}
-                  >
-                    <i className="fa-solid fa-plus" /> Nouvel article
-                  </button>
-                </div>
-
-                <div className="table-wrap">
-                  {blogPosts.length ? (
-                    <table className="data-table">
-                      <thead>
-                        <tr>
-                          <th>Titre</th>
-                          <th>Catégorie</th>
-                          <th>Auteur</th>
-                          <th>État</th>
-                          <th>Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {blogPosts.map(p => (
-                          <tr key={p.id}>
-                            <td style={{ maxWidth: 280 }}>
-                              <b>{(p.title || '').slice(0, 56)}</b>
-                              <br />
-                              <small style={{ color: 'var(--text-muted)' }}>/{p.slug || ''}</small>
-                            </td>
-                            <td>{p.category}</td>
-                            <td>{p.author}</td>
-                            <td>
-                              {p.is_draft ? (
-                                <span className="badge badge-amber">Brouillon</span>
-                              ) : p.published ? (
-                                <span className="badge badge-green">Publié</span>
-                              ) : (
-                                <span className="badge badge-blue">Dépublié</span>
+                            <b style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                              <span>{m.subject}</span>
+                              {replies.length > 0 && (
+                                <span className="dash-status is-info">
+                                  <i className="fa-solid fa-reply" /> {replies.length}
+                                </span>
                               )}
-                            </td>
-                            <td style={{ whiteSpace: 'nowrap' }}>
-                              {p.is_draft ? (
-                                <button
-                                  type="button"
-                                  className="btn btn-primary btn-sm"
-                                  title="Publier"
-                                  style={{ marginRight: 4 }}
-                                  onClick={async () => {
-                                    await API.update('blog_posts', p.id, { is_draft: false, published: true });
-                                    setBlogPosts(prev =>
-                                      prev.map(x => (x.id === p.id ? { ...x, is_draft: false, published: true } : x))
-                                    );
-                                    toast('Article publié.');
-                                  }}
-                                >
-                                  <i className="fa-solid fa-upload" />
-                                </button>
-                              ) : (
+                            </b>
+                            <span
+                              style={{ display: 'flex', gap: 8, alignItems: 'center' }}
+                              onClick={e => e.stopPropagation()}
+                            >
+                              <span
+                                className={`dash-status ${
+                                  m.status === 'nouveau'
+                                    ? 'is-warning'
+                                    : m.status === 'lu'
+                                    ? 'is-info'
+                                    : m.status === 'archivé'
+                                    ? 'is-violet'
+                                    : 'is-success'
+                                }`}
+                              >
+                                {m.status}
+                              </span>
+                              {m.status !== 'traité' && m.status !== 'archivé' && (
                                 <button
                                   type="button"
                                   className="btn btn-outline btn-sm"
-                                  title={p.published ? 'Dépublier' : 'Publier'}
-                                  style={{ marginRight: 4 }}
+                                  title="Marquer traité"
                                   onClick={async () => {
-                                    const next = !p.published;
-                                    await API.update('blog_posts', p.id, { published: next });
-                                    setBlogPosts(prev =>
-                                      prev.map(x => (x.id === p.id ? { ...x, published: next } : x))
-                                    );
-                                    toast(`Article ${next ? 'publié' : 'dépublié'}.`);
+                                    await API.update('messages', m.id, { status: 'traité' });
+                                    setMessages(prev => prev.map(x => (x.id === m.id ? { ...x, status: 'traité' } : x)));
+                                    toast('Message marqué comme traité.');
                                   }}
                                 >
-                                  <i className={`fa-solid ${p.published ? 'fa-eye-slash' : 'fa-eye'}`} />
+                                  <i className="fa-solid fa-check" />
+                                </button>
+                              )}
+                              {m.status !== 'archivé' ? (
+                                <button
+                                  type="button"
+                                  className="icon-btn"
+                                  style={{ width: 32, height: 32 }}
+                                  title="Archiver"
+                                  onClick={async () => {
+                                    await API.update('messages', m.id, { status: 'archivé' });
+                                    setMessages(prev => prev.map(x => (x.id === m.id ? { ...x, status: 'archivé' } : x)));
+                                    toast('Message archivé.', 'info');
+                                  }}
+                                >
+                                  <i className="fa-solid fa-box-archive" />
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="icon-btn"
+                                  style={{ width: 32, height: 32 }}
+                                  title="Désarchiver"
+                                  onClick={async () => {
+                                    await API.update('messages', m.id, { status: 'lu' });
+                                    setMessages(prev => prev.map(x => (x.id === m.id ? { ...x, status: 'lu' } : x)));
+                                    toast('Message désarchivé.');
+                                  }}
+                                >
+                                  <i className="fa-solid fa-box-open" />
                                 </button>
                               )}
                               <button
                                 type="button"
                                 className="icon-btn"
-                                style={{ width: 34, height: 34, display: 'inline-grid', marginRight: 4 }}
-                                title="Modifier"
-                                onClick={() => {
-                                  setEditingBlog(p);
-                                  setBlogModalOpen(true);
-                                }}
-                              >
-                                <i className="fa-regular fa-pen-to-square" />
-                              </button>
-                              <button
-                                type="button"
-                                className="icon-btn"
-                                style={{ width: 34, height: 34, display: 'inline-grid', color: '#ef4444' }}
+                                style={{ width: 32, height: 32, color: '#ef4444' }}
                                 title="Supprimer"
                                 onClick={() =>
-                                  askConfirm('Supprimer définitivement cet article ?', async () => {
-                                    await API.remove('blog_posts', p.id);
-                                    setBlogPosts(prev => prev.filter(x => x.id !== p.id));
-                                    toast('Article supprimé.', 'info');
+                                  askConfirm('Supprimer ce message et son historique ?', async () => {
+                                    await API.remove('messages', m.id);
+                                    for (const r of msgReplies.filter(x => x.message_id === m.id)) {
+                                      API.remove('message_replies', r.id).catch(() => {});
+                                    }
+                                    setMessages(prev => prev.filter(x => x.id !== m.id));
+                                    setMsgReplies(prev => prev.filter(r => r.message_id !== m.id));
+                                    logAction('Suppression message', m.id);
+                                    toast('Message supprimé.', 'info');
                                   })
                                 }
                               >
                                 <i className="fa-regular fa-trash-can" />
                               </button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                            </span>
+                          </div>
+                          <small style={{ color: 'var(--text-muted)' }}>
+                            {m.name} · {m.email} · {m.created_at ? new Date(m.created_at).toLocaleString('fr-FR') : ''}
+                          </small>
+                          <p style={{ margin: '8px 0 0', fontSize: '.9rem', color: 'var(--text-muted)' }}>
+                            {String(m.message || '').slice(0, 140)}
+                            {String(m.message || '').length > 140 ? '…' : ''}
+                          </p>
+                        </div>
+                      );
+                    })
                   ) : (
                     <div className="empty-state">
-                      <i className="fa-regular fa-newspaper" />
-                      Aucun article. Créez le premier !
+                      <i className="fa-regular fa-envelope" />
+                      Aucun message dans cette vue.
                     </div>
                   )}
                 </div>
-              </div>
+              )}
 
-              <div className="card" style={{ padding: 22 }}>
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    flexWrap: 'wrap',
-                    gap: 12,
-                    marginBottom: 14
-                  }}
-                >
-                  <h3 style={{ margin: 0 }}>
-                    <i className="fa-regular fa-comment" style={{ color: 'var(--primary)' }} /> Témoignages « Ils nous font
-                    confiance »
-                  </h3>
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() => {
-                      setEditingTestimonial(null);
-                      setTestimonialModalOpen(true);
-                    }}
-                  >
-                    <i className="fa-solid fa-plus" /> Ajouter un témoignage
-                  </button>
-                </div>
+              {/* 11. Contenus (Blog & Témoignages) */}
+              {panel === 'admin-content' && (
+                <>
+                  <div className="dash-card">
+                    <div className="dash-card-head">
+                      <div>
+                        <h3>
+                          <i className="fa-regular fa-newspaper" /> Articles du blog
+                        </h3>
+                        <p className="dash-card-sub">{blogPosts.length} article(s)</p>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => {
+                          setEditingBlog(null);
+                          setBlogModalOpen(true);
+                        }}
+                      >
+                        <i className="fa-solid fa-plus" /> Nouvel article
+                      </button>
+                    </div>
 
-                <div className="table-wrap">
-                  {testimonials.length ? (
-                    <table className="data-table">
-                      <thead>
-                        <tr>
-                          <th>Client</th>
-                          <th>Fonction</th>
-                          <th>Note</th>
-                          <th>Date</th>
-                          <th>Visible</th>
-                          <th>Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {[...testimonials]
-                          .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0))
-                          .map(t => (
-                            <tr key={t.id}>
-                              <td style={{ whiteSpace: 'nowrap' }}>
-                                {t.photo && (
-                                  <img
-                                    src={t.photo}
-                                    alt=""
-                                    style={{
-                                      width: 34,
-                                      height: 34,
-                                      borderRadius: '50%',
-                                      objectFit: 'cover',
-                                      verticalAlign: 'middle',
-                                      marginRight: 8
-                                    }}
-                                  />
-                                )}
-                                <b>{t.name}</b>
-                              </td>
-                              <td>{(t.role || '').slice(0, 40)}</td>
-                              <td>★ {t.rating}</td>
-                              <td>{t.date_ts ? new Date(t.date_ts).toLocaleDateString('fr-FR') : '—'}</td>
-                              <td>
-                                <label className="filter-check" style={{ padding: 0 }}>
-                                  <input
-                                    type="checkbox"
-                                    checked={!!t.visible}
-                                    onChange={async e => {
-                                      const vis = e.target.checked;
-                                      await API.update('testimonials', t.id, { visible: vis });
-                                      setTestimonials(prev =>
-                                        prev.map(x => (x.id === t.id ? { ...x, visible: vis } : x))
-                                      );
-                                      toast(`Témoignage ${vis ? 'affiché' : 'masqué'}.`);
-                                    }}
-                                  />{' '}
-                                  <span>{t.visible ? 'Oui' : 'Non'}</span>
-                                </label>
-                              </td>
-                              <td style={{ whiteSpace: 'nowrap' }}>
-                                <button
-                                  type="button"
-                                  className="icon-btn"
-                                  style={{ width: 32, height: 32, display: 'inline-grid', marginRight: 4 }}
-                                  title="Modifier"
-                                  onClick={() => {
-                                    setEditingTestimonial(t);
-                                    setTestimonialModalOpen(true);
-                                  }}
-                                >
-                                  <i className="fa-regular fa-pen-to-square" />
-                                </button>
-                                <button
-                                  type="button"
-                                  className="icon-btn"
-                                  style={{ width: 32, height: 32, display: 'inline-grid', color: '#ef4444' }}
-                                  title="Supprimer"
-                                  onClick={() =>
-                                    askConfirm('Supprimer ce témoignage ?', async () => {
-                                      await API.remove('testimonials', t.id);
-                                      setTestimonials(prev => prev.filter(x => x.id !== t.id));
-                                      logAction('Suppression témoignage', t.id);
-                                      toast('Témoignage supprimé.', 'info');
-                                    })
-                                  }
-                                >
-                                  <i className="fa-regular fa-trash-can" />
-                                </button>
-                              </td>
+                    <div className="dash-table-wrap">
+                      {blogPosts.length ? (
+                        <table className="data-table">
+                          <thead>
+                            <tr>
+                              <th>Titre</th>
+                              <th>Catégorie</th>
+                              <th>Auteur</th>
+                              <th>État</th>
+                              <th>Actions</th>
                             </tr>
-                          ))}
-                      </tbody>
-                    </table>
-                  ) : (
-                    <div className="empty-state">
-                      <i className="fa-regular fa-comment" />
-                      Aucun témoignage. Ajoutez le premier !
+                          </thead>
+                          <tbody>
+                            {blogPosts.map(p => (
+                              <tr key={p.id}>
+                                <td style={{ maxWidth: 280 }}>
+                                  <b>{(p.title || '').slice(0, 56)}</b>
+                                  <br />
+                                  <small style={{ color: 'var(--text-muted)' }}>/{p.slug || ''}</small>
+                                </td>
+                                <td>{p.category}</td>
+                                <td>{p.author}</td>
+                                <td>
+                                  {p.is_draft ? (
+                                    <span className="dash-status is-warning">Brouillon</span>
+                                  ) : p.published ? (
+                                    <span className="dash-status is-success">Publié</span>
+                                  ) : (
+                                    <span className="dash-status is-info">Dépublié</span>
+                                  )}
+                                </td>
+                                <td style={{ whiteSpace: 'nowrap' }}>
+                                  {p.is_draft ? (
+                                    <button
+                                      type="button"
+                                      className="btn btn-primary btn-sm"
+                                      title="Publier"
+                                      style={{ marginRight: 4 }}
+                                      onClick={async () => {
+                                        await API.update('blog_posts', p.id, { is_draft: false, published: true });
+                                        setBlogPosts(prev =>
+                                          prev.map(x => (x.id === p.id ? { ...x, is_draft: false, published: true } : x))
+                                        );
+                                        toast('Article publié.');
+                                      }}
+                                    >
+                                      <i className="fa-solid fa-upload" />
+                                    </button>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      className="btn btn-outline btn-sm"
+                                      title={p.published ? 'Dépublier' : 'Publier'}
+                                      style={{ marginRight: 4 }}
+                                      onClick={async () => {
+                                        const next = !p.published;
+                                        await API.update('blog_posts', p.id, { published: next });
+                                        setBlogPosts(prev =>
+                                          prev.map(x => (x.id === p.id ? { ...x, published: next } : x))
+                                        );
+                                        toast(`Article ${next ? 'publié' : 'dépublié'}.`);
+                                      }}
+                                    >
+                                      <i className={`fa-solid ${p.published ? 'fa-eye-slash' : 'fa-eye'}`} />
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    className="icon-btn"
+                                    style={{ width: 34, height: 34, display: 'inline-grid', marginRight: 4 }}
+                                    title="Modifier"
+                                    onClick={() => {
+                                      setEditingBlog(p);
+                                      setBlogModalOpen(true);
+                                    }}
+                                  >
+                                    <i className="fa-regular fa-pen-to-square" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="icon-btn"
+                                    style={{ width: 34, height: 34, display: 'inline-grid', color: '#ef4444' }}
+                                    title="Supprimer"
+                                    onClick={() =>
+                                      askConfirm('Supprimer définitivement cet article ?', async () => {
+                                        await API.remove('blog_posts', p.id);
+                                        setBlogPosts(prev => prev.filter(x => x.id !== p.id));
+                                        toast('Article supprimé.', 'info');
+                                      })
+                                    }
+                                  >
+                                    <i className="fa-regular fa-trash-can" />
+                                  </button>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      ) : (
+                        <div className="empty-state">
+                          <i className="fa-regular fa-newspaper" />
+                          Aucun article. Créez le premier !
+                        </div>
+                      )}
                     </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
-        </section>
-      </main>
+                  </div>
+
+                  <div className="dash-card">
+                    <div className="dash-card-head">
+                      <div>
+                        <h3>
+                          <i className="fa-regular fa-comment" /> Témoignages « Ils nous font confiance »
+                        </h3>
+                        <p className="dash-card-sub">{testimonials.length} témoignage(s)</p>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => {
+                          setEditingTestimonial(null);
+                          setTestimonialModalOpen(true);
+                        }}
+                      >
+                        <i className="fa-solid fa-plus" /> Ajouter un témoignage
+                      </button>
+                    </div>
+
+                    <div className="dash-table-wrap">
+                      {testimonials.length ? (
+                        <table className="data-table">
+                          <thead>
+                            <tr>
+                              <th>Client</th>
+                              <th>Fonction</th>
+                              <th>Note</th>
+                              <th>Date</th>
+                              <th>Visible</th>
+                              <th>Actions</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {[...testimonials]
+                              .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0))
+                              .map(t => (
+                                <tr key={t.id}>
+                                  <td style={{ whiteSpace: 'nowrap' }}>
+                                    {t.photo && (
+                                      <img
+                                        src={t.photo}
+                                        alt=""
+                                        style={{
+                                          width: 34,
+                                          height: 34,
+                                          borderRadius: '50%',
+                                          objectFit: 'cover',
+                                          verticalAlign: 'middle',
+                                          marginRight: 8
+                                        }}
+                                      />
+                                    )}
+                                    <b>{t.name}</b>
+                                  </td>
+                                  <td>{(t.role || '').slice(0, 40)}</td>
+                                  <td>★ {t.rating}</td>
+                                  <td>{t.date_ts ? new Date(t.date_ts).toLocaleDateString('fr-FR') : '—'}</td>
+                                  <td>
+                                    <label className="filter-check" style={{ padding: 0 }}>
+                                      <input
+                                        type="checkbox"
+                                        checked={!!t.visible}
+                                        onChange={async e => {
+                                          const vis = e.target.checked;
+                                          await API.update('testimonials', t.id, { visible: vis });
+                                          setTestimonials(prev =>
+                                            prev.map(x => (x.id === t.id ? { ...x, visible: vis } : x))
+                                          );
+                                          toast(`Témoignage ${vis ? 'affiché' : 'masqué'}.`);
+                                        }}
+                                      />{' '}
+                                      <span>{t.visible ? 'Oui' : 'Non'}</span>
+                                    </label>
+                                  </td>
+                                  <td style={{ whiteSpace: 'nowrap' }}>
+                                    <button
+                                      type="button"
+                                      className="icon-btn"
+                                      style={{ width: 32, height: 32, display: 'inline-grid', marginRight: 4 }}
+                                      title="Modifier"
+                                      onClick={() => {
+                                        setEditingTestimonial(t);
+                                        setTestimonialModalOpen(true);
+                                      }}
+                                    >
+                                      <i className="fa-regular fa-pen-to-square" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="icon-btn"
+                                      style={{ width: 32, height: 32, display: 'inline-grid', color: '#ef4444' }}
+                                      title="Supprimer"
+                                      onClick={() =>
+                                        askConfirm('Supprimer ce témoignage ?', async () => {
+                                          await API.remove('testimonials', t.id);
+                                          setTestimonials(prev => prev.filter(x => x.id !== t.id));
+                                          logAction('Suppression témoignage', t.id);
+                                          toast('Témoignage supprimé.', 'info');
+                                        })
+                                      }
+                                    >
+                                      <i className="fa-regular fa-trash-can" />
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))}
+                          </tbody>
+                        </table>
+                      ) : (
+                        <div className="empty-state">
+                          <i className="fa-regular fa-comment" />
+                          Aucun témoignage. Ajoutez le premier !
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </>
+              )}
+            </section>
+          </main>
+        </div>
+      </div>
 
       {/* Modals */}
       <ProductModal
