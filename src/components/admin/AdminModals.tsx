@@ -98,6 +98,8 @@ export function ProductModal({
   const [extraInfo, setExtraInfo] = useState('');
   const [files, setFiles] = useState<EditableProductFile[]>([]);
   const [saving, setSaving] = useState(false);
+  const [uploadingMedia, setUploadingMedia] = useState(false);
+  const [uploadingFile, setUploadingFile] = useState(false);
 
   const [imgDrag, setImgDrag] = useState(false);
   const [galDrag, setGalDrag] = useState(false);
@@ -130,7 +132,7 @@ export function ProductModal({
     setIsFree(product?.is_free ? 'oui' : 'non');
 
     const existingImg = product?.image_url || '';
-    if (existingImg.startsWith('data:')) {
+    if (existingImg.startsWith('data:') || existingImg.startsWith('/uploads/')) {
       setImageData(existingImg);
       setImageThumb(product?.image_thumb || '');
       setImageUrlInput('');
@@ -176,7 +178,10 @@ export function ProductModal({
 
   if (!open) return null;
 
-  const previewSrc = imageData || (/^https?:\/\//.test(imageUrlInput.trim()) && !imageBroken ? imageUrlInput.trim() : '');
+  const previewSrc =
+    imageData || (/^(https?:\/\/|\/uploads\/)/.test(imageUrlInput.trim()) && !imageBroken ? imageUrlInput.trim() : '');
+
+  const toJpgName = (name: string) => `${name.replace(/\.[^.]+$/, '') || 'image'}.jpg`;
 
   const handleProductImage = async (file: File) => {
     const check = FileKit.validateImage(file);
@@ -184,38 +189,70 @@ export function ProductModal({
       toast(check.error || 'Image invalide.', 'error');
       return;
     }
+    setUploadingMedia(true);
     try {
-      toast("Traitement de l'image…", 'info');
-      const [data, thumb] = await Promise.all([
-        FileKit.compressImage(file, { maxW: 1200, maxH: 900, quality: 0.82 }),
-        FileKit.makeThumbnail(file)
-      ]);
-      setImageData(data);
-      setImageThumb(thumb);
+      toast("Enregistrement de l'image dans uploads…", 'info');
+      let mainUrl = '';
+      let thumbUrl = '';
+      if (check.ext === 'svg') {
+        const up = await FileKit.uploadFile(file, 'products/images', file.name);
+        mainUrl = up.url;
+        thumbUrl = up.url;
+      } else {
+        const [data, thumb] = await Promise.all([
+          FileKit.compressImage(file, { maxW: 1200, maxH: 900, quality: 0.82 }),
+          FileKit.makeThumbnail(file)
+        ]);
+        const jpgName = toJpgName(file.name);
+        const [mainUp, thumbUp] = await Promise.all([
+          FileKit.uploadDataUrl(data, 'products/images', jpgName),
+          FileKit.uploadDataUrl(thumb, 'products/thumbs', `thumb-${jpgName}`)
+        ]);
+        mainUrl = mainUp.url;
+        thumbUrl = thumbUp.url;
+      }
+      setImageData(mainUrl);
+      setImageThumb(thumbUrl);
       setImageUrlInput('');
       setImageBroken(false);
-      toast('Image optimisée et prête (miniature générée).');
+      toast('Image optimisée et enregistrée dans uploads.');
     } catch (err: any) {
-      toast(err?.message || "Erreur de traitement de l'image.", 'error');
+      toast(err?.message || "Erreur d'enregistrement de l'image.", 'error');
+    } finally {
+      setUploadingMedia(false);
     }
   };
 
   const addGalleryImages = async (fileList: FileList) => {
     const added: string[] = [];
-    for (const file of Array.from(fileList)) {
-      const check = FileKit.validateImage(file);
-      if (!check.ok) {
-        toast(check.error || 'Image invalide.', 'error');
-        continue;
+    setUploadingMedia(true);
+    try {
+      for (const file of Array.from(fileList)) {
+        const check = FileKit.validateImage(file);
+        if (!check.ok) {
+          toast(check.error || 'Image invalide.', 'error');
+          continue;
+        }
+        try {
+          if (check.ext === 'svg') {
+            const up = await FileKit.uploadFile(file, 'products/gallery', file.name);
+            added.push(up.url);
+          } else {
+            const data = await FileKit.compressImage(file, { maxW: 1200, maxH: 900, quality: 0.8 });
+            const up = await FileKit.uploadDataUrl(data, 'products/gallery', toJpgName(file.name));
+            added.push(up.url);
+          }
+        } catch (err: any) {
+          toast(err?.message || `Erreur d'envoi de « ${file.name} ».`, 'error');
+        }
       }
-      try {
-        const data = await FileKit.compressImage(file, { maxW: 1200, maxH: 900, quality: 0.8 });
-        added.push(data);
-      } catch {
-        toast(`Erreur de traitement de « ${file.name} ».`, 'error');
+      if (added.length) {
+        setGallery(prev => [...prev, ...added]);
+        toast(`${added.length} image(s) ajoutée(s) dans uploads.`);
       }
+    } finally {
+      setUploadingMedia(false);
     }
-    if (added.length) setGallery(prev => [...prev, ...added]);
   };
 
   const addProductFile = async () => {
@@ -232,12 +269,22 @@ export function ProductModal({
       toast(check.error || 'Fichier invalide.', 'error');
       return;
     }
+    setUploadingFile(true);
     try {
-      const data = await FileKit.readAsDataURL(pffFile);
-      let cover = '';
+      const uploadedDoc = await FileKit.uploadFile(pffFile, 'products/files', pffFile.name);
+      let coverUrl = '';
       if (pffCover) {
         const cv = FileKit.validateImage(pffCover);
-        if (cv.ok) cover = await FileKit.compressImage(pffCover, { maxW: 480, maxH: 360, quality: 0.75 });
+        if (cv.ok) {
+          if (cv.ext === 'svg') {
+            const upCover = await FileKit.uploadFile(pffCover, 'products/covers', pffCover.name);
+            coverUrl = upCover.url;
+          } else {
+            const coverData = await FileKit.compressImage(pffCover, { maxW: 480, maxH: 360, quality: 0.75 });
+            const upCover = await FileKit.uploadDataUrl(coverData, 'products/covers', toJpgName(pffCover.name));
+            coverUrl = upCover.url;
+          }
+        }
       }
       setFiles(prev => [
         ...prev,
@@ -245,10 +292,10 @@ export function ProductModal({
           title: pffTitle.trim(),
           description: pffDesc.trim(),
           file_name: pffFile.name,
-          file_ext: check.ext || '',
+          file_ext: check.ext || uploadedDoc.ext || '',
           file_size: pffFile.size,
-          file_data: data,
-          cover_image: cover,
+          file_data: uploadedDoc.url,
+          cover_image: coverUrl,
           sort_order: prev.filter(f => !f._deleted).length + 1,
           _new: true
         }
@@ -259,9 +306,11 @@ export function ProductModal({
       setPffCover(null);
       if (pffFileRef.current) pffFileRef.current.value = '';
       if (pffCoverRef.current) pffCoverRef.current.value = '';
-      toast('Fiche ajoutée — sera enregistrée avec le produit.');
-    } catch {
-      toast('Erreur de lecture du fichier.', 'error');
+      toast('Fiche enregistrée dans uploads — liée au produit lors de la sauvegarde.');
+    } catch (err: any) {
+      toast(err?.message || "Erreur d'envoi du fichier vers uploads.", 'error');
+    } finally {
+      setUploadingFile(false);
     }
   };
 
@@ -947,8 +996,9 @@ export function ProductModal({
                     onChange={e => setPffCover(e.target.files?.[0] || null)}
                   />
                 </label>
-                <button type="button" className="btn btn-primary btn-sm" onClick={addProductFile}>
-                  <i className="fa-solid fa-plus" /> Ajouter la fiche
+                <button type="button" className="btn btn-primary btn-sm" onClick={addProductFile} disabled={uploadingFile}>
+                  <i className={`fa-solid ${uploadingFile ? 'fa-spinner fa-spin' : 'fa-plus'}`} />{' '}
+                  {uploadingFile ? 'Envoi…' : 'Ajouter la fiche'}
                 </button>
               </div>
             </div>
@@ -1031,8 +1081,14 @@ export function ProductModal({
                 <i className="fa-regular fa-trash-can" /> Supprimer
               </button>
             )}
-            <button type="submit" className="btn btn-primary" style={{ flex: 1 }} disabled={saving}>
-              <i className="fa-regular fa-floppy-disk" /> Enregistrer
+            <button
+              type="submit"
+              className="btn btn-primary"
+              style={{ flex: 1 }}
+              disabled={saving || uploadingMedia || uploadingFile}
+            >
+              <i className={`fa-regular ${saving ? 'fa-hourglass-half' : 'fa-floppy-disk'}`} />{' '}
+              {saving ? 'Enregistrement…' : uploadingMedia || uploadingFile ? 'Téléversement…' : 'Enregistrer'}
             </button>
           </div>
         </form>

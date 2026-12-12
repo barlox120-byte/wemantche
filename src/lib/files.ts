@@ -26,10 +26,25 @@ const IMG_EXTS: Record<string, { mime: string[] }> = {
   svg: { mime: ['image/svg+xml'] }
 };
 
+export type UploadFolder =
+  | 'products/images'
+  | 'products/thumbs'
+  | 'products/gallery'
+  | 'products/covers'
+  | 'products/files';
+
+export interface UploadedFileResult {
+  url: string;
+  fileName: string;
+  storedName: string;
+  ext: string;
+  size: number;
+}
+
 export const FileKit = {
   DOC_EXTS,
   IMG_EXTS,
-  MAX_DOC_SIZE: 3 * 1024 * 1024,
+  MAX_DOC_SIZE: 10 * 1024 * 1024,
   MAX_IMG_SIZE: 8 * 1024 * 1024,
 
   ext(name: string): string {
@@ -94,6 +109,50 @@ export const FileKit = {
     });
   },
 
+  dataUrlToBlob(dataUrl: string): Blob {
+    const parts = dataUrl.split(',');
+    const meta = parts[0] || '';
+    const base64 = parts[1] || '';
+    const mimeMatch = /data:([^;]+);/i.exec(meta);
+    const mime = mimeMatch ? mimeMatch[1] : 'application/octet-stream';
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return new Blob([bytes], { type: mime });
+  },
+
+  async uploadFile(
+    file: File | Blob,
+    folder: UploadFolder,
+    fileName?: string
+  ): Promise<UploadedFileResult> {
+    const name = fileName || (file instanceof File ? file.name : 'fichier.bin');
+    const form = new FormData();
+    form.append('folder', folder);
+    form.append('file', file, name);
+
+    const res = await fetch('/upload', {
+      method: 'POST',
+      body: form
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.url) {
+      throw new Error(data?.error || 'Échec du téléversement vers le dossier uploads.');
+    }
+    return data as UploadedFileResult;
+  },
+
+  async uploadDataUrl(
+    dataUrl: string,
+    folder: UploadFolder,
+    fileName: string
+  ): Promise<UploadedFileResult> {
+    const blob = this.dataUrlToBlob(dataUrl);
+    return this.uploadFile(blob, folder, fileName);
+  },
+
   async compressImage(
     file: File,
     { maxW = 1200, maxH = 900, quality = 0.82, ratio = null }: { maxW?: number; maxH?: number; quality?: number; ratio?: number | null } = {}
@@ -140,10 +199,11 @@ export const FileKit = {
     return this.compressImage(file, { maxW: 320, maxH: 240, quality: 0.7, ratio: 4 / 3 });
   },
 
-  download(dataUrl: string, fileName: string) {
+  download(urlOrDataUrl: string, fileName: string) {
     const a = document.createElement('a');
-    a.href = dataUrl;
+    a.href = urlOrDataUrl;
     a.download = fileName || 'document';
+    a.rel = 'noopener';
     document.body.appendChild(a);
     a.click();
     a.remove();
