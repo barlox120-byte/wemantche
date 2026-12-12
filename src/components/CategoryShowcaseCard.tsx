@@ -333,9 +333,10 @@ function formatDocMeta(docType: DocType): string {
 interface DocTypeShowcaseCardProps {
   docType: DocType;
   index: number;
+  hideKicker?: boolean;
 }
 
-export function DocTypeShowcaseCard({ docType, index }: DocTypeShowcaseCardProps) {
+export function DocTypeShowcaseCard({ docType, index, hideKicker = false }: DocTypeShowcaseCardProps) {
   const prefersReducedMotion = useReducedMotion();
   const themeClass = DOC_TYPE_THEMES[docType.id] || FALLBACK_THEME_CYCLE[index % FALLBACK_THEME_CYCLE.length];
   const metaLabel = formatDocMeta(docType);
@@ -351,7 +352,7 @@ export function DocTypeShowcaseCard({ docType, index }: DocTypeShowcaseCardProps
       <Link
         to={`/commande-sur-mesure?type=${encodeURIComponent(docType.id)}`}
         className="cat-showcase-link"
-        aria-label={`${docType.name} — ${metaLabel}`}
+        aria-label={hideKicker ? docType.name : `${docType.name} — ${metaLabel}`}
       >
         {/* Illustration 3D qui déborde au-dessus du bord supérieur */}
         <div className="cat-art-pop" aria-hidden="true">
@@ -365,7 +366,7 @@ export function DocTypeShowcaseCard({ docType, index }: DocTypeShowcaseCardProps
           </span>
 
           <div className="cat-showcase-copy">
-            <span className="cat-showcase-kicker">{metaLabel}</span>
+            {!hideKicker && <span className="cat-showcase-kicker">{metaLabel}</span>}
             <h3>{docType.name}</h3>
           </div>
         </div>

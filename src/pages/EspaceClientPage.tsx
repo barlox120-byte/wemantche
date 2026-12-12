@@ -1,11 +1,25 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import {
+  BarController,
+  BarElement,
+  CategoryScale,
+  Chart,
+  Filler,
+  LineController,
+  LineElement,
+  LinearScale,
+  PointElement,
+  Tooltip
+} from 'chart.js';
 import { Layout, ProductCard } from '../components/Layout';
 import { useApp } from '../context/AppContext';
 import { API, fmtPrice, Store } from '../lib/api';
 import { Auth } from '../lib/auth';
 import { FileKit, getMaxDownloads, Notify } from '../lib/files';
 import type { CustomOrder, Message, MessageReply, NotificationItem, Order, OrderFile, Product } from '../types';
+
+Chart.register(BarController, BarElement, LineController, LineElement, PointElement, LinearScale, CategoryScale, Filler, Tooltip);
 
 const CUSTOM_STEPS = ['reçue', 'en analyse', 'attribuée', 'en rédaction', 'en révision', 'livrée', 'terminée'];
 
@@ -44,6 +58,10 @@ export default function EspaceClientPage() {
 
   const [panel, setPanel] = useState<ClientPanelId>('overview');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [globalQuery, setGlobalQuery] = useState('');
+  const [chartRange, setChartRange] = useState<'6m' | '3m'>('6m');
+  const [orderStatusFilter, setOrderStatusFilter] = useState('');
+
   const [myOrders, setMyOrders] = useState<Order[]>([]);
   const [myCustom, setMyCustom] = useState<CustomOrder[]>([]);
   const [myFiles, setMyFiles] = useState<OrderFile[]>([]);
@@ -52,6 +70,10 @@ export default function EspaceClientPage() {
   const [myReplies, setMyReplies] = useState<MessageReply[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [maxDl, setMaxDl] = useState(3);
+
+  // Chart refs for Overview Bento
+  const activityCanvasRef = useRef<HTMLCanvasElement>(null);
+  const spendAreaCanvasRef = useRef<HTMLCanvasElement>(null);
 
   // Support form
   const [msgSubject, setMsgSubject] = useState('');
@@ -117,19 +139,168 @@ export default function EspaceClientPage() {
       .catch(() => toast('Erreur de chargement de vos données.', 'error'));
   }, []);
 
+  // Overview charts (Pill bar chart + Smooth area sparkline)
+  useEffect(() => {
+    if (!profile || panel !== 'overview') return;
+
+    const monthsCount = chartRange === '3m' ? 4 : 6;
+    const labels: string[] = [];
+    const counts: number[] = [];
+    const amounts: number[] = [];
+
+    const now = new Date();
+    for (let i = monthsCount - 1; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      labels.push(d.toLocaleDateString('fr-FR', { month: 'short' }));
+      const monthOrders = myOrders.filter(o => {
+        if (!o.created_at) return false;
+        const od = new Date(o.created_at);
+        return od.getMonth() === d.getMonth() && od.getFullYear() === d.getFullYear();
+      });
+      const monthCustom = myCustom.filter(c => {
+        if (!c.created_at) return false;
+        const cd = new Date(c.created_at);
+        return cd.getMonth() === d.getMonth() && cd.getFullYear() === d.getFullYear();
+      });
+      counts.push(monthOrders.length + monthCustom.length);
+      amounts.push(
+        monthOrders.reduce((s, o) => s + (o.total || 0), 0) +
+          monthCustom.reduce((s, c) => s + (c.estimated_price || 0), 0)
+      );
+    }
+
+    const maxCount = Math.max(...counts, 1);
+    const barColors = counts.map(v => (v === maxCount && v > 0 ? '#1d4ed8' : '#689df8'));
+
+    Chart.defaults.color = '#64748b';
+    Chart.defaults.font.family = "'Plus Jakarta Sans', system-ui, sans-serif";
+
+    const charts: Chart[] = [];
+
+    if (activityCanvasRef.current) {
+      charts.push(
+        new Chart(activityCanvasRef.current, {
+          type: 'bar',
+          data: {
+            labels,
+            datasets: [
+              {
+                label: 'Commandes & Projets',
+                data: counts,
+                backgroundColor: barColors,
+                borderRadius: 999,
+                borderSkipped: false,
+                barPercentage: 0.62
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: {
+              y: {
+                beginAtZero: true,
+                ticks: { precision: 0 },
+                border: { display: false },
+                grid: { color: 'rgba(15,23,42,.06)' }
+              },
+              x: {
+                border: { display: false },
+                grid: { display: false }
+              }
+            }
+          }
+        })
+      );
+    }
+
+    if (spendAreaCanvasRef.current) {
+      const ctx = spendAreaCanvasRef.current.getContext('2d');
+      let areaFill: CanvasGradient | string = 'rgba(37, 99, 235, 0.22)';
+      if (ctx) {
+        const grad = ctx.createLinearGradient(0, 0, 0, 150);
+        grad.addColorStop(0, 'rgba(37, 99, 235, 0.34)');
+        grad.addColorStop(1, 'rgba(37, 99, 235, 0.01)');
+        areaFill = grad;
+      }
+      charts.push(
+        new Chart(spendAreaCanvasRef.current, {
+          type: 'line',
+          data: {
+            labels,
+            datasets: [
+              {
+                label: 'Montant (FCFA)',
+                data: amounts,
+                borderColor: '#2563eb',
+                borderWidth: 2.5,
+                backgroundColor: areaFill,
+                fill: true,
+                tension: 0.44,
+                pointRadius: 3,
+                pointBackgroundColor: '#2563eb'
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: {
+              y: { display: false, beginAtZero: true },
+              x: { display: false }
+            }
+          }
+        })
+      );
+    }
+
+    return () => {
+      charts.forEach(c => c.destroy());
+    };
+  }, [profile, panel, myOrders, myCustom, chartRange]);
+
+  const spent = myOrders.filter(o => o.status === 'payée').reduce((s, o) => s + (o.total || 0), 0);
+  const docsCount = myOrders
+    .filter(o => o.status === 'payée')
+    .reduce(
+      (s, o) =>
+        s +
+        (o.items || []).reduce((n, it) => {
+          try {
+            return n + JSON.parse(it).qty;
+          } catch {
+            return n;
+          }
+        }, 0),
+      0
+    );
+  const favProducts = products.filter(p => isFav(p.id));
+  const unreadNotifs = myNotifs.filter(n => !n.read).length;
+
+  const filteredOverviewOrders = useMemo(() => {
+    const q = globalQuery.trim().toLowerCase();
+    return myOrders.filter(o => {
+      if (orderStatusFilter && o.status !== orderStatusFilter) return false;
+      if (!q) return true;
+      return (o.order_number || '').toLowerCase().includes(q) || (o.payment_method || '').toLowerCase().includes(q);
+    });
+  }, [myOrders, globalQuery, orderStatusFilter]);
+
   if (!profile) {
     return (
       <Layout>
-        <div className="dash-shell">
-          <div className="dash-container" style={{ maxWidth: 520, paddingTop: 28, paddingBottom: 40 }}>
+        <div className="dash-shell" style={{ background: 'var(--bg)', minHeight: 'calc(100vh - 200px)' }}>
+          <div className="dash-container" style={{ maxWidth: 520, paddingTop: 40, paddingBottom: 56 }}>
             <div className="dash-card" style={{ textAlign: 'center', padding: '36px 26px' }}>
               <span className="dash-kpi-ico" style={{ width: 56, height: 56, margin: '0 auto 14px', fontSize: '1.35rem', borderRadius: 14 }}>
                 <i className="fa-solid fa-lock" />
               </span>
-              <h1 style={{ fontSize: '1.35rem', margin: '0 0 8px', fontWeight: 800, color: 'var(--primary-dark)' }}>
+              <h1 style={{ fontSize: '1.35rem', margin: '0 0 8px', fontWeight: 800, color: '#0f172a' }}>
                 Connexion requise
               </h1>
-              <p style={{ color: 'var(--text-muted)', fontSize: '.92rem', margin: '0 0 20px' }}>
+              <p style={{ color: '#64748b', fontSize: '.92rem', margin: '0 0 20px' }}>
                 Connectez-vous ou créez un compte pour accéder à vos commandes, livrables sur mesure et favoris.
               </p>
               <Link to="/connexion" className="btn btn-primary btn-block">
@@ -185,8 +356,8 @@ export default function EspaceClientPage() {
     const limit = maxDlFor(order);
     return (
       <div style={{ borderTop: '1px solid #bfdbfe', marginTop: 14, paddingTop: 14 }}>
-        <div style={{ fontSize: '.86rem', fontWeight: 700, color: 'var(--primary-dark)', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 7 }}>
-          <i className="fa-solid fa-file-arrow-down" style={{ color: 'var(--primary)' }} /> Documents livrés
+        <div style={{ fontSize: '.86rem', fontWeight: 700, color: '#0f172a', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 7 }}>
+          <i className="fa-solid fa-file-arrow-down" style={{ color: '#2563eb' }} /> Documents livrés
         </div>
         {files.map(f => {
           const remaining = Math.max(0, limit - (f.downloads_used || 0));
@@ -197,7 +368,7 @@ export default function EspaceClientPage() {
               </span>
               <div style={{ flex: 1, minWidth: 180 }}>
                 <strong style={{ display: 'block', fontSize: '.88rem', wordBreak: 'break-all' }}>{f.file_name}</strong>
-                <small style={{ color: 'var(--text-muted)', fontSize: '.78rem' }}>
+                <small style={{ color: '#64748b', fontSize: '.78rem' }}>
                   {FileKit.labelFor(f.file_ext)} · {FileKit.fmtSize(f.file_size || 0)} · déposé le{' '}
                   {f.uploaded_at ? new Date(f.uploaded_at).toLocaleDateString('fr-FR') : '—'}
                 </small>
@@ -219,24 +390,6 @@ export default function EspaceClientPage() {
       </div>
     );
   };
-
-  const spent = myOrders.filter(o => o.status === 'payée').reduce((s, o) => s + (o.total || 0), 0);
-  const docsCount = myOrders
-    .filter(o => o.status === 'payée')
-    .reduce(
-      (s, o) =>
-        s +
-        (o.items || []).reduce((n, it) => {
-          try {
-            return n + JSON.parse(it).qty;
-          } catch {
-            return n;
-          }
-        }, 0),
-      0
-    );
-  const favProducts = products.filter(p => isFav(p.id));
-  const unreadNotifs = myNotifs.filter(n => !n.read).length;
 
   const handleMarkAllNotifsRead = async () => {
     const unread = myNotifs.filter(n => !n.read);
@@ -342,7 +495,7 @@ export default function EspaceClientPage() {
       ]
     },
     {
-      group: 'Communication & Compte',
+      group: 'Compte & Support',
       items: [
         { id: 'notifs', icon: 'fa-regular fa-bell', label: 'Notifications', badge: unreadNotifs },
         { id: 'messages', icon: 'fa-regular fa-envelope', label: 'Support' },
@@ -388,7 +541,15 @@ export default function EspaceClientPage() {
           ))}
         </div>
       ))}
-      <div className="dash-nav-group">
+      <div className="dash-nav-group" style={{ marginTop: 'auto' }}>
+        <Link to="/catalogue" className="dash-nav-btn">
+          <i className="fa-solid fa-book-open" />
+          <span>Catalogue</span>
+        </Link>
+        <Link to="/" className="dash-nav-btn">
+          <i className="fa-solid fa-arrow-up-right-from-square" />
+          <span>Retour au site</span>
+        </Link>
         <button type="button" className="dash-nav-btn is-danger" onClick={handleLogout}>
           <i className="fa-solid fa-right-from-bracket" />
           <span>Se déconnecter</span>
@@ -397,22 +558,131 @@ export default function EspaceClientPage() {
     </>
   );
 
+  const initials = (profName || profile.name || profile.email || 'CL')
+    .split(/\s+/)
+    .slice(0, 2)
+    .map(w => w[0]?.toUpperCase() || '')
+    .join('');
+
   return (
-    <Layout>
-      <div className="dash-shell">
-        <div className="dash-container">
-          <header className="dash-topbar">
-            <div className="dash-topbar-left">
-              <button
-                type="button"
-                className="dash-menu-trigger"
-                aria-label="Ouvrir le menu de l'espace client"
-                onClick={() => setMobileNavOpen(true)}
-              >
-                <i className="fa-solid fa-bars" />
-                {unreadNotifs > 0 && <span className="dash-menu-dot" aria-hidden="true" />}
-              </button>
-              <div style={{ minWidth: 0 }}>
+    <div className="dash-shell">
+      <div className="dash-container">
+        {/* Mobile / Tablet Cobalt Header */}
+        <div className="dash-mobile-header">
+          <div className="dash-mobile-header-left">
+            <button
+              type="button"
+              className="dash-menu-trigger"
+              aria-label="Ouvrir le menu de l'espace client"
+              onClick={() => setMobileNavOpen(true)}
+            >
+              <i className="fa-solid fa-bars" />
+              {unreadNotifs > 0 && <span className="dash-menu-dot" aria-hidden="true" />}
+            </button>
+            <Link to="/" className="dash-brand-link">
+              <span className="dash-brand-mark" aria-hidden="true">
+                <i className="fa-solid fa-feather-pointed" />
+              </span>
+              <span>WEMANTCHE</span>
+            </Link>
+          </div>
+          <button
+            type="button"
+            className="dash-menu-trigger"
+            aria-label="Se déconnecter"
+            onClick={handleLogout}
+          >
+            <i className="fa-solid fa-right-from-bracket" />
+          </button>
+        </div>
+
+        {/* Mobile Slide-over Drawer */}
+        {mobileNavOpen && (
+          <div
+            className="dash-drawer-backdrop"
+            onClick={e => {
+              if (e.target === e.currentTarget) setMobileNavOpen(false);
+            }}
+          >
+            <aside className="dash-drawer" aria-label="Menu mobile espace client">
+              <div className="dash-drawer-head">
+                <strong>Mon espace</strong>
+                <button
+                  type="button"
+                  className="dash-drawer-close"
+                  aria-label="Fermer le menu"
+                  onClick={() => setMobileNavOpen(false)}
+                >
+                  <i className="fa-solid fa-xmark" />
+                </button>
+              </div>
+              {renderSidebarNav()}
+            </aside>
+          </div>
+        )}
+
+        <main className="dash-workspace">
+          <aside className="dash-sidebar-desktop" aria-label="Menu du compte">
+            <div className="dash-brand-row">
+              <Link to="/" className="dash-brand-link">
+                <span className="dash-brand-mark" aria-hidden="true">
+                  <i className="fa-solid fa-feather-pointed" />
+                </span>
+                <span>WEMANTCHE</span>
+              </Link>
+            </div>
+            {renderSidebarNav()}
+          </aside>
+
+          <section className="dash-content">
+            {/* Integrated Top Utility Bar */}
+            <div className="dash-canvas-bar">
+              <div className="dash-canvas-search">
+                <i className="fa-solid fa-magnifying-glass" />
+                <input
+                  type="search"
+                  placeholder="Rechercher une commande ou un document…"
+                  aria-label="Rechercher dans mon espace"
+                  value={globalQuery}
+                  onChange={e => setGlobalQuery(e.target.value)}
+                />
+              </div>
+
+              <div className="dash-canvas-actions">
+                <button
+                  type="button"
+                  className="dash-icon-circle"
+                  aria-label="Notifications"
+                  title="Notifications"
+                  onClick={() => selectPanel('notifs')}
+                >
+                  <i className="fa-regular fa-bell" />
+                  {unreadNotifs > 0 && <span className="dash-menu-dot" aria-hidden="true" />}
+                </button>
+                <button
+                  type="button"
+                  className="dash-icon-circle"
+                  aria-label="Support"
+                  title="Support"
+                  onClick={() => selectPanel('messages')}
+                >
+                  <i className="fa-regular fa-envelope" />
+                </button>
+                <div className="dash-user-chip">
+                  <span className="dash-user-avatar" aria-hidden="true">
+                    {initials}
+                  </span>
+                  <div className="dash-user-meta">
+                    <strong>{profName || profile.name || profile.email}</strong>
+                    <span>{profile.email}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Page Title & Primary Action */}
+            <header className="dash-page-head">
+              <div>
                 <div className="dash-breadcrumb">
                   <Link to="/">Accueil</Link>
                   <span aria-hidden="true">/</span>
@@ -423,220 +693,215 @@ export default function EspaceClientPage() {
                 <h1>{activeNavItem.label}</h1>
                 <p className="dash-topbar-sub">{panelSubtitles[panel]}</p>
               </div>
-            </div>
 
-            <div className="dash-topbar-right">
-              <div className="dash-user-meta">
-                <strong>{profName || profile.name || profile.email}</strong>
-                <span>{profile.email}</span>
+              <div className="dash-page-actions">
+                <Link to="/commande-sur-mesure" className="dash-cta-btn">
+                  <i className="fa-solid fa-wand-magic-sparkles" /> Nouvelle demande
+                </Link>
               </div>
-              <Link to="/commande-sur-mesure" className="btn btn-primary btn-sm">
-                <i className="fa-solid fa-wand-magic-sparkles" /> Sur mesure
-              </Link>
-              <Link to="/catalogue" className="btn btn-outline btn-sm">
-                <i className="fa-solid fa-book-open" /> Catalogue
-              </Link>
-            </div>
-          </header>
+            </header>
 
-          {mobileNavOpen && (
-            <div
-              className="dash-drawer-backdrop"
-              onClick={e => {
-                if (e.target === e.currentTarget) setMobileNavOpen(false);
-              }}
-            >
-              <aside className="dash-drawer" aria-label="Menu mobile espace client">
-                <div className="dash-drawer-head">
-                  <strong>Mon espace</strong>
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    style={{ width: 36, height: 36 }}
-                    aria-label="Fermer le menu"
-                    onClick={() => setMobileNavOpen(false)}
-                  >
-                    <i className="fa-solid fa-xmark" />
-                  </button>
+            {/* Mobile Quick Tabs */}
+            <div className="dash-mobile-bar" role="tablist" aria-label="Sections de l'espace client">
+              {allNavItems.map(item => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={panel === item.id}
+                  className={`dash-mobile-tab ${panel === item.id ? 'is-active' : ''}`}
+                  onClick={() => selectPanel(item.id)}
+                >
+                  <i className={item.icon} />
+                  <span>{item.label}</span>
+                  {item.badge ? <span className="dash-nav-count">{item.badge}</span> : null}
+                </button>
+              ))}
+            </div>
+
+            {/* VUE D'ENSEMBLE */}
+            {panel === 'overview' && (
+              <>
+                <div className="dash-kpi-grid-4">
+                  <div className="dash-kpi-card is-hero">
+                    <div className="dash-kpi-head">
+                      <span className="dash-kpi-label">Commandes</span>
+                      <span className="dash-kpi-ico">
+                        <i className="fa-solid fa-bag-shopping" />
+                      </span>
+                    </div>
+                    <div className="dash-kpi-val">{myOrders.length}</div>
+                    <div className="dash-kpi-sub">Achats au catalogue</div>
+                  </div>
+
+                  <div className="dash-kpi-card">
+                    <div className="dash-kpi-head">
+                      <span className="dash-kpi-label">Documents achetés</span>
+                      <span className="dash-kpi-ico">
+                        <i className="fa-solid fa-download" />
+                      </span>
+                    </div>
+                    <div className="dash-kpi-val">{docsCount}</div>
+                    <div className="dash-kpi-sub">Prêts à télécharger</div>
+                  </div>
+
+                  <div className="dash-kpi-card">
+                    <div className="dash-kpi-head">
+                      <span className="dash-kpi-label">Sur mesure</span>
+                      <span className="dash-kpi-ico">
+                        <i className="fa-solid fa-wand-magic-sparkles" />
+                      </span>
+                    </div>
+                    <div className="dash-kpi-val">{myCustom.length}</div>
+                    <div className="dash-kpi-sub">Projets personnalisés</div>
+                  </div>
+
+                  <div className="dash-kpi-card">
+                    <div className="dash-kpi-head">
+                      <span className="dash-kpi-label">Total dépensé</span>
+                      <span className="dash-kpi-ico">
+                        <i className="fa-solid fa-coins" />
+                      </span>
+                    </div>
+                    <div className="dash-kpi-val">{fmtPrice(spent)}</div>
+                    <div className="dash-kpi-sub">Commandes réglées</div>
+                  </div>
                 </div>
-                {renderSidebarNav()}
-              </aside>
-            </div>
-          )}
 
-          <main className="dash-workspace">
-            <aside className="dash-sidebar-desktop" aria-label="Menu du compte">
-              {renderSidebarNav()}
-            </aside>
-
-            <section className="dash-content">
-              <div className="dash-mobile-bar" role="tablist" aria-label="Sections de l'espace client">
-                {allNavItems.map(item => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={panel === item.id}
-                    className={`dash-mobile-tab ${panel === item.id ? 'is-active' : ''}`}
-                    onClick={() => selectPanel(item.id)}
-                  >
-                    <i className={item.icon} />
-                    <span>{item.label}</span>
-                    {item.badge ? <span className="dash-nav-count">{item.badge}</span> : null}
-                  </button>
-                ))}
-              </div>
-
-              {/* VUE D'ENSEMBLE */}
-              {panel === 'overview' && (
-                <>
-                  <div className="dash-kpi-grid-4">
-                    <div className="dash-kpi-card">
-                      <div className="dash-kpi-head">
-                        <span className="dash-kpi-label">Commandes</span>
-                        <span className="dash-kpi-ico is-indigo">
-                          <i className="fa-solid fa-bag-shopping" />
-                        </span>
+                {/* 3-Column Bento Row: Activity Pill Bars + Spending Area + Projects/Notifications Stack */}
+                <div className="dash-bento-row">
+                  <div className="dash-card">
+                    <div className="dash-card-head">
+                      <div>
+                        <h3>Activité mensuelle</h3>
+                        <p className="dash-card-sub">Commandes &amp; projets sur mesure</p>
                       </div>
-                      <div className="dash-kpi-val">{myOrders.length}</div>
-                      <div className="dash-kpi-sub">Achats au catalogue</div>
+                      <div className="dash-seg" role="group" aria-label="Période du graphique">
+                        <button
+                          type="button"
+                          className={`dash-seg-btn ${chartRange === '3m' ? 'is-active' : ''}`}
+                          onClick={() => setChartRange('3m')}
+                        >
+                          4 mois
+                        </button>
+                        <button
+                          type="button"
+                          className={`dash-seg-btn ${chartRange === '6m' ? 'is-active' : ''}`}
+                          onClick={() => setChartRange('6m')}
+                        >
+                          6 mois
+                        </button>
+                      </div>
                     </div>
-
-                    <div className="dash-kpi-card">
-                      <div className="dash-kpi-head">
-                        <span className="dash-kpi-label">Documents achetés</span>
-                        <span className="dash-kpi-ico is-emerald">
-                          <i className="fa-solid fa-download" />
-                        </span>
-                      </div>
-                      <div className="dash-kpi-val">{docsCount}</div>
-                      <div className="dash-kpi-sub">Prêts à télécharger</div>
-                    </div>
-
-                    <div className="dash-kpi-card">
-                      <div className="dash-kpi-head">
-                        <span className="dash-kpi-label">Sur mesure</span>
-                        <span className="dash-kpi-ico">
-                          <i className="fa-solid fa-wand-magic-sparkles" />
-                        </span>
-                      </div>
-                      <div className="dash-kpi-val">{myCustom.length}</div>
-                      <div className="dash-kpi-sub">Projets personnalisés</div>
-                    </div>
-
-                    <div className="dash-kpi-card">
-                      <div className="dash-kpi-head">
-                        <span className="dash-kpi-label">Total dépensé</span>
-                        <span className="dash-kpi-ico is-amber">
-                          <i className="fa-solid fa-coins" />
-                        </span>
-                      </div>
-                      <div className="dash-kpi-val">{fmtPrice(spent)}</div>
-                      <div className="dash-kpi-sub">Commandes réglées</div>
+                    <div className="dash-chart-box">
+                      <canvas ref={activityCanvasRef} />
                     </div>
                   </div>
 
                   <div className="dash-card">
                     <div className="dash-card-head">
                       <div>
-                        <h3>
-                          <i className="fa-solid fa-clock-rotate-left" /> Dernières commandes
-                        </h3>
-                        <p className="dash-card-sub">Historique récent de vos achats au catalogue</p>
+                        <h3>Budget investi</h3>
+                        <p className="dash-card-sub">Historique réglé</p>
                       </div>
-                      {myOrders.length > 0 && (
-                        <button type="button" className="btn btn-outline btn-sm" onClick={() => setPanel('orders')}>
-                          Voir tout
+                      <span className="dash-status is-info">{chartRange === '3m' ? '4 mois' : '6 mois'}</span>
+                    </div>
+                    <div className="dash-metric-big">
+                      <span>{fmtPrice(spent)}</span>
+                      <span className="dash-metric-delta">{myFiles.length} livrables</span>
+                    </div>
+                    <div className="dash-chart-box" style={{ height: 175 }}>
+                      <canvas ref={spendAreaCanvasRef} />
+                    </div>
+                  </div>
+
+                  <div className="dash-card">
+                    <div className="dash-stack-section">
+                      <div className="dash-stack-head">
+                        <strong>Projets sur mesure</strong>
+                        <button type="button" className="dash-link-btn" onClick={() => selectPanel('custom')}>
+                          Voir tout <i className="fa-solid fa-chevron-right" />
                         </button>
+                      </div>
+                      {myCustom.slice(0, 2).length ? (
+                        myCustom.slice(0, 2).map(co => (
+                          <button key={co.id} type="button" className="dash-diag-item" onClick={() => selectPanel('custom')}>
+                            <span className="dash-diag-ico">
+                              <i className="fa-solid fa-file-pen" />
+                            </span>
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <strong style={{ display: 'block', fontSize: '.84rem', color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                {co.doc_type} · {co.order_number}
+                              </strong>
+                              <span style={{ fontSize: '.74rem', color: '#64748b' }}>{co.status}</span>
+                            </div>
+                            <i className="fa-solid fa-chevron-right" style={{ fontSize: '.74rem', color: '#94a3b8' }} />
+                          </button>
+                        ))
+                      ) : (
+                        <p style={{ color: '#64748b', fontSize: '.82rem', margin: 0 }}>Aucun projet sur mesure en cours.</p>
                       )}
                     </div>
 
-                    {!myOrders.length ? (
-                      <div className="empty-state">
-                        <i className="fa-regular fa-folder-open" />
-                        Aucune commande pour le moment.
-                        <br />
-                        <br />
-                        <Link to="/catalogue" className="btn btn-primary btn-sm">
-                          Parcourir le catalogue
-                        </Link>
-                      </div>
-                    ) : (
-                      <div className="dash-table-wrap">
-                        <table className="data-table">
-                          <thead>
-                            <tr>
-                              <th>N°</th>
-                              <th>Date</th>
-                              <th>Total</th>
-                              <th>Paiement</th>
-                              <th>Statut</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {myOrders.slice(0, 5).map(o => (
-                              <tr key={o.id}>
-                                <td>
-                                  <b>{o.order_number}</b>
-                                </td>
-                                <td>{o.created_at ? new Date(o.created_at).toLocaleDateString('fr-FR') : '—'}</td>
-                                <td style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 700 }}>{fmtPrice(o.total || 0)}</td>
-                                <td>{o.payment_method || '—'}</td>
-                                <td>{statusIndicator(o.status)}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </div>
-
-                  {myCustom.length > 0 && (
-                    <div className="dash-card">
-                      <div className="dash-card-head">
-                        <div>
-                          <h3>
-                            <i className="fa-solid fa-wand-magic-sparkles" /> Projets sur mesure récents
-                          </h3>
-                          <p className="dash-card-sub">Statut en cours de vos demandes personnalisées</p>
-                        </div>
-                        <button type="button" className="btn btn-outline btn-sm" onClick={() => setPanel('custom')}>
-                          Suivi détaillé
+                    <div className="dash-stack-section">
+                      <div className="dash-stack-head">
+                        <strong>Notifications</strong>
+                        <button type="button" className="dash-link-btn" onClick={() => selectPanel('notifs')}>
+                          Voir tout <i className="fa-solid fa-chevron-right" />
                         </button>
                       </div>
-                      {myCustom.slice(0, 3).map(o => (
-                        <div key={o.id} className="dash-feed-row">
-                          <span className="dash-feed-ico">
-                            <i className="fa-solid fa-file-pen" />
-                          </span>
-                          <div style={{ flex: 1, minWidth: 0 }}>
-                            <strong style={{ display: 'block', fontSize: '.9rem' }}>
-                              {o.order_number} — {o.doc_type}
-                            </strong>
-                            <small style={{ color: 'var(--text-muted)', fontSize: '.8rem' }}>
-                              {o.subject} · {o.pages || '—'} pages
-                            </small>
-                          </div>
-                          {statusIndicator(o.status)}
-                        </div>
-                      ))}
+                      {myNotifs.slice(0, 2).length ? (
+                        myNotifs.slice(0, 2).map(n => (
+                          <button key={n.id} type="button" className="dash-diag-item" onClick={() => selectPanel('notifs')}>
+                            <span className="dash-diag-ico">
+                              <i className={`fa-regular fa-bell`} />
+                            </span>
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <strong style={{ display: 'block', fontSize: '.83rem', color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                {n.title}
+                              </strong>
+                              <span style={{ fontSize: '.73rem', color: '#64748b' }}>
+                                {n.created_ts ? new Date(n.created_ts).toLocaleDateString('fr-FR') : 'Récent'}
+                              </span>
+                            </div>
+                            <span className={`dash-status ${n.read ? 'is-success' : 'is-warning'}`}>
+                              {n.read ? 'Lu' : 'Nouveau'}
+                            </span>
+                          </button>
+                        ))
+                      ) : (
+                        <p style={{ color: '#64748b', fontSize: '.82rem', margin: 0 }}>Aucune notification récente.</p>
+                      )}
                     </div>
-                  )}
-                </>
-              )}
+                  </div>
+                </div>
 
-              {/* COMMANDES */}
-              {panel === 'orders' && (
+                {/* Dernières commandes */}
                 <div className="dash-card">
                   <div className="dash-card-head">
                     <div>
-                      <h3>
-                        <i className="fa-solid fa-bag-shopping" /> Mes commandes &amp; téléchargements
-                      </h3>
-                      <p className="dash-card-sub">{myOrders.length} commande(s) associée(s) à votre compte</p>
+                      <h3>Dernières commandes</h3>
+                      <p className="dash-card-sub">Historique récent de vos achats au catalogue</p>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                      <select
+                        className="form-select dash-filter-select"
+                        aria-label="Filtrer par statut"
+                        value={orderStatusFilter}
+                        onChange={e => setOrderStatusFilter(e.target.value)}
+                      >
+                        <option value="">Tous statuts</option>
+                        <option value="payée">Payée</option>
+                        <option value="en attente">En attente</option>
+                        <option value="annulée">Annulée</option>
+                      </select>
+                      <button type="button" className="dash-cta-btn" onClick={() => selectPanel('orders')}>
+                        <i className="fa-solid fa-bag-shopping" /> Voir tout
+                      </button>
                     </div>
                   </div>
-                  {!myOrders.length ? (
+
+                  {!filteredOverviewOrders.length ? (
                     <div className="empty-state">
                       <i className="fa-regular fa-folder-open" />
                       Aucune commande pour le moment.
@@ -647,487 +912,540 @@ export default function EspaceClientPage() {
                       </Link>
                     </div>
                   ) : (
-                    myOrders.map(o => {
-                      const items = (o.items || [])
-                        .map(it => {
-                          try {
-                            return JSON.parse(it);
-                          } catch {
-                            return null;
-                          }
-                        })
-                        .filter(Boolean);
-                      return (
-                        <div key={o.id} className="dash-order-block">
+                    <div className="dash-row-list">
+                      {filteredOverviewOrders.slice(0, 5).map(o => (
+                        <div key={o.id} className="dash-row-item">
+                          <div className="dash-row-main">
+                            <span className="dash-feed-ico">
+                              <i className="fa-solid fa-bag-shopping" />
+                            </span>
+                            <div style={{ minWidth: 0 }}>
+                              <strong style={{ display: 'block', fontSize: '.9rem', color: '#0f172a' }}>{o.order_number}</strong>
+                              <small style={{ color: '#64748b', fontSize: '.78rem' }}>{o.payment_method || 'Paiement standard'}</small>
+                            </div>
+                          </div>
+
+                          <div className="dash-row-meta">
+                            <span>
+                              <i className="fa-regular fa-calendar" style={{ marginRight: 5, color: '#94a3b8' }} />
+                              {o.created_at ? new Date(o.created_at).toLocaleDateString('fr-FR') : '—'}
+                            </span>
+                            <strong style={{ color: '#0f172a' }}>{fmtPrice(o.total || 0)}</strong>
+                            {statusIndicator(o.status)}
+                            <button type="button" className="btn btn-outline btn-sm" onClick={() => selectPanel('orders')}>
+                              Télécharger
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+
+            {/* COMMANDES */}
+            {panel === 'orders' && (
+              <div className="dash-card">
+                <div className="dash-card-head">
+                  <div>
+                    <h3>
+                      <i className="fa-solid fa-bag-shopping" /> Mes commandes &amp; téléchargements
+                    </h3>
+                    <p className="dash-card-sub">{myOrders.length} commande(s) associée(s) à votre compte</p>
+                  </div>
+                </div>
+                {!myOrders.length ? (
+                  <div className="empty-state">
+                    <i className="fa-regular fa-folder-open" />
+                    Aucune commande pour le moment.
+                    <br />
+                    <br />
+                    <Link to="/catalogue" className="btn btn-primary btn-sm">
+                      Parcourir le catalogue
+                    </Link>
+                  </div>
+                ) : (
+                  myOrders.map(o => {
+                    const items = (o.items || [])
+                      .map(it => {
+                        try {
+                          return JSON.parse(it);
+                        } catch {
+                          return null;
+                        }
+                      })
+                      .filter(Boolean);
+                    return (
+                      <div key={o.id} className="dash-order-block">
+                        <div
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            flexWrap: 'wrap',
+                            gap: 10,
+                            marginBottom: 10
+                          }}
+                        >
+                          <div>
+                            <strong style={{ fontSize: '.98rem', color: '#0f172a' }}>{o.order_number}</strong>
+                            <span style={{ color: '#64748b', fontSize: '.82rem', marginLeft: 10 }}>
+                              {o.created_at ? new Date(o.created_at).toLocaleDateString('fr-FR') : '—'}
+                            </span>
+                          </div>
+                          <span style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+                            {statusIndicator(o.status)}
+                            <strong style={{ fontVariantNumeric: 'tabular-nums' }}>{fmtPrice(o.total || 0)}</strong>
+                          </span>
+                        </div>
+                        {items.map((it: { title?: string; qty?: number }, idx: number) => (
                           <div
+                            key={idx}
                             style={{
                               display: 'flex',
                               justifyContent: 'space-between',
                               alignItems: 'center',
                               flexWrap: 'wrap',
                               gap: 10,
+                              padding: '9px 0',
+                              borderTop: '1px solid #f1f5f9',
+                              fontSize: '.89rem'
+                            }}
+                          >
+                            <span style={{ flex: 1, minWidth: 180 }}>
+                              {it.title} × {it.qty}
+                            </span>
+                            {o.status === 'payée' ? (
+                              <button
+                                type="button"
+                                className="btn btn-primary btn-sm"
+                                onClick={() =>
+                                  toast(
+                                    `Démonstration : en production, le fichier « ${String(it.title).slice(0, 30)}… » serait téléchargé via un lien sécurisé.`,
+                                    'info'
+                                  )
+                                }
+                              >
+                                <i className="fa-solid fa-download" /> Télécharger
+                              </button>
+                            ) : (
+                              <span className="dash-status is-warning">En attente de paiement</span>
+                            )}
+                          </div>
+                        ))}
+                        {renderDeliveredFiles(o)}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            )}
+
+            {/* COMMANDES SUR MESURE */}
+            {panel === 'custom' && (
+              <div className="dash-card">
+                <div className="dash-card-head">
+                  <div>
+                    <h3>
+                      <i className="fa-solid fa-wand-magic-sparkles" /> Suivi de mes commandes personnalisées
+                    </h3>
+                    <p className="dash-card-sub">Avancement éditorial et remise de vos documents</p>
+                  </div>
+                  <Link to="/commande-sur-mesure" className="dash-cta-btn">
+                    <i className="fa-solid fa-plus" /> Nouvelle demande
+                  </Link>
+                </div>
+                {!myCustom.length ? (
+                  <div className="empty-state">
+                    <i className="fa-solid fa-wand-magic-sparkles" />
+                    Aucune commande sur mesure pour le moment.
+                    <br />
+                    <br />
+                    <Link to="/commande-sur-mesure" className="btn btn-primary btn-sm">
+                      Lancer une commande
+                    </Link>
+                  </div>
+                ) : (
+                  myCustom.map(o => {
+                    const idx = CUSTOM_STEPS.indexOf(o.status);
+                    return (
+                      <div key={o.id} className="dash-order-block">
+                        <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginBottom: 6 }}>
+                          <strong style={{ fontSize: '.98rem', color: '#0f172a' }}>
+                            {o.order_number} — {o.doc_type}
+                          </strong>
+                          {statusIndicator(o.status)}
+                        </div>
+                        <p style={{ margin: '0 0 10px', fontSize: '.89rem', color: '#64748b' }}>
+                          {o.subject} · {o.pages || '—'} pages · {o.deadline || 'Délai standard'}
+                        </p>
+                        <div className="dash-step-progress" aria-label="Étapes de réalisation">
+                          {CUSTOM_STEPS.map((s, i) => (
+                            <div
+                              key={s}
+                              className={`dash-step-pill ${i < idx ? 'is-done' : i === idx ? 'is-current' : ''}`}
+                            >
+                              <i
+                                className={`fa-solid ${
+                                  i < idx ? 'fa-circle-check' : i === idx ? 'fa-spinner' : 'fa-circle'
+                                }`}
+                                style={{ fontSize: '.76rem' }}
+                              />
+                              <span>{s}</span>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="summary-line" style={{ paddingTop: 10, borderTop: '1px solid #f1f5f9', margin: 0 }}>
+                          <span>Tarif estimé</span>
+                          <strong style={{ fontVariantNumeric: 'tabular-nums' }}>{fmtPrice(o.estimated_price || 0)}</strong>
+                        </div>
+                        {renderDeliveredFiles(o)}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            )}
+
+            {/* FAVORIS */}
+            {panel === 'favs' && (
+              <div className="dash-card">
+                <div className="dash-card-head">
+                  <div>
+                    <h3>
+                      <i className="fa-regular fa-heart" /> Mes documents favoris
+                    </h3>
+                    <p className="dash-card-sub">{favProducts.length} modèle(s) enregistré(s)</p>
+                  </div>
+                  <Link to="/catalogue" className="btn btn-outline btn-sm">
+                    Explorer le catalogue
+                  </Link>
+                </div>
+                {favProducts.length ? (
+                  <div className="products-grid">
+                    {favProducts.map(p => (
+                      <ProductCard key={p.id} product={p} />
+                    ))}
+                  </div>
+                ) : (
+                  <div className="empty-state">
+                    <i className="fa-regular fa-heart" />
+                    Aucun favori. Cliquez sur le cœur d&apos;un document pour l&apos;ajouter ici.
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* NOTIFICATIONS */}
+            {panel === 'notifs' && (
+              <div className="dash-card">
+                <div className="dash-card-head">
+                  <div>
+                    <h3>
+                      <i className="fa-regular fa-bell" /> Mes notifications
+                    </h3>
+                    <p className="dash-card-sub">{unreadNotifs} non lue(s)</p>
+                  </div>
+                  {unreadNotifs > 0 && (
+                    <button type="button" className="btn btn-outline btn-sm" onClick={handleMarkAllNotifsRead}>
+                      <i className="fa-solid fa-check-double" /> Tout marquer lu
+                    </button>
+                  )}
+                </div>
+                {myNotifs.length ? (
+                  myNotifs.map(n => (
+                    <div key={n.id} className="dash-feed-row" style={{ alignItems: 'flex-start', opacity: n.read ? 0.68 : 1 }}>
+                      <span className="dash-feed-ico">
+                        <i className={`fa-solid ${n.read ? 'fa-envelope-open' : 'fa-envelope'}`} />
+                      </span>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <strong style={{ display: 'block', fontSize: '.91rem' }}>{n.title}</strong>
+                        <p style={{ margin: '3px 0', fontSize: '.86rem', color: '#64748b' }}>{n.message}</p>
+                        <small style={{ color: '#64748b', fontSize: '.76rem' }}>
+                          {n.created_ts ? new Date(n.created_ts).toLocaleString('fr-FR') : ''}
+                        </small>
+                      </div>
+                      {!n.read && (
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          onClick={async () => {
+                            await Notify.markRead(n.id);
+                            setMyNotifs(prev => prev.map(x => (x.id === n.id ? { ...x, read: true } : x)));
+                          }}
+                        >
+                          Marquer lu
+                        </button>
+                      )}
+                    </div>
+                  ))
+                ) : (
+                  <div className="empty-state">
+                    <i className="fa-regular fa-bell" />
+                    Aucune notification.
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* MESSAGES */}
+            {panel === 'messages' && (
+              <>
+                <div className="dash-card">
+                  <div className="dash-card-head">
+                    <div>
+                      <h3>
+                        <i className="fa-regular fa-envelope" /> Envoyer un message au support
+                      </h3>
+                      <p className="dash-card-sub">Réponse sous 24 h ouvrées par un conseiller</p>
+                    </div>
+                  </div>
+                  <form onSubmit={handleSupportSubmit}>
+                    <div className="form-group">
+                      <label className="form-label" htmlFor="msg-subject">
+                        Sujet
+                      </label>
+                      <input
+                        className="form-input"
+                        id="msg-subject"
+                        required
+                        placeholder="Ex : Question sur ma commande WM-2026-…"
+                        value={msgSubject}
+                        onChange={e => setMsgSubject(e.target.value)}
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label" htmlFor="msg-body">
+                        Message
+                      </label>
+                      <textarea className="form-textarea" id="msg-body" required value={msgBody} onChange={e => setMsgBody(e.target.value)} />
+                    </div>
+                    <button type="submit" className="btn btn-primary" disabled={sendingMsg}>
+                      <i className="fa-regular fa-paper-plane" /> Envoyer
+                    </button>
+                  </form>
+                </div>
+
+                <div className="dash-card">
+                  <div className="dash-card-head">
+                    <div>
+                      <h3>
+                        <i className="fa-regular fa-comments" /> Historique de mes échanges
+                      </h3>
+                      <p className="dash-card-sub">{myMessages.length} conversation(s)</p>
+                    </div>
+                  </div>
+                  {!myMessages.length ? (
+                    <div className="empty-state">
+                      <i className="fa-regular fa-comments" />
+                      Aucun échange pour le moment. Utilisez le formulaire ci-dessus pour contacter le support.
+                    </div>
+                  ) : (
+                    myMessages.map(m => {
+                      const replies = myReplies
+                        .filter(r => r.message_id === m.id)
+                        .sort((a, b) => (a.created_ts || 0) - (b.created_ts || 0));
+                      const archived = m.status === 'archivé';
+                      const fmtD = (ts?: number) =>
+                        ts
+                          ? new Date(ts).toLocaleString('fr-FR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
+                          : '';
+                      return (
+                        <div key={m.id} className="dash-order-block">
+                          <div
+                            style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              flexWrap: 'wrap',
+                              gap: 8,
                               marginBottom: 10
                             }}
                           >
-                            <div>
-                              <strong style={{ fontSize: '.98rem', color: 'var(--primary-dark)' }}>{o.order_number}</strong>
-                              <span style={{ color: 'var(--text-muted)', fontSize: '.82rem', marginLeft: 10 }}>
-                                {o.created_at ? new Date(o.created_at).toLocaleDateString('fr-FR') : '—'}
-                              </span>
-                            </div>
-                            <span style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-                              {statusIndicator(o.status)}
-                              <strong style={{ fontVariantNumeric: 'tabular-nums' }}>{fmtPrice(o.total || 0)}</strong>
+                            <strong style={{ fontSize: '.94rem', color: '#0f172a' }}>
+                              <i className="fa-regular fa-envelope" style={{ color: '#2563eb' }} /> {m.subject || 'Sans sujet'}
+                            </strong>
+                            <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                              {statusIndicator(m.status || 'nouveau')}
+                              <small style={{ color: '#64748b' }}>{fmtD(m.created_at)}</small>
                             </span>
                           </div>
-                          {items.map((it: { title?: string; qty?: number }, idx: number) => (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                             <div
-                              key={idx}
                               style={{
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                alignItems: 'center',
-                                flexWrap: 'wrap',
-                                gap: 10,
-                                padding: '9px 0',
-                                borderTop: '1px solid #f1f5f9',
-                                fontSize: '.89rem'
+                                alignSelf: 'flex-end',
+                                maxWidth: '85%',
+                                background: '#2563eb',
+                                color: '#fff',
+                                padding: '10px 14px',
+                                borderRadius: '14px 14px 4px 14px',
+                                fontSize: '.88rem'
                               }}
                             >
-                              <span style={{ flex: 1, minWidth: 180 }}>
-                                {it.title} × {it.qty}
-                              </span>
-                              {o.status === 'payée' ? (
-                                <button
-                                  type="button"
-                                  className="btn btn-primary btn-sm"
-                                  onClick={() =>
-                                    toast(
-                                      `Démonstration : en production, le fichier « ${String(it.title).slice(0, 30)}… » serait téléchargé via un lien sécurisé.`,
-                                      'info'
-                                    )
-                                  }
+                              {m.message}
+                            </div>
+                            {replies.map(r =>
+                              r.sender === 'admin' ? (
+                                <div
+                                  key={r.id}
+                                  style={{
+                                    alignSelf: 'flex-start',
+                                    maxWidth: '85%',
+                                    background: '#f8fafc',
+                                    border: '1px solid #e2e8f0',
+                                    padding: '10px 14px',
+                                    borderRadius: '14px 14px 14px 4px',
+                                    fontSize: '.88rem'
+                                  }}
                                 >
-                                  <i className="fa-solid fa-download" /> Télécharger
-                                </button>
+                                  <b style={{ fontSize: '.78rem', color: '#2563eb' }}>
+                                    <i className="fa-solid fa-headset" /> {r.sender_name || 'Support WEMANTCHE REDACTION'}
+                                  </b>
+                                  <br />
+                                  {r.body}
+                                  <div style={{ fontSize: '.72rem', color: '#64748b', marginTop: 4 }}>{fmtD(r.created_ts)}</div>
+                                </div>
                               ) : (
-                                <span className="dash-status is-warning">En attente de paiement</span>
-                              )}
-                            </div>
-                          ))}
-                          {renderDeliveredFiles(o)}
+                                <div
+                                  key={r.id}
+                                  style={{
+                                    alignSelf: 'flex-end',
+                                    maxWidth: '85%',
+                                    background: '#2563eb',
+                                    color: '#fff',
+                                    padding: '10px 14px',
+                                    borderRadius: '14px 14px 4px 14px',
+                                    fontSize: '.88rem'
+                                  }}
+                                >
+                                  {r.body}
+                                  <div style={{ fontSize: '.72rem', opacity: 0.8, marginTop: 4 }}>{fmtD(r.created_ts)}</div>
+                                </div>
+                              )
+                            )}
+                          </div>
+                          {!replies.length && (
+                            <small style={{ color: '#64748b', display: 'block', marginTop: 8 }}>
+                              <i className="fa-regular fa-clock" /> En attente de réponse de notre équipe.
+                            </small>
+                          )}
+                          {archived ? (
+                            <small style={{ color: '#64748b', display: 'block', marginTop: 10 }}>
+                              <i className="fa-solid fa-box-archive" /> Conversation archivée — pour poursuivre, envoyez un nouveau message via le
+                              formulaire ci-dessus.
+                            </small>
+                          ) : (
+                            <form onSubmit={e => handleClientReply(m, e)} style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+                              <input
+                                className="form-input"
+                                placeholder="Écrire une réponse…"
+                                required
+                                maxLength={2000}
+                                style={{ flex: 1, padding: '9px 14px', fontSize: '.9rem' }}
+                                aria-label="Votre réponse à cette conversation"
+                                value={replyDrafts[m.id] || ''}
+                                onChange={e => setReplyDrafts(prev => ({ ...prev, [m.id]: e.target.value }))}
+                              />
+                              <button className="btn btn-primary btn-sm" type="submit" aria-label="Envoyer la réponse">
+                                <i className="fa-solid fa-paper-plane" />
+                              </button>
+                            </form>
+                          )}
                         </div>
                       );
                     })
                   )}
                 </div>
-              )}
+              </>
+            )}
 
-              {/* COMMANDES SUR MESURE */}
-              {panel === 'custom' && (
+            {/* PROFIL */}
+            {panel === 'profile' && (
+              <div className="dash-split-2">
                 <div className="dash-card">
                   <div className="dash-card-head">
                     <div>
                       <h3>
-                        <i className="fa-solid fa-wand-magic-sparkles" /> Suivi de mes commandes personnalisées
+                        <i className="fa-regular fa-id-badge" /> Informations personnelles
                       </h3>
-                      <p className="dash-card-sub">Avancement éditorial et remise de vos documents</p>
+                      <p className="dash-card-sub">Coordonnées utilisées pour vos livraisons</p>
                     </div>
-                    <Link to="/commande-sur-mesure" className="btn btn-primary btn-sm">
-                      <i className="fa-solid fa-plus" /> Nouvelle demande
-                    </Link>
                   </div>
-                  {!myCustom.length ? (
-                    <div className="empty-state">
-                      <i className="fa-solid fa-wand-magic-sparkles" />
-                      Aucune commande sur mesure pour le moment.
-                      <br />
-                      <br />
-                      <Link to="/commande-sur-mesure" className="btn btn-primary btn-sm">
-                        Lancer une commande
-                      </Link>
+                  <form onSubmit={handleProfileSave}>
+                    <div className="form-group">
+                      <label className="form-label" htmlFor="prof-name">
+                        Nom complet
+                      </label>
+                      <input className="form-input" id="prof-name" value={profName} onChange={e => setProfName(e.target.value)} />
                     </div>
-                  ) : (
-                    myCustom.map(o => {
-                      const idx = CUSTOM_STEPS.indexOf(o.status);
-                      return (
-                        <div key={o.id} className="dash-order-block">
-                          <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginBottom: 6 }}>
-                            <strong style={{ fontSize: '.98rem', color: 'var(--primary-dark)' }}>
-                              {o.order_number} — {o.doc_type}
-                            </strong>
-                            {statusIndicator(o.status)}
-                          </div>
-                          <p style={{ margin: '0 0 10px', fontSize: '.89rem', color: 'var(--text-muted)' }}>
-                            {o.subject} · {o.pages || '—'} pages · {o.deadline || 'Délai standard'}
-                          </p>
-                          <div className="dash-step-progress" aria-label="Étapes de réalisation">
-                            {CUSTOM_STEPS.map((s, i) => (
-                              <div
-                                key={s}
-                                className={`dash-step-pill ${i < idx ? 'is-done' : i === idx ? 'is-current' : ''}`}
-                              >
-                                <i
-                                  className={`fa-solid ${
-                                    i < idx ? 'fa-circle-check' : i === idx ? 'fa-spinner' : 'fa-circle'
-                                  }`}
-                                  style={{ fontSize: '.76rem' }}
-                                />
-                                <span>{s}</span>
-                              </div>
-                            ))}
-                          </div>
-                          <div className="summary-line" style={{ paddingTop: 10, borderTop: '1px solid #f1f5f9', margin: 0 }}>
-                            <span>Tarif estimé</span>
-                            <strong style={{ fontVariantNumeric: 'tabular-nums' }}>{fmtPrice(o.estimated_price || 0)}</strong>
-                          </div>
-                          {renderDeliveredFiles(o)}
-                        </div>
-                      );
-                    })
-                  )}
+                    <div className="form-group">
+                      <label className="form-label" htmlFor="prof-email">
+                        Email
+                      </label>
+                      <input className="form-input" type="email" id="prof-email" value={profile.email} readOnly />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label" htmlFor="prof-phone">
+                        Téléphone / WhatsApp
+                      </label>
+                      <input className="form-input" type="tel" id="prof-phone" value={profPhone} onChange={e => setProfPhone(e.target.value)} />
+                    </div>
+                    <button type="submit" className="btn btn-primary">
+                      <i className="fa-regular fa-floppy-disk" /> Enregistrer
+                    </button>
+                  </form>
                 </div>
-              )}
 
-              {/* FAVORIS */}
-              {panel === 'favs' && (
                 <div className="dash-card">
                   <div className="dash-card-head">
                     <div>
                       <h3>
-                        <i className="fa-regular fa-heart" /> Mes documents favoris
+                        <i className="fa-solid fa-key" /> Sécurité du compte
                       </h3>
-                      <p className="dash-card-sub">{favProducts.length} modèle(s) enregistré(s)</p>
+                      <p className="dash-card-sub">Mettez à jour votre mot de passe</p>
                     </div>
-                    <Link to="/catalogue" className="btn btn-outline btn-sm">
-                      Explorer le catalogue
-                    </Link>
                   </div>
-                  {favProducts.length ? (
-                    <div className="products-grid">
-                      {favProducts.map(p => (
-                        <ProductCard key={p.id} product={p} />
-                      ))}
+                  <form onSubmit={handlePasswordSave}>
+                    <div className="form-group">
+                      <label className="form-label" htmlFor="pw-current">
+                        Mot de passe actuel
+                      </label>
+                      <input
+                        className="form-input"
+                        type="password"
+                        id="pw-current"
+                        required
+                        autoComplete="current-password"
+                        value={pwCurrent}
+                        onChange={e => setPwCurrent(e.target.value)}
+                      />
                     </div>
-                  ) : (
-                    <div className="empty-state">
-                      <i className="fa-regular fa-heart" />
-                      Aucun favori. Cliquez sur le cœur d&apos;un document pour l&apos;ajouter ici.
+                    <div className="form-group">
+                      <label className="form-label" htmlFor="pw-next">
+                        Nouveau mot de passe
+                      </label>
+                      <input
+                        className="form-input"
+                        type="password"
+                        id="pw-next"
+                        required
+                        minLength={6}
+                        autoComplete="new-password"
+                        value={pwNext}
+                        onChange={e => setPwNext(e.target.value)}
+                      />
                     </div>
-                  )}
+                    <button type="submit" className="btn btn-outline">
+                      <i className="fa-solid fa-key" /> Mettre à jour
+                    </button>
+                  </form>
                 </div>
-              )}
-
-              {/* NOTIFICATIONS */}
-              {panel === 'notifs' && (
-                <div className="dash-card">
-                  <div className="dash-card-head">
-                    <div>
-                      <h3>
-                        <i className="fa-regular fa-bell" /> Mes notifications
-                      </h3>
-                      <p className="dash-card-sub">{unreadNotifs} non lue(s)</p>
-                    </div>
-                    {unreadNotifs > 0 && (
-                      <button type="button" className="btn btn-outline btn-sm" onClick={handleMarkAllNotifsRead}>
-                        <i className="fa-solid fa-check-double" /> Tout marquer lu
-                      </button>
-                    )}
-                  </div>
-                  {myNotifs.length ? (
-                    myNotifs.map(n => (
-                      <div key={n.id} className="dash-feed-row" style={{ alignItems: 'flex-start', opacity: n.read ? 0.68 : 1 }}>
-                        <span className="dash-feed-ico">
-                          <i className={`fa-solid ${n.read ? 'fa-envelope-open' : 'fa-envelope'}`} />
-                        </span>
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <strong style={{ display: 'block', fontSize: '.91rem' }}>{n.title}</strong>
-                          <p style={{ margin: '3px 0', fontSize: '.86rem', color: 'var(--text-muted)' }}>{n.message}</p>
-                          <small style={{ color: 'var(--text-muted)', fontSize: '.76rem' }}>
-                            {n.created_ts ? new Date(n.created_ts).toLocaleString('fr-FR') : ''}
-                          </small>
-                        </div>
-                        {!n.read && (
-                          <button
-                            type="button"
-                            className="btn btn-outline btn-sm"
-                            onClick={async () => {
-                              await Notify.markRead(n.id);
-                              setMyNotifs(prev => prev.map(x => (x.id === n.id ? { ...x, read: true } : x)));
-                            }}
-                          >
-                            Marquer lu
-                          </button>
-                        )}
-                      </div>
-                    ))
-                  ) : (
-                    <div className="empty-state">
-                      <i className="fa-regular fa-bell" />
-                      Aucune notification.
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* MESSAGES */}
-              {panel === 'messages' && (
-                <>
-                  <div className="dash-card">
-                    <div className="dash-card-head">
-                      <div>
-                        <h3>
-                          <i className="fa-regular fa-envelope" /> Envoyer un message au support
-                        </h3>
-                        <p className="dash-card-sub">Réponse sous 24 h ouvrées par un conseiller</p>
-                      </div>
-                    </div>
-                    <form onSubmit={handleSupportSubmit}>
-                      <div className="form-group">
-                        <label className="form-label" htmlFor="msg-subject">
-                          Sujet
-                        </label>
-                        <input
-                          className="form-input"
-                          id="msg-subject"
-                          required
-                          placeholder="Ex : Question sur ma commande WM-2026-…"
-                          value={msgSubject}
-                          onChange={e => setMsgSubject(e.target.value)}
-                        />
-                      </div>
-                      <div className="form-group">
-                        <label className="form-label" htmlFor="msg-body">
-                          Message
-                        </label>
-                        <textarea className="form-textarea" id="msg-body" required value={msgBody} onChange={e => setMsgBody(e.target.value)} />
-                      </div>
-                      <button type="submit" className="btn btn-primary" disabled={sendingMsg}>
-                        <i className="fa-regular fa-paper-plane" /> Envoyer
-                      </button>
-                    </form>
-                  </div>
-
-                  <div className="dash-card">
-                    <div className="dash-card-head">
-                      <div>
-                        <h3>
-                          <i className="fa-regular fa-comments" /> Historique de mes échanges
-                        </h3>
-                        <p className="dash-card-sub">{myMessages.length} conversation(s)</p>
-                      </div>
-                    </div>
-                    {!myMessages.length ? (
-                      <div className="empty-state">
-                        <i className="fa-regular fa-comments" />
-                        Aucun échange pour le moment. Utilisez le formulaire ci-dessus pour contacter le support.
-                      </div>
-                    ) : (
-                      myMessages.map(m => {
-                        const replies = myReplies
-                          .filter(r => r.message_id === m.id)
-                          .sort((a, b) => (a.created_ts || 0) - (b.created_ts || 0));
-                        const archived = m.status === 'archivé';
-                        const fmtD = (ts?: number) =>
-                          ts
-                            ? new Date(ts).toLocaleString('fr-FR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
-                            : '';
-                        return (
-                          <div key={m.id} className="dash-order-block">
-                            <div
-                              style={{
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                alignItems: 'center',
-                                flexWrap: 'wrap',
-                                gap: 8,
-                                marginBottom: 10
-                              }}
-                            >
-                              <strong style={{ fontSize: '.94rem', color: 'var(--primary-dark)' }}>
-                                <i className="fa-regular fa-envelope" style={{ color: 'var(--primary)' }} /> {m.subject || 'Sans sujet'}
-                              </strong>
-                              <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                                {statusIndicator(m.status || 'nouveau')}
-                                <small style={{ color: 'var(--text-muted)' }}>{fmtD(m.created_at)}</small>
-                              </span>
-                            </div>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                              <div
-                                style={{
-                                  alignSelf: 'flex-end',
-                                  maxWidth: '85%',
-                                  background: 'var(--primary)',
-                                  color: '#fff',
-                                  padding: '10px 14px',
-                                  borderRadius: '14px 14px 4px 14px',
-                                  fontSize: '.88rem'
-                                }}
-                              >
-                                {m.message}
-                              </div>
-                              {replies.map(r =>
-                                r.sender === 'admin' ? (
-                                  <div
-                                    key={r.id}
-                                    style={{
-                                      alignSelf: 'flex-start',
-                                      maxWidth: '85%',
-                                      background: '#f8fafc',
-                                      border: '1px solid var(--border)',
-                                      padding: '10px 14px',
-                                      borderRadius: '14px 14px 14px 4px',
-                                      fontSize: '.88rem'
-                                    }}
-                                  >
-                                    <b style={{ fontSize: '.78rem', color: 'var(--primary)' }}>
-                                      <i className="fa-solid fa-headset" /> {r.sender_name || 'Support WEMANTCHE REDACTION'}
-                                    </b>
-                                    <br />
-                                    {r.body}
-                                    <div style={{ fontSize: '.72rem', color: 'var(--text-muted)', marginTop: 4 }}>{fmtD(r.created_ts)}</div>
-                                  </div>
-                                ) : (
-                                  <div
-                                    key={r.id}
-                                    style={{
-                                      alignSelf: 'flex-end',
-                                      maxWidth: '85%',
-                                      background: 'var(--primary)',
-                                      color: '#fff',
-                                      padding: '10px 14px',
-                                      borderRadius: '14px 14px 4px 14px',
-                                      fontSize: '.88rem'
-                                    }}
-                                  >
-                                    {r.body}
-                                    <div style={{ fontSize: '.72rem', opacity: 0.8, marginTop: 4 }}>{fmtD(r.created_ts)}</div>
-                                  </div>
-                                )
-                              )}
-                            </div>
-                            {!replies.length && (
-                              <small style={{ color: 'var(--text-muted)', display: 'block', marginTop: 8 }}>
-                                <i className="fa-regular fa-clock" /> En attente de réponse de notre équipe.
-                              </small>
-                            )}
-                            {archived ? (
-                              <small style={{ color: 'var(--text-muted)', display: 'block', marginTop: 10 }}>
-                                <i className="fa-solid fa-box-archive" /> Conversation archivée — pour poursuivre, envoyez un nouveau message via le
-                                formulaire ci-dessus.
-                              </small>
-                            ) : (
-                              <form onSubmit={e => handleClientReply(m, e)} style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-                                <input
-                                  className="form-input"
-                                  placeholder="Écrire une réponse…"
-                                  required
-                                  maxLength={2000}
-                                  style={{ flex: 1, padding: '9px 14px', fontSize: '.9rem' }}
-                                  aria-label="Votre réponse à cette conversation"
-                                  value={replyDrafts[m.id] || ''}
-                                  onChange={e => setReplyDrafts(prev => ({ ...prev, [m.id]: e.target.value }))}
-                                />
-                                <button className="btn btn-primary btn-sm" type="submit" aria-label="Envoyer la réponse">
-                                  <i className="fa-solid fa-paper-plane" />
-                                </button>
-                              </form>
-                            )}
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-                </>
-              )}
-
-              {/* PROFIL */}
-              {panel === 'profile' && (
-                <div className="dash-split-2">
-                  <div className="dash-card">
-                    <div className="dash-card-head">
-                      <div>
-                        <h3>
-                          <i className="fa-regular fa-id-badge" /> Informations personnelles
-                        </h3>
-                        <p className="dash-card-sub">Coordonnées utilisées pour vos livraisons</p>
-                      </div>
-                    </div>
-                    <form onSubmit={handleProfileSave}>
-                      <div className="form-group">
-                        <label className="form-label" htmlFor="prof-name">
-                          Nom complet
-                        </label>
-                        <input className="form-input" id="prof-name" value={profName} onChange={e => setProfName(e.target.value)} />
-                      </div>
-                      <div className="form-group">
-                        <label className="form-label" htmlFor="prof-email">
-                          Email
-                        </label>
-                        <input className="form-input" type="email" id="prof-email" value={profile.email} readOnly />
-                      </div>
-                      <div className="form-group">
-                        <label className="form-label" htmlFor="prof-phone">
-                          Téléphone / WhatsApp
-                        </label>
-                        <input className="form-input" type="tel" id="prof-phone" value={profPhone} onChange={e => setProfPhone(e.target.value)} />
-                      </div>
-                      <button type="submit" className="btn btn-primary">
-                        <i className="fa-regular fa-floppy-disk" /> Enregistrer
-                      </button>
-                    </form>
-                  </div>
-
-                  <div className="dash-card">
-                    <div className="dash-card-head">
-                      <div>
-                        <h3>
-                          <i className="fa-solid fa-key" /> Sécurité du compte
-                        </h3>
-                        <p className="dash-card-sub">Mettez à jour votre mot de passe</p>
-                      </div>
-                    </div>
-                    <form onSubmit={handlePasswordSave}>
-                      <div className="form-group">
-                        <label className="form-label" htmlFor="pw-current">
-                          Mot de passe actuel
-                        </label>
-                        <input
-                          className="form-input"
-                          type="password"
-                          id="pw-current"
-                          required
-                          autoComplete="current-password"
-                          value={pwCurrent}
-                          onChange={e => setPwCurrent(e.target.value)}
-                        />
-                      </div>
-                      <div className="form-group">
-                        <label className="form-label" htmlFor="pw-next">
-                          Nouveau mot de passe
-                        </label>
-                        <input
-                          className="form-input"
-                          type="password"
-                          id="pw-next"
-                          required
-                          minLength={6}
-                          autoComplete="new-password"
-                          value={pwNext}
-                          onChange={e => setPwNext(e.target.value)}
-                        />
-                      </div>
-                      <button type="submit" className="btn btn-outline">
-                        <i className="fa-solid fa-key" /> Mettre à jour
-                      </button>
-                    </form>
-                  </div>
-                </div>
-              )}
-            </section>
-          </main>
-        </div>
+              </div>
+            )}
+          </section>
+        </main>
       </div>
-    </Layout>
+    </div>
   );
 }

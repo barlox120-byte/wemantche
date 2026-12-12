@@ -9,17 +9,25 @@ import { Magnet } from '../components/reactbits/Magnet';
 import { SpotlightTiltCard } from '../components/reactbits/SpotlightTiltCard';
 import { API, Store } from '../lib/api';
 import heroStudentImg from '../assets/images/hero_wemantche_student_1796904243842.jpg';
-import bannerCampusImg from '../assets/images/banner_wemantche_campus_1796904262936.jpg';
 import ctaWriterImg from '../assets/images/cta_wemantche_writer_1796906242172.jpg';
 import { SITE_DOC_TYPES } from '../data/configuratorData';
 import type { Product, Testimonial } from '../types';
 
 
+const HIDDEN_KICKER_IDS = new Set([
+  'dt-expose',
+  'dt-mini-memoire',
+  'dt-memoire',
+  'dt-these',
+  'dt-etude',
+  'dt-projet'
+]);
+
 export default function HomePage() {
   const navigate = useNavigate();
   const prefersReducedMotion = useReducedMotion();
   const [products, setProducts] = useState<Product[]>([]);
-  const docTypes = SITE_DOC_TYPES;
+  const docTypes = SITE_DOC_TYPES.filter(dt => dt.id !== 'dt-autre');
   const [testimonials, setTestimonials] = useState<Testimonial[]>([]);
   const [heroPhotoFailed, setHeroPhotoFailed] = useState(false);
   const [bannerPhotoFailed, setBannerPhotoFailed] = useState(false);
@@ -252,7 +260,7 @@ export default function HomePage() {
             <div className="showcase-banner-media">
               {!bannerPhotoFailed ? (
                 <img
-                  src={bannerCampusImg}
+                  src="/assets/aistudio/image_ba123fb6.png"
                   alt="Étudiants et jeunes professionnels collaborant en plein air sur leurs projets"
                   referrerPolicy="no-referrer"
                   onError={() => setBannerPhotoFailed(true)}
@@ -374,7 +382,7 @@ export default function HomePage() {
               <>
                 <div className="cat-showcase-grid">
                   {activeDocTypes.map((dt, idx) => (
-                    <DocTypeShowcaseCard key={dt.id} docType={dt} index={idx} />
+                    <DocTypeShowcaseCard key={dt.id} docType={dt} index={idx} hideKicker={HIDDEN_KICKER_IDS.has(dt.id)} />
                   ))}
                 </div>
 
@@ -393,7 +401,7 @@ export default function HomePage() {
                     }}
                   >
                     {activeDocTypes.map((dt, idx) => (
-                      <DocTypeShowcaseCard key={`mob-${dt.id}`} docType={dt} index={idx} />
+                      <DocTypeShowcaseCard key={`mob-${dt.id}`} docType={dt} index={idx} hideKicker={HIDDEN_KICKER_IDS.has(dt.id)} />
                     ))}
                   </div>
                 </div>
