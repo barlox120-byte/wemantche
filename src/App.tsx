@@ -5,6 +5,7 @@
 import { Suspense, lazy, useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AppProvider } from './context/AppContext';
+import { warmSiteImages } from './lib/prefetch';
 import HomePage from './pages/HomePage';
 
 const AdminLoginPage = lazy(() => import('./pages/AdminLoginPage'));
@@ -56,6 +57,10 @@ function ScrollToTop() {
 }
 
 export default function App() {
+  useEffect(() => {
+    warmSiteImages();
+  }, []);
+
   return (
     <AppProvider>
       <BrowserRouter>

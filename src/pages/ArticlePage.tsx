@@ -78,7 +78,7 @@ export default function ArticlePage() {
               {Array.isArray(post.gallery) && post.gallery.length > 0 && (
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(220px,1fr))', gap: 12, marginTop: 24 }}>
                   {post.gallery.map((g, i) => (
-                    <img key={i} src={g} alt="" loading="lazy" decoding="async" style={{ width: '100%', height: 150, objectFit: 'cover', borderRadius: 12 }} />
+                    <img key={i} src={g} alt="" loading="eager" decoding="async" style={{ width: '100%', height: 150, objectFit: 'cover', borderRadius: 12 }} />
                   ))}
                 </div>
               )}

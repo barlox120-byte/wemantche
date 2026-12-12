@@ -592,7 +592,9 @@ export default function HomePage() {
                           <img
                             src={t.photo}
                             alt={`Photo de ${t.name}`}
-                            loading="lazy"
+                            width={46}
+                            height={46}
+                            loading="eager"
                             decoding="async"
                             style={{ width: 46, height: 46, borderRadius: '50%', objectFit: 'cover', border: '2px solid var(--primary)' }}
                           />

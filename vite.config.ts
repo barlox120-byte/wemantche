@@ -27,6 +27,41 @@ export default defineConfig(() => {
           }
         },
       },
+      {
+        name: 'preload-critical-webp-images',
+        apply: 'build',
+        transformIndexHtml(html, ctx) {
+          if (!ctx.bundle) return html;
+          const tags: Array<{ tag: string; attrs: Record<string, string>; injectTo: 'head' }> = [];
+          for (const fileName of Object.keys(ctx.bundle)) {
+            if (/assets\/hero_wemantche_student_.*\.webp$/i.test(fileName)) {
+              tags.push({
+                tag: 'link',
+                attrs: {
+                  rel: 'preload',
+                  as: 'image',
+                  href: '/' + fileName,
+                  type: 'image/webp',
+                  fetchpriority: 'high',
+                },
+                injectTo: 'head',
+              });
+            } else if (/assets\/contact_blue_handset_.*\.webp$/i.test(fileName)) {
+              tags.push({
+                tag: 'link',
+                attrs: {
+                  rel: 'prefetch',
+                  as: 'image',
+                  href: '/' + fileName,
+                  type: 'image/webp',
+                },
+                injectTo: 'head',
+              });
+            }
+          }
+          return { html, tags };
+        },
+      },
     ],
     resolve: {
       alias: {
