@@ -343,7 +343,7 @@ export default function CataloguePage() {
                   Erreur de chargement du catalogue.
                 </div>
               ) : pageItems.length ? (
-                pageItems.map(p => <ProductCard key={p.id} product={p} />)
+                pageItems.map((p, idx) => <ProductCard key={p.id} product={p} priority={idx < 6} />)
               ) : (
                 <div className="empty-state" style={{ gridColumn: '1/-1' }}>
                   <i className="fa-regular fa-folder-open" />

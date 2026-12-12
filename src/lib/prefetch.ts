@@ -29,3 +29,15 @@ export function prefetchRoute(to: string): void {
     }
   }
 }
+
+const prefetchedImages = new Set<string>();
+
+export function prefetchImage(url?: string): void {
+  const src = String(url || '').trim();
+  if (!src || src.startsWith('data:') || prefetchedImages.has(src)) return;
+  if (typeof Image === 'undefined') return;
+  prefetchedImages.add(src);
+  const img = new Image();
+  img.decoding = 'async';
+  img.src = src;
+}

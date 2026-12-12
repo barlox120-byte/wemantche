@@ -154,12 +154,16 @@ export const FileKit = {
     fileName: string
   ): Promise<UploadedFileResult> {
     const blob = this.dataUrlToBlob(dataUrl);
-    return this.uploadFile(blob, folder, fileName);
+    const adjustedName =
+      blob.type === 'image/webp' && /\.(jpe?g|png)$/i.test(fileName)
+        ? fileName.replace(/\.(jpe?g|png)$/i, '.webp')
+        : fileName;
+    return this.uploadFile(blob, folder, adjustedName);
   },
 
   async compressImage(
     file: File,
-    { maxW = 1200, maxH = 900, quality = 0.82, ratio = null }: { maxW?: number; maxH?: number; quality?: number; ratio?: number | null } = {}
+    { maxW = 1080, maxH = 810, quality = 0.8, ratio = null }: { maxW?: number; maxH?: number; quality?: number; ratio?: number | null } = {}
   ): Promise<string> {
     if (this.ext(file.name) === 'svg') return this.readAsDataURL(file);
     const dataUrl = await this.readAsDataURL(file);
@@ -196,11 +200,15 @@ export const FileKit = {
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
     }
+    const webpUrl = canvas.toDataURL('image/webp', quality);
+    if (webpUrl.startsWith('data:image/webp')) {
+      return webpUrl;
+    }
     return canvas.toDataURL('image/jpeg', quality);
   },
 
   async makeThumbnail(file: File): Promise<string> {
-    return this.compressImage(file, { maxW: 320, maxH: 240, quality: 0.7, ratio: 4 / 3 });
+    return this.compressImage(file, { maxW: 360, maxH: 270, quality: 0.72, ratio: 4 / 3 });
   },
 
   download(urlOrDataUrl: string, fileName: string) {

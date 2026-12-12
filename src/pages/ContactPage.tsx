@@ -5,6 +5,7 @@ import { useApp } from '../context/AppContext';
 import { API } from '../lib/api';
 import { Notify } from '../lib/files';
 import contactBlueHandsetImg from '../assets/images/contact_blue_handset_1796907233925.jpg';
+import contactBlueHandsetWebp from '../assets/images/contact_blue_handset_1796907233925.webp';
 
 const FAQS = [
   {
@@ -88,19 +89,36 @@ export default function ContactPage() {
         {/* HERO CONTACT DIRECTEMENT SUR LA PAGE */}
         <section className="contact-stage-band" aria-label="Formulaire de contact WEMANTCHE REDACTION">
           {/* Visuel studio plein écran (bureau/tablette) */}
-          <img
-            src={contactBlueHandsetImg}
-            alt="Combiné téléphonique bleu posé sur bureau"
-            className="contact-paper-bg"
-            fetchPriority="high"
-            decoding="async"
-          />
+          <picture className="contact-paper-bg">
+            <source srcSet={contactBlueHandsetWebp} type="image/webp" />
+            <img
+              src={contactBlueHandsetImg}
+              alt="Combiné téléphonique bleu posé sur bureau"
+              className="contact-paper-bg"
+              width={1376}
+              height={768}
+              loading="eager"
+              fetchPriority="high"
+              decoding="sync"
+            />
+          </picture>
 
           <div className="contact-stage-container">
             <div className="contact-paper-card">
               {/* Visuel dédié mobile */}
               <div className="contact-paper-mobile-visual" aria-hidden="true">
-                <img src={contactBlueHandsetImg} alt="" decoding="async" />
+                <picture style={{ display: 'block', width: '100%', height: '100%' }}>
+                  <source srcSet={contactBlueHandsetWebp} type="image/webp" />
+                  <img
+                    src={contactBlueHandsetImg}
+                    alt=""
+                    width={1376}
+                    height={768}
+                    loading="eager"
+                    fetchPriority="high"
+                    decoding="sync"
+                  />
+                </picture>
               </div>
 
               <div className="contact-paper-spacer" aria-hidden="true" />

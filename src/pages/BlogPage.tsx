@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Layout } from '../components/Layout';
 import { API } from '../lib/api';
+import { prefetchImage, prefetchRoute } from '../lib/prefetch';
 import type { BlogPost } from '../types';
 
 export default function BlogPage() {
@@ -75,11 +76,26 @@ export default function BlogPage() {
               Erreur de chargement.
             </div>
           ) : visiblePosts.length ? (
-            visiblePosts.map(p => (
+            visiblePosts.map((p, idx) => (
               <article key={p.id} className="card blog-card">
-                <Link to={`/article?slug=${encodeURIComponent(p.slug)}`} className={`blog-thumb grad-${p.color || 'indigo'}`} aria-hidden="true">
+                <Link
+                  to={`/article?slug=${encodeURIComponent(p.slug)}`}
+                  className={`blog-thumb grad-${p.color || 'indigo'}`}
+                  aria-hidden="true"
+                  onMouseEnter={() => {
+                    prefetchRoute('/article');
+                    prefetchImage(p.image_url);
+                  }}
+                >
                   {p.image_url ? (
-                    <img src={p.image_url} alt="" loading="lazy" decoding="async" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    <img
+                      src={p.image_url}
+                      alt=""
+                      loading={idx < 6 ? 'eager' : 'lazy'}
+                      fetchPriority={idx < 3 ? 'high' : 'auto'}
+                      decoding="async"
+                      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                    />
                   ) : (
                     <i className={`fa-solid ${p.icon || 'fa-newspaper'}`} />
                   )}

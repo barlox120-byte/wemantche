@@ -68,7 +68,9 @@ export default function ArticlePage() {
                 <img
                   src={post.image_url}
                   alt={post.title}
-                  decoding="async"
+                  loading="eager"
+                  fetchPriority="high"
+                  decoding="sync"
                   style={{ width: '100%', maxHeight: 380, objectFit: 'cover', borderRadius: 16, marginBottom: 24 }}
                 />
               )}

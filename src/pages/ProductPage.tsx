@@ -5,6 +5,7 @@ import { useApp } from '../context/AppContext';
 import { API, fmtPrice, Store } from '../lib/api';
 import { Auth } from '../lib/auth';
 import { FileKit, Notify } from '../lib/files';
+import { prefetchImage } from '../lib/prefetch';
 import type { Product, ProductFile, Review } from '../types';
 
 export default function ProductPage() {
@@ -180,6 +181,7 @@ export default function ProductPage() {
   const pricing = getProductPricing(p);
   const hasPromo = pricing.hasPromo;
   const gallery = [p.image_url, ...(Array.isArray(p.gallery) ? p.gallery : [])].filter(Boolean) as string[];
+  gallery.slice(1, 6).forEach(src => prefetchImage(src));
 
   return (
     <Layout>
@@ -214,7 +216,10 @@ export default function ProductPage() {
                 <img
                   src={gallery[activeImgIdx] || gallery[0]}
                   alt={p.title}
-                  decoding="async"
+                  loading="eager"
+                  fetchPriority="high"
+                  decoding="sync"
+                  referrerPolicy="no-referrer"
                   style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }}
                 />
               ) : (

@@ -4,7 +4,7 @@ import { Send } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { fmtPrice } from '../lib/api';
 import { Auth } from '../lib/auth';
-import { prefetchRoute } from '../lib/prefetch';
+import { prefetchImage, prefetchRoute } from '../lib/prefetch';
 import type { Product } from '../types';
 
 const NAV_LINKS = [
@@ -52,7 +52,17 @@ export function SiteHeader() {
       <div className="header-inner">
         <Link to="/" className="logo" aria-label="WEMANTCHE REDACTION - Accueil">
           <span className="logo-badge">
-            <img src="/assets/aistudio/logo_804242b8.jpg" alt="Logo WEMANTCHE REDACTION" decoding="async" />
+            <picture style={{ width: '100%', height: '100%', display: 'block' }}>
+              <source srcSet="/assets/aistudio/logo_804242b8.webp" type="image/webp" />
+              <img
+                src="/assets/aistudio/logo_804242b8.jpg"
+                alt="Logo WEMANTCHE REDACTION"
+                width={38}
+                height={38}
+                loading="eager"
+                decoding="async"
+              />
+            </picture>
           </span>
           <span>
             <em>REDACTION</em>
@@ -150,7 +160,17 @@ export function SiteFooter() {
           <div className="footer-brand-col">
             <Link to="/" className="logo footer-brand-logo">
               <span className="logo-badge">
-                <img src="/assets/aistudio/logo_804242b8.jpg" alt="Logo WEMANTCHE REDACTION" loading="lazy" decoding="async" />
+                <picture style={{ width: '100%', height: '100%', display: 'block' }}>
+                  <source srcSet="/assets/aistudio/logo_804242b8.webp" type="image/webp" />
+                  <img
+                    src="/assets/aistudio/logo_804242b8.jpg"
+                    alt="Logo WEMANTCHE REDACTION"
+                    width={38}
+                    height={38}
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </picture>
               </span>
               <span>
                 WEMANTCHE <em>REDACTION</em>
@@ -239,16 +259,22 @@ export function Layout({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function ProductCard({ product: p }: { product: Product }) {
+export function ProductCard({ product: p, priority = false }: { product: Product; priority?: boolean }) {
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
   const { isFav, toggleFav, addToCart, freeDownload, toast, getProductPricing } = useApp();
   const fav = isFav(p.id);
   const pricing = getProductPricing(p);
   const hasPromo = pricing.hasPromo;
+  const thumbSrc = p.image_thumb || p.image_url;
   const sd = (p.short_description || '').trim();
   const shortDesc = sd ? (sd.length > 92 ? sd.slice(0, 92).trimEnd() + '…' : sd) : '';
   const loginRedirectUrl = `/connexion?redirect=${encodeURIComponent(pathname + search)}`;
+
+  const warmProductView = () => {
+    prefetchRoute('/produit');
+    prefetchImage(p.image_url);
+  };
 
   const ensureAuthenticated = (message: string) => {
     if (Auth.session()) return true;
@@ -263,13 +289,15 @@ export function ProductCard({ product: p }: { product: Product }) {
       <Link
         to={`/produit?id=${p.id}`}
         className={`product-thumb grad-${p.color || 'indigo'}`}
-        onMouseEnter={() => prefetchRoute('/produit')}
+        onMouseEnter={warmProductView}
+        onFocus={warmProductView}
       >
-        {p.image_url ? (
+        {thumbSrc ? (
           <img
-            src={p.image_url}
+            src={thumbSrc}
             alt={p.title}
-            loading="lazy"
+            loading={priority ? 'eager' : 'lazy'}
+            fetchPriority={priority ? 'high' : 'auto'}
             decoding="async"
             referrerPolicy="no-referrer"
             style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }}
@@ -307,7 +335,7 @@ export function ProductCard({ product: p }: { product: Product }) {
           <span>{p.level}{p.school_class ? ` (${p.school_class})` : ''}</span>
         </div>
         <h3 className="product-title">
-          <Link to={`/produit?id=${p.id}`} onMouseEnter={() => prefetchRoute('/produit')}>{p.title}</Link>
+          <Link to={`/produit?id=${p.id}`} onMouseEnter={warmProductView} onFocus={warmProductView}>{p.title}</Link>
         </h3>
         {shortDesc && <p className="product-short-desc">{shortDesc}</p>}
         <div className="product-meta">
@@ -336,7 +364,8 @@ export function ProductCard({ product: p }: { product: Product }) {
               to={`/produit?id=${p.id}`}
               aria-label={`Voir les détails de ${p.title}`}
               title="Voir les détails"
-              onMouseEnter={() => prefetchRoute('/produit')}
+              onMouseEnter={warmProductView}
+              onFocus={warmProductView}
             >
               <i className="fa-regular fa-eye" />
             </Link>

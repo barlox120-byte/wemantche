@@ -10,7 +10,9 @@ import { SpotlightTiltCard } from '../components/reactbits/SpotlightTiltCard';
 import { API, Store } from '../lib/api';
 import { prefetchRoute } from '../lib/prefetch';
 import heroStudentImg from '../assets/images/hero_wemantche_student_1796904243842.jpg';
+import heroStudentWebp from '../assets/images/hero_wemantche_student_1796904243842.webp';
 import ctaWriterImg from '../assets/images/cta_wemantche_writer_1796906242172.jpg';
+import ctaWriterWebp from '../assets/images/cta_wemantche_writer_1796906242172.webp';
 import { SITE_DOC_TYPES } from '../data/configuratorData';
 import type { DocType, Product, Testimonial } from '../types';
 
@@ -224,14 +226,20 @@ export default function HomePage() {
               >
                 <div className="hero-photo-frame">
                   {!heroPhotoFailed ? (
-                    <img
-                      src={heroStudentImg}
-                      alt="Jeune diplômée souriante avec tablette et carnet WEMANTCHE REDACTION"
-                      fetchPriority="high"
-                      decoding="async"
-                      referrerPolicy="no-referrer"
-                      onError={() => setHeroPhotoFailed(true)}
-                    />
+                    <picture style={{ display: 'block', width: '100%', height: '100%' }}>
+                      <source srcSet={heroStudentWebp} type="image/webp" />
+                      <img
+                        src={heroStudentImg}
+                        alt="Jeune diplômée souriante avec tablette et carnet WEMANTCHE REDACTION"
+                        width={896}
+                        height={1200}
+                        loading="eager"
+                        fetchPriority="high"
+                        decoding="sync"
+                        referrerPolicy="no-referrer"
+                        onError={() => setHeroPhotoFailed(true)}
+                      />
+                    </picture>
                   ) : (
                     <div className="hero-photo-fallback">
                       <GraduationCap size={48} aria-hidden="true" />
@@ -294,14 +302,20 @@ export default function HomePage() {
           <div className="showcase-banner-outer">
             <div className="showcase-banner-media">
               {!bannerPhotoFailed ? (
-                <img
-                  src="/assets/aistudio/image_ba123fb6.png"
-                  alt="Étudiants et jeunes professionnels collaborant en plein air sur leurs projets"
-                  loading="lazy"
-                  decoding="async"
-                  referrerPolicy="no-referrer"
-                  onError={() => setBannerPhotoFailed(true)}
-                />
+                <picture style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block' }}>
+                  <source srcSet="/assets/aistudio/image_ba123fb6.webp" type="image/webp" />
+                  <img
+                    src="/assets/aistudio/image_ba123fb6.png"
+                    alt="Étudiants et jeunes professionnels collaborant en plein air sur leurs projets"
+                    width={1600}
+                    height={596}
+                    loading="eager"
+                    fetchPriority="high"
+                    decoding="async"
+                    referrerPolicy="no-referrer"
+                    onError={() => setBannerPhotoFailed(true)}
+                  />
+                </picture>
               ) : (
                 <div className="showcase-banner-fallback" aria-hidden="true" />
               )}
@@ -529,7 +543,7 @@ export default function HomePage() {
               </div>
               <div className="products-grid">
                 {recos.map(p => (
-                  <ProductCard key={p.id} product={p} />
+                  <ProductCard key={p.id} product={p} priority />
                 ))}
               </div>
               <div style={{ marginTop: 34, textAlign: 'center' }}>
@@ -617,7 +631,18 @@ export default function HomePage() {
               </svg>
 
               <div className="cta-band-media" aria-hidden="true">
-                <img src={ctaWriterImg} alt="" loading="lazy" decoding="async" />
+                <picture style={{ display: 'block', width: '100%', height: '100%' }}>
+                  <source srcSet={ctaWriterWebp} type="image/webp" />
+                  <img
+                    src={ctaWriterImg}
+                    alt=""
+                    width={1200}
+                    height={896}
+                    loading="eager"
+                    fetchPriority="low"
+                    decoding="async"
+                  />
+                </picture>
               </div>
 
               <div className="cta-band-content">
