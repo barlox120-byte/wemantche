@@ -112,15 +112,15 @@ export default function EspaceClientPage() {
     const email = profile.email.toLowerCase();
 
     Promise.all([
-      API.list<Order>('orders', { limit: 100 }),
-      API.list<CustomOrder>('custom_orders', { limit: 100 }),
-      API.list<Product>('products', { limit: 100 }),
-      API.list<OrderFile>('order_files', { limit: 500 }),
-      API.list<ProductFile>('product_files', { limit: 500 }),
+      API.list<Order>('orders', { limit: 2000 }),
+      API.list<CustomOrder>('custom_orders', { limit: 2000 }),
+      API.list<Product>('products', { limit: 2000 }),
+      API.list<OrderFile>('order_files', { limit: 2000 }),
+      API.list<ProductFile>('product_files', { limit: 2000 }),
       getMaxDownloads(),
       Notify.listFor(profile.email),
-      API.list<Message>('messages', { limit: 100 }),
-      API.list<MessageReply>('message_replies', { limit: 500 })
+      API.list<Message>('messages', { limit: 2000 }),
+      API.list<MessageReply>('message_replies', { limit: 2000 })
     ])
       .then(([ordRes, custRes, prodRes, filesRes, prodFilesRes, maxLimit, notifs, msgRes, repRes]) => {
         const ords = (ordRes.data || [])
@@ -444,8 +444,13 @@ export default function EspaceClientPage() {
     toast(`Téléchargement de « ${String(it.title || 'Document').slice(0, 36)} » lancé.`);
 
     if (prodId && matchedProd) {
-      API.update('products', prodId, { downloads: (matchedProd.downloads || 0) + 1 })
-        .then(() => setProducts(prev => prev.map(p => (p.id === prodId ? { ...p, downloads: (p.downloads || 0) + 1 } : p))))
+      API.get<Product>('products', prodId)
+        .then(fresh => {
+          const nextDownloads = (fresh.downloads || 0) + 1;
+          return API.update('products', prodId, { downloads: nextDownloads }).then(() =>
+            setProducts(prev => prev.map(p => (p.id === prodId ? { ...p, downloads: nextDownloads } : p)))
+          );
+        })
         .catch(() => {});
     }
     const s = Auth.session();

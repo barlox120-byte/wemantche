@@ -233,7 +233,7 @@ test('computeAdminMetrics and computeSalesSeries yield clean zeros on empty data
   );
 
   assert.equal(populatedMetrics.totalRevenue, 91800);
-  assert.equal(populatedMetrics.avgOrderValue, 11800);
+  assert.equal(populatedMetrics.avgOrderValue, 45900);
   assert.equal(populatedMetrics.pendingOrdersCount, 1);
   assert.equal(populatedMetrics.clientCount, 1);
   assert.equal(populatedMetrics.newUsersCount, 1);
@@ -242,6 +242,76 @@ test('computeAdminMetrics and computeSalesSeries yield clean zeros on empty data
   assert.equal(populatedMetrics.unreadAdminNotifs, 1);
   assert.equal(populatedMetrics.categoryDownloads['Mémoires'], 4);
   assert.equal(populatedMetrics.topProducts.length, 1);
+
+  const customAndFilesMetrics = computeAdminMetrics(
+    {
+      orders: [],
+      customOrders: [
+        {
+          id: 'co2',
+          order_number: 'WM-SM-2',
+          customer_name: 'Amina',
+          customer_email: 'amina@site.com',
+          phone: '',
+          doc_type: 'Mémoire',
+          subject: 'Finance',
+          level: 'Master',
+          language: 'Français',
+          pages: 50,
+          deadline: '7 jours',
+          format: 'PDF',
+          options: [],
+          instructions: '',
+          estimated_price: 75000,
+          status: 'livrée',
+          created_at: now
+        }
+      ],
+      products: [
+        {
+          id: 'p1',
+          title: 'Doc 1',
+          description: '',
+          category: 'memoires',
+          type: 'Mémoire',
+          price: 10000,
+          pages: 40,
+          level: 'Master',
+          language: 'Français',
+          rating: 0,
+          reviews_count: 0,
+          downloads: 0,
+          status: 'publié'
+        }
+      ],
+      categories: [{ id: 'c1', name: 'Mémoires', slug: 'memoires' }],
+      users: [],
+      reviews: [],
+      messages: [],
+      notifs: [],
+      orderFiles: [
+        {
+          id: 'of-custom',
+          order_id: 'co2',
+          order_kind: 'custom',
+          file_name: 'memoire.pdf',
+          file_ext: 'pdf',
+          file_size: 2048,
+          file_data: '',
+          version: 1,
+          is_current: true,
+          downloads_used: 3
+        }
+      ]
+    },
+    now
+  );
+  assert.equal(customAndFilesMetrics.totalRevenue, 75000);
+  assert.equal(customAndFilesMetrics.avgOrderValue, 75000);
+  assert.equal(customAndFilesMetrics.catalogDownloads, 0);
+  assert.equal(customAndFilesMetrics.customDownloads, 3);
+  assert.equal(customAndFilesMetrics.totalDownloads, 3);
+  assert.equal(customAndFilesMetrics.hasDownloads, false);
 
   const populatedSeries = computeSalesSeries(
     [

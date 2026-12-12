@@ -130,6 +130,8 @@ export interface AdminMetricsSummary {
   pendingOrdersCount: number;
   totalRevenue: number;
   avgOrderValue: number;
+  catalogDownloads: number;
+  customDownloads: number;
   totalDownloads: number;
   hasDownloads: boolean;
   publishedProductsCount: number;
@@ -154,10 +156,11 @@ export function computeAdminMetrics(
     reviews: readonly Review[];
     messages: readonly Message[];
     notifs: readonly NotificationItem[];
+    orderFiles?: readonly OrderFile[];
   },
   nowMs: number = Date.now()
 ): AdminMetricsSummary {
-  const { orders, customOrders, products, categories, users, reviews, messages, notifs } = params;
+  const { orders, customOrders, products, categories, users, reviews, messages, notifs, orderFiles = [] } = params;
 
   const activeOrders = orders.filter(o => !o.deleted);
   const activeCustom = customOrders.filter(o => !o.deleted);
@@ -168,14 +171,18 @@ export function computeAdminMetrics(
   const pendingOrdersCount = activeOrders.filter(o => o.status === 'en attente').length;
 
   const catalogRevenue = paidOrders.reduce((s, o) => s + (o.total || 0), 0);
-  const customRevenue = activeCustom
-    .filter(o => o.status === 'livrée' || o.status === 'terminée')
-    .reduce((s, o) => s + (o.estimated_price || 0), 0);
+  const deliveredCustom = activeCustom.filter(o => o.status === 'livrée' || o.status === 'terminée');
+  const customRevenue = deliveredCustom.reduce((s, o) => s + (o.estimated_price || 0), 0);
   const totalRevenue = catalogRevenue + customRevenue;
 
-  const avgOrderValue = paidOrders.length ? Math.round(catalogRevenue / paidOrders.length) : 0;
-  const totalDownloads = activeProducts.reduce((s, p) => s + (p.downloads || 0), 0);
-  const hasDownloads = activeProducts.some(p => (p.downloads || 0) > 0);
+  const revenueCount = paidOrders.length + deliveredCustom.length;
+  const avgOrderValue = revenueCount ? Math.round(totalRevenue / revenueCount) : 0;
+  const catalogDownloads = activeProducts.reduce((s, p) => s + (p.downloads || 0), 0);
+  const customDownloads = orderFiles
+    .filter(f => !f.deleted)
+    .reduce((s, f) => s + (Number(f.downloads_used) || 0), 0);
+  const totalDownloads = catalogDownloads + customDownloads;
+  const hasDownloads = catalogDownloads > 0;
   const publishedProductsCount = activeProducts.filter(p => p.status === 'publié').length;
   const pendingReviewsCount = reviews.filter(r => !r.deleted && !r.approved).length;
   const pendingCustomCount = activeCustom.filter(o => o.status === 'reçue' || o.status === 'en analyse').length;
@@ -208,6 +215,8 @@ export function computeAdminMetrics(
     pendingOrdersCount,
     totalRevenue,
     avgOrderValue,
+    catalogDownloads,
+    customDownloads,
     totalDownloads,
     hasDownloads,
     publishedProductsCount,

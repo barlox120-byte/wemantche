@@ -40,9 +40,9 @@ export default function ProductPage() {
 
     Promise.all([
       API.get<Product>('products', id),
-      API.list<Product>('products', { limit: 100 }),
-      API.list<ProductFile>('product_files', { limit: 500 }),
-      API.list<Review>('reviews', { limit: 100 })
+      API.list<Product>('products', { limit: 2000 }),
+      API.list<ProductFile>('product_files', { limit: 2000 }),
+      API.list<Review>('reviews', { limit: 2000 })
     ])
       .then(([prod, prodRes, pfRes, revRes]) => {
         if (prod.deleted || (prod.status !== 'publié' && !isPreview)) {

@@ -1,6 +1,6 @@
 export const API = {
   async list<T = any>(table: string, params: Record<string, string | number> = {}): Promise<{ data: T[]; total?: number }> {
-    const qs = new URLSearchParams({ limit: '100', ...Object.fromEntries(Object.entries(params).map(([k, v]) => [k, String(v)])) }).toString();
+    const qs = new URLSearchParams({ limit: '2000', ...Object.fromEntries(Object.entries(params).map(([k, v]) => [k, String(v)])) }).toString();
     const res = await fetch(`/tables/${table}?${qs}`);
     if (!res.ok) throw new Error(`Erreur API ${res.status}`);
     return res.json();

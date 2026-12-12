@@ -58,7 +58,7 @@ export const Auth = {
   },
 
   async findByEmail(email: string): Promise<User | null> {
-    const res = await API.list<User>('users', { limit: 1000 });
+    const res = await API.list<User>('users', { limit: 2000 });
     return (res.data || []).find(u => !u.deleted && (u.email || '').toLowerCase() === email.toLowerCase()) || null;
   },
 
@@ -102,10 +102,11 @@ export const Auth = {
     if (requireAdmin && !ADMIN_ROLES.includes(user.role)) {
       throw new Error("Ce compte n'a pas les droits d'administration.");
     }
+    const loginTs = Date.now();
     this.saveSession(user);
     Store.set('profile', { name: user.name || '', email: user.email, phone: user.phone || '' });
-    API.update('users', user.id, { last_login_ts: Date.now() }).catch(() => {});
-    return user;
+    await API.update('users', user.id, { last_login_ts: loginTs }).catch(() => {});
+    return { ...user, last_login_ts: loginTs };
   },
 
   async requestReset(email: string): Promise<{ user: User; code: string }> {

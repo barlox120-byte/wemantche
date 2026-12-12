@@ -526,7 +526,7 @@ export function createSeedData(): Record<string, any[]> {
       status: 'actif',
       reset_code: '',
       must_reset: false,
-      last_login_ts: now - 2 * 3600000,
+      last_login_ts: 0,
       downloads_count: 0,
       created_at: now - 30 * day
     },

@@ -34,7 +34,7 @@ export const products = pgTable(
     level: text('level').notNull().default('Tous niveaux'),
     school_class: text('school_class').default(''),
     language: text('language').notNull().default('Français'),
-    rating: doublePrecision('rating').notNull().default(5),
+    rating: doublePrecision('rating').notNull().default(0),
     reviews_count: integer('reviews_count').notNull().default(0),
     downloads: integer('downloads').notNull().default(0),
     icon: text('icon').default('fa-file'),

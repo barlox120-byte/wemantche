@@ -44,9 +44,9 @@ export default function HomePage() {
   useEffect(() => {
     document.title = 'WEMANTCHE REDACTION — Documents académiques & professionnels de qualité';
     Promise.all([
-      API.list<Product>('products', { limit: 100 }),
+      API.list<Product>('products', { limit: 2000 }),
       API.list<Testimonial>('testimonials'),
-      API.list<DocType>('doc_types', { limit: 100 })
+      API.list<DocType>('doc_types', { limit: 2000 })
     ])
       .then(([prodRes, temRes, dtRes]) => {
         setProducts((prodRes.data || []).filter(p => p.status === 'publié' && !p.deleted));

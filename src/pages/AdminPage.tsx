@@ -400,7 +400,12 @@ export default function AdminPage() {
   const [globalQuery, setGlobalQuery] = useState('');
   const [chartRange, setChartRange] = useState<'7j' | '30j'>('7j');
   const [ordersViewFilter, setOrdersViewFilter] = useState('');
-  const [intelTab, setIntelTab] = useState<'clients' | 'audit'>('clients');
+  const [intelTab, setIntelTab] = useState<'clients' | 'downloads' | 'audit'>('clients');
+  const [refreshing, setRefreshing] = useState(false);
+  const [clearingData, setClearingData] = useState(false);
+
+  const mountedRef = useRef(true);
+  const lastSyncRef = useRef(0);
 
   // Chart refs
   const salesCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -439,35 +444,166 @@ export default function AdminPage() {
     }
   }, []);
 
-  useEffect(() => {
-    if (!Auth.isAdmin()) return;
-    let cancelled = false;
-    (async () => {
+  const removeRowsInBatches = useCallback(async (table: string, ids: string[]) => {
+    const chunkSize = 15;
+    for (let i = 0; i < ids.length; i += chunkSize) {
+      const slice = ids.slice(i, i + chunkSize);
+      await Promise.all(slice.map(id => API.remove(table, id).catch(() => {})));
+    }
+  }, []);
+
+  const handleClearNotifs = () => {
+    if (!notifs.length) return;
+    askConfirm(`Effacer toutes les notifications administrateur (${notifs.length}) ?`, async () => {
+      setClearingData(true);
+      try {
+        await removeRowsInBatches('notifications', notifs.map(n => n.id));
+        setNotifs([]);
+        toast('Notifications administrateur effacées.', 'info');
+      } catch {
+        toast('Erreur lors de la suppression des notifications.', 'error');
+      } finally {
+        setClearingData(false);
+      }
+    });
+  };
+
+  const handleClearLogs = () => {
+    if (!logs.length) return;
+    askConfirm(`Effacer tout le journal des actions administrateur (${logs.length}) ?`, async () => {
+      setClearingData(true);
+      try {
+        await removeRowsInBatches('admin_logs', logs.map(l => l.id));
+        setLogs([]);
+        toast("Journal d'audit administrateur effacé.", 'info');
+      } catch {
+        toast('Erreur lors de la suppression du journal.', 'error');
+      } finally {
+        setClearingData(false);
+      }
+    });
+  };
+
+  const handleClearActivityData = () => {
+    askConfirm(
+      'Effacer toutes les données d’activité (commandes, commandes sur mesure, livrables, avis, messages, comptes clients, notifications et journal admin) ? Les comptes administrateur, catégories, tarifs et le catalogue seront conservés.',
+      async () => {
+        setClearingData(true);
+        try {
+          const allNotifsRes = await API.list<NotificationItem>('notifications', { limit: 2000 }).catch(() => ({
+            data: notifs
+          }));
+          const allNotifIds = (allNotifsRes.data || []).filter(n => !n.deleted).map(n => n.id);
+          const clientIds = users.filter(u => u.role === 'client').map(u => u.id);
+
+          await Promise.all([
+            removeRowsInBatches('orders', orders.map(o => o.id)),
+            removeRowsInBatches('custom_orders', customOrders.map(o => o.id)),
+            removeRowsInBatches('order_files', orderFiles.map(f => f.id)),
+            removeRowsInBatches('reviews', reviews.map(r => r.id)),
+            removeRowsInBatches('messages', messages.map(m => m.id)),
+            removeRowsInBatches('message_replies', msgReplies.map(r => r.id)),
+            removeRowsInBatches('notifications', allNotifIds),
+            removeRowsInBatches('admin_logs', logs.map(l => l.id)),
+            removeRowsInBatches('users', clientIds)
+          ]);
+
+          const productsToReset = products.filter(
+            p => (p.downloads || 0) > 0 || (p.rating || 0) > 0 || (p.reviews_count || 0) > 0
+          );
+          for (let i = 0; i < productsToReset.length; i += 10) {
+            await Promise.all(
+              productsToReset
+                .slice(i, i + 10)
+                .map(p => API.update('products', p.id, { downloads: 0, rating: 0, reviews_count: 0 }).catch(() => {}))
+            );
+          }
+
+          setOrders([]);
+          setCustomOrders([]);
+          setOrderFiles([]);
+          setReviews([]);
+          setMessages([]);
+          setMsgReplies([]);
+          setNotifs([]);
+          setLogs([]);
+          setUsers(prev => prev.filter(u => u.role !== 'client'));
+          setProducts(prev => prev.map(p => ({ ...p, downloads: 0, rating: 0, reviews_count: 0 })));
+          toast("Toutes les données d'activité admin ont été effacées.", 'info');
+        } catch {
+          toast("Erreur lors de l'effacement des données.", 'error');
+        } finally {
+          setClearingData(false);
+        }
+      }
+    );
+  };
+
+  const handleClearEditorialCatalog = () => {
+    askConfirm(
+      'Supprimer tous les produits, fichiers produits, articles de blog et témoignages ? Les comptes administrateur, catégories et tarifs resteront intacts.',
+      async () => {
+        setClearingData(true);
+        try {
+          await Promise.all([
+            removeRowsInBatches('products', products.map(p => p.id)),
+            removeRowsInBatches('product_files', productFiles.map(f => f.id)),
+            removeRowsInBatches('blog_posts', blogPosts.map(b => b.id)),
+            removeRowsInBatches('testimonials', testimonials.map(t => t.id))
+          ]);
+          setProducts([]);
+          setProductFiles([]);
+          setBlogPosts([]);
+          setTestimonials([]);
+          toast('Catalogue et contenus éditoriaux effacés.', 'info');
+        } catch {
+          toast("Erreur lors de l'effacement du catalogue.", 'error');
+        } finally {
+          setClearingData(false);
+        }
+      }
+    );
+  };
+
+  const loadAdminData = useCallback(
+    async ({ silent = false, manual = false }: { silent?: boolean; manual?: boolean } = {}) => {
+      if (!Auth.isAdmin()) return;
+      if (silent) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
       try {
         const [p, c, o, co, r, m, b, t, dt, dl, of_, st, us, pfl, mr, nt, lg] = await Promise.all([
-          API.list<Product>('products', { limit: 100 }),
-          API.list<Category>('categories', { limit: 100 }),
-          API.list<Order>('orders', { limit: 100 }),
-          API.list<CustomOrder>('custom_orders', { limit: 100 }),
-          API.list<Review>('reviews', { limit: 100 }),
-          API.list<Message>('messages', { limit: 100 }),
-          API.list<BlogPost>('blog_posts', { limit: 100 }),
-          API.list<Testimonial>('testimonials', { limit: 100 }),
-          API.list<DocType>('doc_types', { limit: 100 }),
-          API.list<Deadline>('deadlines', { limit: 100 }),
-          API.list<OrderFile>('order_files', { limit: 500 }),
-          API.list<SettingItem>('settings', { limit: 100 }),
-          API.list<User>('users', { limit: 1000 }),
-          API.list<ProductFile>('product_files', { limit: 500 }),
-          API.list<MessageReply>('message_replies', { limit: 500 }),
-          API.list<NotificationItem>('notifications', { limit: 200 }),
-          API.list<AdminLog>('admin_logs', { limit: 200 })
+          API.list<Product>('products', { limit: 2000 }),
+          API.list<Category>('categories', { limit: 2000 }),
+          API.list<Order>('orders', { limit: 2000 }),
+          API.list<CustomOrder>('custom_orders', { limit: 2000 }),
+          API.list<Review>('reviews', { limit: 2000 }),
+          API.list<Message>('messages', { limit: 2000 }),
+          API.list<BlogPost>('blog_posts', { limit: 2000 }),
+          API.list<Testimonial>('testimonials', { limit: 2000 }),
+          API.list<DocType>('doc_types', { limit: 2000 }),
+          API.list<Deadline>('deadlines', { limit: 2000 }),
+          API.list<OrderFile>('order_files', { limit: 2000 }),
+          API.list<SettingItem>('settings', { limit: 2000 }),
+          API.list<User>('users', { limit: 2000 }),
+          API.list<ProductFile>('product_files', { limit: 2000 }),
+          API.list<MessageReply>('message_replies', { limit: 2000 }),
+          API.list<NotificationItem>('notifications', { limit: 2000 }),
+          API.list<AdminLog>('admin_logs', { limit: 2000 })
         ]);
-        if (cancelled) return;
+        if (!mountedRef.current) return;
         const keep = <T extends { deleted?: boolean }>(res: { data: T[] }) =>
           (res.data || []).filter(x => !x.deleted);
         const allUsers = keep(us);
-        const adminEmails = allUsers.filter(u => u.role !== 'client').map(u => (u.email || '').toLowerCase());
+        const adminEmails = new Set([
+          'admin@wemantche.com',
+          ...allUsers
+            .filter(u => u.role !== 'client')
+            .map(u => (u.email || '').toLowerCase())
+            .filter(Boolean)
+        ]);
         const loadedSettings = keep(st);
         const maxDlSetting = loadedSettings.find(x => x.key === 'max_downloads');
 
@@ -489,21 +625,50 @@ export default function AdminPage() {
         setMsgReplies(keep(mr).sort((a, b2) => (a.created_ts || 0) - (b2.created_ts || 0)));
         setNotifs(
           keep(nt)
-            .filter(n => adminEmails.includes((n.user_email || '').toLowerCase()))
+            .filter(n => adminEmails.has((n.user_email || '').toLowerCase()))
             .sort((a, b2) => (b2.created_ts || 0) - (a.created_ts || 0))
         );
         setLogs(keep(lg).sort((a, b2) => (b2.created_ts || 0) - (a.created_ts || 0)));
+        lastSyncRef.current = Date.now();
+        if (manual) toast('Données actualisées.');
       } catch (err) {
         console.error(err);
-        toast('Erreur de chargement des données.', 'error');
+        if (!silent || manual) toast('Erreur de chargement des données.', 'error');
       } finally {
-        if (!cancelled) setLoading(false);
+        if (mountedRef.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
-    })();
-    return () => {
-      cancelled = true;
+    },
+    [toast]
+  );
+
+  useEffect(() => {
+    mountedRef.current = true;
+    void loadAdminData();
+
+    const syncIfStale = () => {
+      if (Date.now() - lastSyncRef.current >= 3000) {
+        void loadAdminData({ silent: true });
+      }
     };
-  }, [toast]);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') syncIfStale();
+    };
+    window.addEventListener('focus', syncIfStale);
+    document.addEventListener('visibilitychange', onVisibility);
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void loadAdminData({ silent: true });
+    }, 20000);
+
+    return () => {
+      mountedRef.current = false;
+      window.removeEventListener('focus', syncIfStale);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.clearInterval(timer);
+    };
+  }, [loadAdminData]);
 
   const salesSeries = useMemo(
     () => computeSalesSeries(orders, customOrders, chartRange),
@@ -520,9 +685,10 @@ export default function AdminPage() {
         users,
         reviews,
         messages,
-        notifs
+        notifs,
+        orderFiles
       }),
-    [orders, customOrders, products, categories, users, reviews, messages, notifs]
+    [orders, customOrders, products, categories, users, reviews, messages, notifs, orderFiles]
   );
 
   // Render Charts when on dashboard and data loaded
@@ -764,34 +930,52 @@ export default function AdminPage() {
 
   const qGlobal = globalQuery.trim().toLowerCase();
 
-  const filteredAdminOrders = useMemo(
-    () =>
-      qGlobal
-        ? orders.filter(
-            o =>
-              (o.order_number || '').toLowerCase().includes(qGlobal) ||
-              (o.customer_name || '').toLowerCase().includes(qGlobal) ||
-              (o.customer_email || '').toLowerCase().includes(qGlobal) ||
-              (o.status || '').toLowerCase().includes(qGlobal)
-          )
-        : orders,
-    [orders, qGlobal]
-  );
+  const parseOrderItems = (rawItems: unknown): { title: string; qty: number }[] => {
+    if (!Array.isArray(rawItems)) return [];
+    const parsed: { title: string; qty: number }[] = [];
+    for (const entry of rawItems) {
+      try {
+        const obj = typeof entry === 'string' ? JSON.parse(entry) : entry;
+        if (obj && typeof obj === 'object' && obj.title) {
+          parsed.push({ title: String(obj.title), qty: Math.max(1, Number(obj.qty) || 1) });
+        }
+      } catch {
+        if (typeof entry === 'string' && entry.trim()) parsed.push({ title: entry.trim(), qty: 1 });
+      }
+    }
+    return parsed;
+  };
 
-  const filteredAdminCustom = useMemo(
-    () =>
-      qGlobal
-        ? customOrders.filter(
-            o =>
-              (o.order_number || '').toLowerCase().includes(qGlobal) ||
-              (o.customer_name || '').toLowerCase().includes(qGlobal) ||
-              (o.customer_email || '').toLowerCase().includes(qGlobal) ||
-              (o.doc_type || '').toLowerCase().includes(qGlobal) ||
-              (o.subject || '').toLowerCase().includes(qGlobal)
-          )
-        : customOrders,
-    [customOrders, qGlobal]
-  );
+  const filteredAdminOrders = useMemo(() => {
+    const sorted = [...orders].sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
+    if (!qGlobal) return sorted;
+    return sorted.filter(o => {
+      const itemsText = parseOrderItems(o.items)
+        .map(it => it.title)
+        .join(' ')
+        .toLowerCase();
+      return (
+        (o.order_number || '').toLowerCase().includes(qGlobal) ||
+        (o.customer_name || '').toLowerCase().includes(qGlobal) ||
+        (o.customer_email || '').toLowerCase().includes(qGlobal) ||
+        (o.status || '').toLowerCase().includes(qGlobal) ||
+        itemsText.includes(qGlobal)
+      );
+    });
+  }, [orders, qGlobal]);
+
+  const filteredAdminCustom = useMemo(() => {
+    const sorted = [...customOrders].sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
+    if (!qGlobal) return sorted;
+    return sorted.filter(
+      o =>
+        (o.order_number || '').toLowerCase().includes(qGlobal) ||
+        (o.customer_name || '').toLowerCase().includes(qGlobal) ||
+        (o.customer_email || '').toLowerCase().includes(qGlobal) ||
+        (o.doc_type || '').toLowerCase().includes(qGlobal) ||
+        (o.subject || '').toLowerCase().includes(qGlobal)
+    );
+  }, [customOrders, qGlobal]);
 
   // Messages filtered
   const filteredMessages = useMemo(() => {
@@ -1041,24 +1225,36 @@ export default function AdminPage() {
         })
       : '—';
 
-  const recentMessagesList = useMemo(
-    () => [...messages].sort((a, b) => (b.created_at || 0) - (a.created_at || 0)).slice(0, 5),
-    [messages]
-  );
-
   const recentClientsList = useMemo(
     () => [...clientUsers].sort((a, b) => (b.created_at || 0) - (a.created_at || 0)).slice(0, 5),
     [clientUsers]
   );
 
-  const recentDownloadsList = useMemo(
-    () =>
-      orderFiles
-        .filter(f => (f.downloads_used || 0) > 0)
-        .sort((a, b) => (b.updated_at || b.uploaded_at || 0) - (a.updated_at || a.uploaded_at || 0))
-        .slice(0, 5),
-    [orderFiles]
-  );
+  const recentDownloadsList = useMemo(() => {
+    const deliveredItems = orderFiles
+      .filter(f => (f.downloads_used || 0) > 0)
+      .map(f => {
+        const ord =
+          f.order_kind === 'catalog'
+            ? orders.find(o => o.id === f.order_id)
+            : customOrders.find(o => o.id === f.order_id);
+        return {
+          key: `of-${f.id}`,
+          title: f.file_name || 'Document livré',
+          meta: `${ord?.customer_email || 'Client'} · ${f.downloads_used || 0} téléch.`,
+          ts: f.updated_at || f.uploaded_at || 0
+        };
+      });
+    const catalogItems = products
+      .filter(p => (p.downloads || 0) > 0)
+      .map(p => ({
+        key: `pr-${p.id}`,
+        title: p.title,
+        meta: `Catalogue · ${p.downloads || 0} téléch.`,
+        ts: p.updated_at || p.created_at || 0
+      }));
+    return [...deliveredItems, ...catalogItems].sort((a, b) => b.ts - a.ts).slice(0, 5);
+  }, [orderFiles, orders, customOrders, products]);
 
   const renderDashRow = (key: string, icon: string, titleNode: React.ReactNode, sub: string, right: string) => (
     <div key={key} className="dash-feed-row">
@@ -1347,6 +1543,16 @@ export default function AdminPage() {
                 <p>{panelSubtitles[panel]}</p>
               </div>
               <div className="adm-head-actions">
+                <button
+                  type="button"
+                  className="adm-secondary-btn"
+                  onClick={() => void loadAdminData({ silent: true, manual: true })}
+                  disabled={refreshing}
+                  title="Synchroniser avec les dernières données enregistrées"
+                >
+                  <i className={`fa-solid fa-rotate ${refreshing ? 'fa-spin' : ''}`} />{' '}
+                  {refreshing ? 'Synchronisation…' : 'Actualiser'}
+                </button>
                 <button type="button" className="adm-secondary-btn" onClick={() => selectPanel('admin-pricing')}>
                   <i className="fa-solid fa-tags" /> Tarifs &amp; délais
                 </button>
@@ -1834,11 +2040,11 @@ export default function AdminPage() {
                       <div className="adm-panel-head">
                         <div>
                           <h3>
-                            <i className="fa-solid fa-shield-halved" /> Clients &amp; audit
+                            <i className="fa-solid fa-shield-halved" /> Activité &amp; audit
                           </h3>
-                          <p className="adm-panel-sub">Comptes récents et traçabilité admin</p>
+                          <p className="adm-panel-sub">Inscriptions, téléchargements et traçabilité admin</p>
                         </div>
-                        <div className="dash-seg" role="tablist" aria-label="Clients ou journal">
+                        <div className="dash-seg" role="tablist" aria-label="Clients, téléchargements ou journal">
                           <button
                             type="button"
                             role="tab"
@@ -1847,6 +2053,15 @@ export default function AdminPage() {
                             onClick={() => setIntelTab('clients')}
                           >
                             Clients
+                          </button>
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={intelTab === 'downloads'}
+                            className={`dash-seg-btn ${intelTab === 'downloads' ? 'is-active' : ''}`}
+                            onClick={() => setIntelTab('downloads')}
+                          >
+                            Téléch.
                           </button>
                           <button
                             type="button"
@@ -1888,6 +2103,28 @@ export default function AdminPage() {
                               Aucun client inscrit.
                             </p>
                           )
+                        ) : intelTab === 'downloads' ? (
+                          recentDownloadsList.length ? (
+                            recentDownloadsList.map(item => (
+                              <div key={item.key} className="adm-list-row">
+                                <div style={{ minWidth: 0 }}>
+                                  <strong style={{ display: 'block', fontSize: '.83rem', color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                    {item.title}
+                                  </strong>
+                                  <span style={{ fontSize: '.73rem', color: '#64748b' }}>
+                                    {item.meta}
+                                  </span>
+                                </div>
+                                <span style={{ fontSize: '.72rem', color: '#64748b', flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
+                                  {fmtDate(item.ts)}
+                                </span>
+                              </div>
+                            ))
+                          ) : (
+                            <p style={{ color: '#64748b', fontSize: '.83rem', margin: '8px 0' }}>
+                              Aucun téléchargement enregistré.
+                            </p>
+                          )
                         ) : logs.length ? (
                           logs.slice(0, 5).map(l => (
                             <div key={l.id} className="adm-list-row">
@@ -1904,28 +2141,6 @@ export default function AdminPage() {
                               </span>
                             </div>
                           ))
-                        ) : recentDownloadsList.length ? (
-                          recentDownloadsList.map(f => {
-                            const ord =
-                              f.order_kind === 'catalog'
-                                ? orders.find(o => o.id === f.order_id)
-                                : customOrders.find(o => o.id === f.order_id);
-                            return (
-                              <div key={f.id} className="adm-list-row">
-                                <div style={{ minWidth: 0 }}>
-                                  <strong style={{ display: 'block', fontSize: '.83rem', color: '#0f172a' }}>
-                                    {f.file_name || 'Document'}
-                                  </strong>
-                                  <span style={{ fontSize: '.73rem', color: '#64748b' }}>
-                                    {ord?.customer_email || ''} · {f.downloads_used || 0} téléch.
-                                  </span>
-                                </div>
-                                <span style={{ fontSize: '.72rem', color: '#64748b', flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
-                                  {fmtDate(f.updated_at || f.uploaded_at)}
-                                </span>
-                              </div>
-                            );
-                          })
                         ) : (
                           <p style={{ color: '#64748b', fontSize: '.83rem', margin: '8px 0' }}>
                             Aucune action administrateur enregistrée.
@@ -2493,6 +2708,7 @@ export default function AdminPage() {
                           <tr>
                             <th>N°</th>
                             <th>Client</th>
+                            <th>Articles</th>
                             <th style={{ textAlign: 'right' }}>Total</th>
                             <th>Paiement</th>
                             <th>Date</th>
@@ -2500,33 +2716,60 @@ export default function AdminPage() {
                           </tr>
                         </thead>
                         <tbody>
-                          {filteredAdminOrders.map(o => (
-                            <tr key={o.id}>
-                              <td>
-                                <b>{o.order_number}</b>
-                              </td>
-                              <td>
-                                {o.customer_name}
-                                <br />
-                                <small style={{ color: 'var(--text-muted)' }}>{o.customer_email}</small>
-                              </td>
-                              <td style={{ textAlign: 'right', whiteSpace: 'nowrap', fontWeight: 700 }}>{fmtPrice(o.total || 0)}</td>
-                              <td>{o.payment_method || '—'}</td>
-                              <td>{o.created_at ? new Date(o.created_at).toLocaleDateString('fr-FR') : '—'}</td>
-                              <td>
-                                <select
-                                  className="form-select"
-                                  style={{ padding: '7px 10px', fontSize: '.85rem', width: 'auto' }}
-                                  value={o.status}
-                                  onChange={e => handleOrderStatusChange(o.id, e.target.value)}
-                                >
-                                  {ORDER_STATUSES.map(s => (
-                                    <option key={s}>{s}</option>
-                                  ))}
-                                </select>
-                              </td>
-                            </tr>
-                          ))}
+                          {filteredAdminOrders.map(o => {
+                            const orderItems = parseOrderItems(o.items);
+                            return (
+                              <tr key={o.id}>
+                                <td>
+                                  <b>{o.order_number}</b>
+                                </td>
+                                <td>
+                                  {o.customer_name}
+                                  <br />
+                                  <small style={{ color: 'var(--text-muted)' }}>{o.customer_email}</small>
+                                </td>
+                                <td style={{ maxWidth: 260 }}>
+                                  {orderItems.length ? (
+                                    <>
+                                      {orderItems.slice(0, 2).map((it, idx) => (
+                                        <div key={idx} style={{ fontSize: '.84rem', lineHeight: 1.35 }}>
+                                          {it.qty > 1 ? `${it.qty}× ` : ''}
+                                          {it.title}
+                                        </div>
+                                      ))}
+                                      {orderItems.length > 2 && (
+                                        <small style={{ color: 'var(--text-muted)' }}>
+                                          +{orderItems.length - 2} autre(s) article(s)
+                                        </small>
+                                      )}
+                                    </>
+                                  ) : (
+                                    <span style={{ color: 'var(--text-muted)' }}>—</span>
+                                  )}
+                                  {o.coupon_code ? (
+                                    <small style={{ display: 'block', color: 'var(--primary)' }}>
+                                      Coupon : {o.coupon_code}
+                                    </small>
+                                  ) : null}
+                                </td>
+                                <td style={{ textAlign: 'right', whiteSpace: 'nowrap', fontWeight: 700 }}>{fmtPrice(o.total || 0)}</td>
+                                <td>{o.payment_method || '—'}</td>
+                                <td>{o.created_at ? new Date(o.created_at).toLocaleDateString('fr-FR') : '—'}</td>
+                                <td>
+                                  <select
+                                    className="form-select"
+                                    style={{ padding: '7px 10px', fontSize: '.85rem', width: 'auto' }}
+                                    value={o.status}
+                                    onChange={e => handleOrderStatusChange(o.id, e.target.value)}
+                                  >
+                                    {ORDER_STATUSES.map(s => (
+                                      <option key={s}>{s}</option>
+                                    ))}
+                                  </select>
+                                </td>
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     ) : (
@@ -2591,6 +2834,7 @@ export default function AdminPage() {
                                 </td>
                                 <td>
                                   <input
+                                    key={`${o.id}-${o.assigned_to || ''}`}
                                     className="form-input"
                                     style={{ padding: '7px 10px', fontSize: '.85rem', width: 130 }}
                                     defaultValue={o.assigned_to || ''}
@@ -2831,20 +3075,32 @@ export default function AdminPage() {
                         </h3>
                         <p className="dash-card-sub">{unreadAdminNotifs} notification(s) non lue(s)</p>
                       </div>
-                      <button
-                        type="button"
-                        className="btn btn-outline btn-sm"
-                        onClick={async () => {
-                          const unread = notifs.filter(n => !n.read);
-                          for (const n of unread) {
-                            API.update('notifications', n.id, { read: true }).catch(() => {});
-                          }
-                          setNotifs(prev => prev.map(n => ({ ...n, read: true })));
-                          toast('Toutes les notifications sont marquées lues.');
-                        }}
-                      >
-                        <i className="fa-solid fa-check-double" /> Tout marquer lu
-                      </button>
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          disabled={clearingData || !unreadAdminNotifs}
+                          onClick={async () => {
+                            const unread = notifs.filter(n => !n.read);
+                            for (const n of unread) {
+                              API.update('notifications', n.id, { read: true }).catch(() => {});
+                            }
+                            setNotifs(prev => prev.map(n => ({ ...n, read: true })));
+                            toast('Toutes les notifications sont marquées lues.');
+                          }}
+                        >
+                          <i className="fa-solid fa-check-double" /> Tout marquer lu
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          style={{ color: '#ef4444', borderColor: 'rgba(239,68,68,.35)' }}
+                          disabled={clearingData || !notifs.length}
+                          onClick={handleClearNotifs}
+                        >
+                          <i className="fa-regular fa-trash-can" /> Tout effacer
+                        </button>
+                      </div>
                     </div>
 
                     <div>
@@ -2899,6 +3155,15 @@ export default function AdminPage() {
                         </h3>
                         <p className="dash-card-sub">Historique récent des modifications</p>
                       </div>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        style={{ color: '#ef4444', borderColor: 'rgba(239,68,68,.35)' }}
+                        disabled={clearingData || !logs.length}
+                        onClick={handleClearLogs}
+                      >
+                        <i className="fa-regular fa-trash-can" /> Effacer le journal
+                      </button>
                     </div>
                     <div style={{ fontSize: '.85rem' }}>
                       {logs.length ? (
@@ -2924,6 +3189,40 @@ export default function AdminPage() {
                       )}
                     </div>
                   </div>
+
+                  <div className="dash-card" style={{ borderColor: 'rgba(239,68,68,.28)' }}>
+                    <div className="dash-card-head">
+                      <div>
+                        <h3>
+                          <i className="fa-solid fa-broom" style={{ color: '#ef4444' }} /> Effacer les données administrateur
+                        </h3>
+                        <p className="dash-card-sub">
+                          Nettoyage sécurisé des données enregistrées tout en préservant l&apos;accès administrateur, les catégories et la grille tarifaire.
+                        </p>
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        style={{ color: '#ef4444', borderColor: 'rgba(239,68,68,.4)' }}
+                        disabled={clearingData}
+                        onClick={handleClearActivityData}
+                      >
+                        <i className="fa-solid fa-eraser" />{' '}
+                        {clearingData ? 'Suppression en cours…' : "Effacer toutes les données d'activité"}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        style={{ color: '#b91c1c', borderColor: 'rgba(185,28,28,.35)' }}
+                        disabled={clearingData}
+                        onClick={handleClearEditorialCatalog}
+                      >
+                        <i className="fa-regular fa-trash-can" /> Effacer produits, blog &amp; témoignages
+                      </button>
+                    </div>
+                  </div>
                 </>
               )}
 
@@ -2941,7 +3240,9 @@ export default function AdminPage() {
                     </div>
                   </div>
                   {reviews.length ? (
-                    reviews.map(r => {
+                    [...reviews]
+                      .sort((a, b) => Number(Boolean(a.approved)) - Number(Boolean(b.approved)) || (b.created_at || 0) - (a.created_at || 0))
+                      .map(r => {
                       const prod = products.find(p => p.id === r.product_id);
                       return (
                         <div
@@ -2954,6 +3255,7 @@ export default function AdminPage() {
                             <p style={{ margin: '6px 0', fontSize: '.9rem', color: 'var(--text-muted)' }}>{r.comment}</p>
                             <small style={{ color: 'var(--text-muted)' }}>
                               <i className="fa-regular fa-file" /> {prod ? prod.title.slice(0, 44) : 'Produit supprimé'}
+                              {r.created_at ? ` · ${fmtDate(r.created_at)}` : ''}
                             </small>
                           </div>
                           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>

@@ -29,7 +29,7 @@ export default function CataloguePage() {
 
   useEffect(() => {
     document.title = 'Catalogue de documents — WEMANTCHE REDACTION';
-    Promise.all([API.list<Product>('products', { limit: 100 }), API.list<Category>('categories')])
+    Promise.all([API.list<Product>('products', { limit: 2000 }), API.list<Category>('categories')])
       .then(([prodRes, catRes]) => {
         setProducts((prodRes.data || []).filter(p => p.status === 'publié' && !p.deleted));
         setCategories((catRes.data || []).filter(c => !c.deleted && c.active !== false));

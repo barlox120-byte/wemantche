@@ -39,8 +39,9 @@ export default function AdminLoginPage() {
         if (password.length < 6) {
           throw new Error('Le mot de passe doit contenir au moins 6 caractères.');
         }
-        await API.update('users', user.id, { password_hash: await Auth.hash(password) });
-        Auth.saveSession(user);
+        const loginTs = Date.now();
+        await API.update('users', user.id, { password_hash: await Auth.hash(password), last_login_ts: loginTs });
+        Auth.saveSession({ ...user, last_login_ts: loginTs });
         setFirstLoginHint('Mot de passe initialisé. Redirection…');
         toast('Mot de passe administrateur initialisé.');
         setTimeout(() => navigate('/admin', { replace: true }), 900);
@@ -127,9 +128,9 @@ export default function AdminLoginPage() {
             paddingTop: '12px'
           }}
         >
-          <i className="fa-solid fa-triangle-exclamation" style={{ color: '#f59e0b' }} /> Démonstration : sur un site
-          statique, cette protection est purement côté client et ne constitue pas une sécurité réelle. En production,
-          l&apos;administration serait protégée côté serveur (sessions, rôles, 2FA, journalisation).
+          <i className="fa-solid fa-shield-halved" style={{ color: 'var(--primary)' }} /> Accès réservé au
+          personnel autorisé. Chaque connexion et opération d&apos;administration est enregistrée dans le journal
+          d&apos;audit.
         </p>
         <p style={{ textAlign: 'center', marginTop: '14px' }}>
           <Link to="/" style={{ fontSize: '.85rem', color: 'var(--primary)' }}>

@@ -12,7 +12,7 @@ export default function BlogPage() {
 
   useEffect(() => {
     document.title = 'Blog & Conseils — WEMANTCHE REDACTION';
-    API.list<BlogPost>('blog_posts', { limit: 100 })
+    API.list<BlogPost>('blog_posts', { limit: 2000 })
       .then(res => setPosts((res.data || []).filter(p => p.published && !p.is_draft && !p.deleted)))
       .catch(() => setError(true))
       .finally(() => setLoading(false));

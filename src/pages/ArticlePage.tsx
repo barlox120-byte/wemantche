@@ -12,7 +12,7 @@ export default function ArticlePage() {
 
   useEffect(() => {
     setLoading(true);
-    API.list<BlogPost>('blog_posts', { limit: 100 })
+    API.list<BlogPost>('blog_posts', { limit: 2000 })
       .then(res => {
         const found = (res.data || []).find(p => p.slug === slug && p.published && !p.is_draft && !p.deleted) || null;
         setPost(found);

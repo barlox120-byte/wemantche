@@ -104,8 +104,8 @@ export default function ConfigurateurPage() {
     document.title = 'Commande sur mesure — WEMANTCHE REDACTION';
     let cancelled = false;
     Promise.all([
-      API.list<DocType>('doc_types', { limit: 100 }),
-      API.list<Deadline>('deadlines', { limit: 100 })
+      API.list<DocType>('doc_types', { limit: 2000 }),
+      API.list<Deadline>('deadlines', { limit: 2000 })
     ])
       .then(([dtRes, dlRes]) => {
         if (cancelled) return;
@@ -769,11 +769,11 @@ export default function ConfigurateurPage() {
                 <span />
               )}
               {step < 4 ? (
-                <button type="button" className="btn btn-primary" onClick={handleNext}>
+                <button key="cfg-next" type="button" className="btn btn-primary" onClick={handleNext}>
                   Continuer <i className="fa-solid fa-arrow-right" />
                 </button>
               ) : (
-                <button type="submit" className="btn btn-accent" disabled={submitting}>
+                <button key="cfg-submit" type="submit" className="btn btn-accent" disabled={submitting}>
                   <i className="fa-solid fa-paper-plane" /> {submitting ? 'Envoi en cours…' : 'Envoyer ma commande'}
                 </button>
               )}

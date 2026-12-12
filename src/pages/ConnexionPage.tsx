@@ -35,7 +35,7 @@ export default function ConnexionPage() {
 
   // Forgot / Reset
   const [fgEmail, setFgEmail] = useState('');
-  const [demoCode, setDemoCode] = useState('');
+  const [resetCode, setResetCode] = useState('');
   const [rsCode, setRsCode] = useState('');
   const [rsPassword, setRsPassword] = useState('');
 
@@ -64,8 +64,9 @@ export default function ConnexionPage() {
         if (liPassword.length < 6) {
           throw new Error('Le mot de passe doit contenir au moins 6 caractères.');
         }
-        await API.update('users', candidate.id, { password_hash: await Auth.hash(liPassword) });
-        Auth.saveSession(candidate);
+        const loginTs = Date.now();
+        await API.update('users', candidate.id, { password_hash: await Auth.hash(liPassword), last_login_ts: loginTs });
+        Auth.saveSession({ ...candidate, last_login_ts: loginTs });
         toast('Mot de passe administrateur initialisé ! Redirection…');
         setTimeout(() => navigate('/admin', { replace: true }), 550);
         return;
@@ -111,7 +112,7 @@ export default function ConnexionPage() {
     setBusy(true);
     try {
       const { code } = await Auth.requestReset(fgEmail.trim());
-      setDemoCode(code);
+      setResetCode(code);
       setView('reset');
       toast('Code de vérification généré.');
     } catch (err: any) {
@@ -401,9 +402,9 @@ export default function ConnexionPage() {
 
                 {view === 'reset' && (
                   <form onSubmit={handleReset} className="auth-clean-form" noValidate>
-                    {demoCode && (
+                    {resetCode && (
                       <div className="auth-demo-code">
-                        Code de vérification généré : <strong>{demoCode}</strong>
+                        Code de vérification généré : <strong>{resetCode}</strong>
                       </div>
                     )}
                     <div className="auth-input-wrap">
