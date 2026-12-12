@@ -161,6 +161,10 @@ function getSchema(): array {
 }
 
 function getPdo(): PDO {
+    if (!extension_loaded('pdo_pgsql')) {
+        throw new RuntimeException('Extension PHP pdo_pgsql non activée.', 1001);
+    }
+
     $host = getenv('PGHOST') ?: '127.0.0.1';
     $port = getenv('PGPORT') ?: '5432';
     $dbname = getenv('PGDATABASE') ?: '';
@@ -169,17 +173,24 @@ function getPdo(): PDO {
     $sslRaw = strtolower(trim((string)(getenv('PGSSL') ?: 'false')));
 
     if ($dbname === '' || $user === '') {
-        throw new RuntimeException('Configuration PostgreSQL manquante.');
+        throw new RuntimeException('Configuration .env PostgreSQL manquante sur le serveur.', 1002);
     }
 
-    $sslMode = ($sslRaw === 'true' || $sslRaw === 'require' || $sslRaw === '1') ? 'require' : 'disable';
-    $dsn = sprintf('pgsql:host=%s;port=%s;dbname=%s;sslmode=%s', $host, $port, $dbname, $sslMode);
+    $dsn = sprintf('pgsql:host=%s;port=%s;dbname=%s', $host, $port, $dbname);
+    if ($sslRaw === 'true' || $sslRaw === 'require' || $sslRaw === '1') {
+        $dsn .= ';sslmode=require';
+    }
 
-    return new PDO($dsn, $user, $password, [
-        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-        PDO::ATTR_EMULATE_PREPARES => false,
-    ]);
+    try {
+        return new PDO($dsn, $user, $password, [
+            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+            PDO::ATTR_EMULATE_PREPARES => false,
+        ]);
+    } catch (PDOException $e) {
+        error_log('[tables.php] Connection failed: ' . $e->getMessage());
+        throw new RuntimeException('Impossible de joindre PostgreSQL avec les paramètres actuels.', 1003, $e);
+    }
 }
 
 function normalizeOutRow(array $row, array $colTypes): array {
@@ -269,7 +280,9 @@ try {
         $stmt->bindValue(':lim', $limit, PDO::PARAM_INT);
         $stmt->execute();
         $rows = $stmt->fetchAll();
-        $normalized = array_map(static fn($r) => normalizeOutRow($r, $colTypes), $rows);
+        $normalized = array_map(function ($r) use ($colTypes) {
+            return normalizeOutRow($r, $colTypes);
+        }, $rows);
         sendJson(200, ['data' => $normalized, 'total' => count($normalized)]);
     }
 
@@ -370,6 +383,15 @@ try {
 
     sendJson(405, ['error' => 'Méthode non autorisée']);
 } catch (Throwable $e) {
-    error_log('[tables.php] Database error: ' . $e->getMessage());
-    sendJson(500, ['error' => 'Erreur serveur lors de l’accès à la base de données.']);
+    $codeNum = (int)$e->getCode();
+    $codeMap = [
+        1001 => ['code' => 'DRIVER_MISSING', 'error' => 'Extension PHP pdo_pgsql non activée sur l’hébergement.'],
+        1002 => ['code' => 'ENV_MISSING', 'error' => 'Fichier .env PostgreSQL absent ou incomplet sur le serveur.'],
+        1003 => ['code' => 'CONN_ERROR', 'error' => 'Connexion PostgreSQL impossible (vérifiez PGHOST, identifiants et PGSSL dans .env).'],
+    ];
+    if (isset($codeMap[$codeNum])) {
+        sendJson(500, $codeMap[$codeNum]);
+    }
+    error_log('[tables.php] Query error: ' . $e->getMessage());
+    sendJson(500, ['code' => 'QUERY_ERROR', 'error' => 'Erreur serveur lors de la requête en base de données.']);
 }
