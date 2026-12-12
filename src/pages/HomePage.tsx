@@ -274,7 +274,7 @@ export default function HomePage() {
             {/* Bandeau 3 chiffres clés avec séparateurs verticaux */}
             <div className="hero-kpi-strip" aria-label="Indicateurs de performance">
               <div className="hero-kpi-item">
-                <strong>12K+</strong>
+                <strong>2K+</strong>
                 <span>Documents commandés en ligne</span>
               </div>
               <div className="hero-kpi-item">
