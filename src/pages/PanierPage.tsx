@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Layout } from '../components/Layout';
 import { useApp } from '../context/AppContext';
 import { API, COUPONS, fmtPrice, Store, TVA_RATE } from '../lib/api';
+import { Auth } from '../lib/auth';
 import { Notify } from '../lib/files';
 
 const PAY_METHODS = [
@@ -21,9 +22,10 @@ export default function PanierPage() {
   const [couponMsg, setCouponMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [checkoutMode, setCheckoutMode] = useState(false);
 
+  const session = Auth.session();
   const profile = Store.get<{ name?: string; email?: string }>('profile', {});
-  const [chkName, setChkName] = useState(profile.name || '');
-  const [chkEmail, setChkEmail] = useState(profile.email || '');
+  const [chkName, setChkName] = useState(session?.name || profile.name || '');
+  const [chkEmail, setChkEmail] = useState(session?.email || profile.email || '');
   const [selectedPM, setSelectedPM] = useState('Mobile Money');
   const [paying, setPaying] = useState(false);
 
@@ -54,6 +56,11 @@ export default function PanierPage() {
   };
 
   const processPayment = async () => {
+    if (!Auth.session()) {
+      toast('Veuillez vous connecter pour finaliser votre achat.', 'error');
+      navigate('/connexion?redirect=/panier');
+      return;
+    }
     if (!chkName.trim() || !chkEmail.trim()) {
       toast('Veuillez renseigner votre nom et votre email.', 'error');
       return;
@@ -122,7 +129,28 @@ export default function PanierPage() {
       </section>
 
       <main className="container" style={{ padding: '36px 20px 70px' }}>
-        {!checkoutMode ? (
+        {!session ? (
+          <div className="card" style={{ maxWidth: 520, margin: '12px auto 0', textAlign: 'center', padding: '36px 26px' }}>
+            <span
+              className="dash-kpi-ico"
+              style={{ width: 56, height: 56, margin: '0 auto 14px', fontSize: '1.35rem', borderRadius: 14 }}
+            >
+              <i className="fa-solid fa-lock" />
+            </span>
+            <h2 style={{ fontSize: '1.35rem', margin: '0 0 8px', fontWeight: 800, color: '#0f172a' }}>
+              Connexion requise pour acheter
+            </h2>
+            <p style={{ color: '#64748b', fontSize: '.92rem', margin: '0 0 20px' }}>
+              Connectez-vous ou créez un compte pour commander, payer vos documents et y accéder depuis votre espace client.
+            </p>
+            <Link to="/connexion?redirect=/panier" className="btn btn-primary btn-block">
+              <i className="fa-solid fa-right-to-bracket" /> Se connecter / Créer un compte
+            </Link>
+            <Link to="/catalogue" className="btn btn-outline btn-block" style={{ marginTop: 10 }}>
+              <i className="fa-solid fa-store" /> Parcourir le catalogue
+            </Link>
+          </div>
+        ) : !checkoutMode ? (
           <div className="cart-layout">
             <section aria-label="Articles du panier">
               {!cart.length ? (

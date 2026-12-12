@@ -2,6 +2,16 @@
 declare(strict_types=1);
 
 header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store, no-cache, must-revalidate');
+header('Vary: Accept-Encoding');
+if (
+    extension_loaded('zlib') &&
+    !headers_sent() &&
+    isset($_SERVER['HTTP_ACCEPT_ENCODING']) &&
+    stripos((string)$_SERVER['HTTP_ACCEPT_ENCODING'], 'gzip') !== false
+) {
+    ob_start('ob_gzhandler');
+}
 
 /**
  * Charge les variables d'environnement depuis .env (sans dépendance externe).
@@ -186,6 +196,7 @@ function getPdo(): PDO {
             PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
             PDO::ATTR_EMULATE_PREPARES => false,
+            PDO::ATTR_PERSISTENT => true,
         ]);
     } catch (PDOException $e) {
         error_log('[tables.php] Connection failed: ' . $e->getMessage());
@@ -273,14 +284,72 @@ try {
 
         $limit = isset($_GET['limit']) ? (int)$_GET['limit'] : 100;
         $limit = max(1, min(2000, $limit));
-        $stmt = $pdo->query(sprintf(
-            'SELECT * FROM "%s" WHERE ("deleted" = false OR "deleted" IS NULL) LIMIT %d',
+
+        $omitSet = [];
+        if (isset($_GET['omit']) && is_string($_GET['omit']) && $_GET['omit'] !== '') {
+            foreach (explode(',', $_GET['omit']) as $rawOmit) {
+                $colName = trim($rawOmit);
+                if ($colName !== '' && $colName !== 'id' && isset($colTypes[$colName])) {
+                    $omitSet[$colName] = true;
+                }
+            }
+        }
+
+        $selectExpr = '*';
+        $activeColTypes = $colTypes;
+        if (!empty($omitSet)) {
+            $selectedCols = [];
+            $activeColTypes = [];
+            foreach ($colTypes as $col => $type) {
+                if (!isset($omitSet[$col])) {
+                    $selectedCols[] = '"' . $col . '"';
+                    $activeColTypes[$col] = $type;
+                }
+            }
+            if (!empty($selectedCols)) {
+                $selectExpr = implode(', ', $selectedCols);
+            }
+        }
+
+        $whereParts = ['("deleted" = false OR "deleted" IS NULL)'];
+        $filterParams = [];
+        $emailCols = ['email' => true, 'customer_email' => true, 'user_email' => true, 'admin_email' => true];
+        foreach ($_GET as $paramKey => $paramVal) {
+            if (
+                $paramKey === '__table' ||
+                $paramKey === '__id' ||
+                $paramKey === 'limit' ||
+                $paramKey === 'omit' ||
+                $paramKey === 'deleted'
+            ) {
+                continue;
+            }
+            if (!isset($colTypes[$paramKey]) || !is_string($paramVal) || $paramVal === '') {
+                continue;
+            }
+            $placeholder = ':f_' . $paramKey;
+            $type = $colTypes[$paramKey];
+            if (isset($emailCols[$paramKey])) {
+                $whereParts[] = sprintf('LOWER("%s") = LOWER(%s)', $paramKey, $placeholder);
+                $filterParams[$placeholder] = $paramVal;
+            } else {
+                $whereParts[] = sprintf('"%s" = %s', $paramKey, $placeholder);
+                $filterParams[$placeholder] = encodeInValue($type, $paramVal);
+            }
+        }
+
+        $sql = sprintf(
+            'SELECT %s FROM "%s" WHERE %s LIMIT %d',
+            $selectExpr,
             $table,
+            implode(' AND ', $whereParts),
             $limit
-        ));
+        );
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($filterParams);
         $rows = $stmt->fetchAll();
-        $normalized = array_map(function ($r) use ($colTypes) {
-            return normalizeOutRow($r, $colTypes);
+        $normalized = array_map(function ($r) use ($activeColTypes) {
+            return normalizeOutRow($r, $activeColTypes);
         }, $rows);
         sendJson(200, ['data' => $normalized, 'total' => count($normalized)]);
     }

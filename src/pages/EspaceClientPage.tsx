@@ -112,14 +112,14 @@ export default function EspaceClientPage() {
     const email = profile.email.toLowerCase();
 
     Promise.all([
-      API.list<Order>('orders', { limit: 2000 }),
-      API.list<CustomOrder>('custom_orders', { limit: 2000 }),
-      API.list<Product>('products', { limit: 2000 }),
-      API.list<OrderFile>('order_files', { limit: 2000 }),
-      API.list<ProductFile>('product_files', { limit: 2000 }),
+      API.list<Order>('orders', { customer_email: email, limit: 2000 }),
+      API.list<CustomOrder>('custom_orders', { customer_email: email, limit: 2000 }),
+      API.list<Product>('products', { omit: 'description,extra_info,gallery', limit: 2000 }),
+      API.list<OrderFile>('order_files', { omit: 'file_data', limit: 2000 }),
+      API.list<ProductFile>('product_files', { omit: 'file_data', limit: 2000 }),
       getMaxDownloads(),
       Notify.listFor(profile.email),
-      API.list<Message>('messages', { limit: 2000 }),
+      API.list<Message>('messages', { email, limit: 2000 }),
       API.list<MessageReply>('message_replies', { limit: 2000 })
     ])
       .then(([ordRes, custRes, prodRes, filesRes, prodFilesRes, maxLimit, notifs, msgRes, repRes]) => {
@@ -400,12 +400,15 @@ export default function EspaceClientPage() {
       return;
     }
     try {
+      const fullFile = f.file_data ? f : await API.get<OrderFile>('order_files', f.id);
+      if (!fullFile?.file_data) {
+        toast('Fichier introuvable sur le serveur.', 'error');
+        return;
+      }
       const used = (f.downloads_used || 0) + 1;
       await API.update('order_files', f.id, { downloads_used: used });
       setMyFiles(prev => prev.map(x => (x.id === f.id ? { ...x, downloads_used: used } : x)));
-      if (f.file_data) {
-        FileKit.download(f.file_data, f.file_name);
-      }
+      FileKit.download(fullFile.file_data, fullFile.file_name || f.file_name);
       toast(`Téléchargement lancé — ${Math.max(0, limit - used)} téléchargement(s) restant(s).`);
       const s = Auth.session();
       if (s) {
@@ -429,11 +432,25 @@ export default function EspaceClientPage() {
       (it.id ? products.find(p => p.id === it.id) : undefined) ||
       products.find(p => p.title === it.title);
     const prodId = it.id || matchedProd?.id;
-    const attached = prodId
-      ? productFiles
+    let attached: ProductFile[] = [];
+    if (prodId) {
+      const cachedHasData = productFiles.some(f => f.product_id === prodId && !!f.file_data);
+      if (cachedHasData) {
+        attached = productFiles
           .filter(f => f.product_id === prodId && !!f.file_data)
-          .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0))
-      : [];
+          .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+      } else {
+        try {
+          const pfRes = await API.list<ProductFile>('product_files', { product_id: prodId, limit: 100 });
+          attached = (pfRes.data || [])
+            .filter(f => !f.deleted && f.product_id === prodId && !!f.file_data)
+            .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+        } catch {
+          toast('Erreur lors de la récupération du document.', 'error');
+          return;
+        }
+      }
+    }
 
     if (!attached.length) {
       toast('Le fichier source de ce document est en cours de mise en ligne par notre équipe.', 'info');
@@ -698,7 +715,7 @@ export default function EspaceClientPage() {
             </button>
             <Link to="/" className="dash-brand-link">
               <span className="dash-brand-mark">
-                <img src="/assets/aistudio/logo_804242b8.jpg" alt="Logo WEMANTCHE REDACTION" />
+                <img src="/assets/aistudio/logo_804242b8.jpg" alt="Logo WEMANTCHE REDACTION" decoding="async" />
               </span>
               <span>WEMANTCHE</span>
             </Link>
@@ -743,7 +760,7 @@ export default function EspaceClientPage() {
             <div className="dash-brand-row">
               <Link to="/" className="dash-brand-link">
                 <span className="dash-brand-mark">
-                  <img src="/assets/aistudio/logo_804242b8.jpg" alt="Logo WEMANTCHE REDACTION" />
+                  <img src="/assets/aistudio/logo_804242b8.jpg" alt="Logo WEMANTCHE REDACTION" decoding="async" />
                 </span>
                 <span>WEMANTCHE</span>
               </Link>

@@ -92,13 +92,15 @@ export default function ContactPage() {
             src={contactBlueHandsetImg}
             alt="Combiné téléphonique bleu posé sur bureau"
             className="contact-paper-bg"
+            fetchPriority="high"
+            decoding="async"
           />
 
           <div className="contact-stage-container">
             <div className="contact-paper-card">
               {/* Visuel dédié mobile */}
               <div className="contact-paper-mobile-visual" aria-hidden="true">
-                <img src={contactBlueHandsetImg} alt="" />
+                <img src={contactBlueHandsetImg} alt="" decoding="async" />
               </div>
 
               <div className="contact-paper-spacer" aria-hidden="true" />

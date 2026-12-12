@@ -34,44 +34,81 @@ export default function ProductPage() {
       navigate('/catalogue');
       return;
     }
+    let active = true;
     setLoading(true);
     setNotFound(false);
     setActiveImgIdx(0);
 
+    const applyProduct = (prod: Product) => {
+      if (!active) return;
+      if (prod.deleted || (prod.status !== 'publié' && !isPreview)) {
+        setNotFound(true);
+        return;
+      }
+      setProduct(prod);
+      document.title = `${prod.title} — WEMANTCHE REDACTION`;
+    };
+
+    const applySimilar = (prod: Product, prodRes: { data: Product[] }) => {
+      if (!active) return;
+      const all = (prodRes.data || []).filter(p => p.status === 'publié' && !p.deleted);
+      setSimilar(
+        all
+          .filter(x => x.id !== prod.id && (x.category === prod.category || x.type === prod.type))
+          .sort((a, b) => (b.rating || 0) - (a.rating || 0))
+          .slice(0, 4)
+      );
+    };
+
+    const applyFiles = (pfRes: { data: ProductFile[] }) => {
+      if (!active) return;
+      setIncludedFiles(
+        (pfRes.data || [])
+          .filter(f => f.product_id === id && !f.deleted)
+          .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0))
+      );
+    };
+
+    const applyReviews = (revRes: { data: Review[] }) => {
+      if (!active) return;
+      setReviews((revRes.data || []).filter(r => r.product_id === id && r.approved && !r.deleted));
+    };
+
+    let currentProd: Product | null = null;
     Promise.all([
-      API.get<Product>('products', id),
-      API.list<Product>('products', { limit: 2000 }),
-      API.list<ProductFile>('product_files', { limit: 2000 }),
-      API.list<Review>('reviews', { limit: 2000 })
+      API.get<Product>('products', id, { onRevalidate: applyProduct }),
+      API.list<Product>(
+        'products',
+        { status: 'publié', omit: 'description,extra_info,gallery', limit: 2000 },
+        { onRevalidate: res => currentProd && applySimilar(currentProd, res) }
+      ),
+      API.list<ProductFile>('product_files', { product_id: id, omit: 'file_data', limit: 200 }, { onRevalidate: applyFiles }),
+      API.list<Review>('reviews', { product_id: id, limit: 500 }, { onRevalidate: applyReviews })
     ])
       .then(([prod, prodRes, pfRes, revRes]) => {
-        if (prod.deleted || (prod.status !== 'publié' && !isPreview)) {
-          setNotFound(true);
-          return;
-        }
-        setProduct(prod);
-        document.title = `${prod.title} — WEMANTCHE REDACTION`;
+        if (!active) return;
+        currentProd = prod;
+        applyProduct(prod);
+        if (prod.deleted || (prod.status !== 'publié' && !isPreview)) return;
 
         let viewed = Store.get<string[]>('viewed', []);
         viewed = [id, ...viewed.filter(v => v !== id)].slice(0, 12);
         Store.set('viewed', viewed);
 
-        const all = (prodRes.data || []).filter(p => p.status === 'publié' && !p.deleted);
-        setSimilar(
-          all
-            .filter(x => x.id !== prod.id && (x.category === prod.category || x.type === prod.type))
-            .sort((a, b) => (b.rating || 0) - (a.rating || 0))
-            .slice(0, 4)
-        );
-        setIncludedFiles(
-          (pfRes.data || [])
-            .filter(f => f.product_id === prod.id && !f.deleted)
-            .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0))
-        );
-        setReviews((revRes.data || []).filter(r => r.product_id === prod.id && r.approved && !r.deleted));
+        applySimilar(prod, prodRes);
+        applyFiles(pfRes);
+        applyReviews(revRes);
       })
-      .catch(() => setNotFound(true))
-      .finally(() => setLoading(false));
+      .catch(() => {
+        if (active) setNotFound(true);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
   }, [id, isPreview, navigate]);
 
   const handleReviewSubmit = async (e: React.FormEvent) => {
@@ -176,6 +213,7 @@ export default function ProductPage() {
                 <img
                   src={gallery[activeImgIdx] || gallery[0]}
                   alt={p.title}
+                  decoding="async"
                   style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }}
                 />
               ) : (
@@ -213,7 +251,7 @@ export default function ProductPage() {
                       background: 'none'
                     }}
                   >
-                    <img src={g} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                    <img src={g} alt="" loading="lazy" decoding="async" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
                   </button>
                 ))}
               </div>
@@ -344,21 +382,47 @@ export default function ProductPage() {
               )}
             </div>
 
-            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 22 }}>
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
               {p.is_free ? (
-                <button className="btn btn-primary" onClick={() => freeDownload(p)} style={{ flex: 1, minWidth: 190 }}>
+                <button
+                  className="btn btn-primary"
+                  onClick={() => {
+                    if (!Auth.session()) {
+                      toast('Connectez-vous pour obtenir ce document.', 'info');
+                      navigate(`/connexion?redirect=${encodeURIComponent(`/produit?id=${p.id}`)}`);
+                      return;
+                    }
+                    freeDownload(p);
+                  }}
+                  style={{ flex: 1, minWidth: 190 }}
+                >
                   <i className="fa-solid fa-download" /> Télécharger gratuitement
                 </button>
               ) : (
                 <>
-                  <button className="btn btn-primary" onClick={() => addToCart(p)} style={{ flex: 1, minWidth: 190 }}>
+                  <button
+                    className="btn btn-primary"
+                    onClick={() => {
+                      if (!Auth.session()) {
+                        toast('Connectez-vous pour acheter ce document.', 'info');
+                        navigate(`/connexion?redirect=${encodeURIComponent(`/produit?id=${p.id}`)}`);
+                        return;
+                      }
+                      addToCart(p);
+                    }}
+                    style={{ flex: 1, minWidth: 190 }}
+                  >
                     <i className="fa-solid fa-cart-plus" /> Ajouter au panier
                   </button>
                   <button
                     className="btn btn-accent"
                     onClick={() => {
-                      addToCart(p);
-                      navigate('/panier');
+                      if (!Auth.session()) {
+                        toast('Connectez-vous pour acheter ce document.', 'info');
+                        navigate(`/connexion?redirect=${encodeURIComponent(`/produit?id=${p.id}`)}`);
+                        return;
+                      }
+                      if (addToCart(p)) navigate('/panier');
                     }}
                     style={{ flex: 1, minWidth: 190 }}
                   >
@@ -370,6 +434,18 @@ export default function ProductPage() {
                 <i className={`${fav ? 'fa-solid' : 'fa-regular'} fa-heart`} style={fav ? { color: '#e11d48' } : undefined} />
               </button>
             </div>
+
+            {!Auth.session() && (
+              <p style={{ fontSize: '.84rem', color: 'var(--text-muted)', margin: '0 0 18px' }}>
+                <i className="fa-solid fa-lock" style={{ color: 'var(--primary)' }} /> Connexion requise pour commander ou acheter un document.{' '}
+                <Link
+                  to={`/connexion?redirect=${encodeURIComponent(`/produit?id=${p.id}`)}`}
+                  style={{ color: 'var(--primary)', fontWeight: 600 }}
+                >
+                  Se connecter / Créer un compte
+                </Link>
+              </p>
+            )}
 
             <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', fontSize: '.85rem', color: 'var(--text-muted)' }}>
               <span>
@@ -408,6 +484,7 @@ export default function ProductPage() {
                       src={f.cover_image}
                       alt=""
                       loading="lazy"
+                      decoding="async"
                       style={{ width: 74, height: 56, objectFit: 'cover', borderRadius: 10, flexShrink: 0 }}
                     />
                   ) : (

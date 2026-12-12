@@ -1,15 +1,207 @@
-export const API = {
-  async list<T = any>(table: string, params: Record<string, string | number> = {}): Promise<{ data: T[]; total?: number }> {
-    const qs = new URLSearchParams({ limit: '2000', ...Object.fromEntries(Object.entries(params).map(([k, v]) => [k, String(v)])) }).toString();
+export interface ApiListOptions<T = any> {
+  force?: boolean;
+  staleTime?: number;
+  maxAge?: number;
+  onRevalidate?: (res: { data: T[]; total?: number }) => void;
+}
+
+export interface ApiGetOptions<T = any> {
+  force?: boolean;
+  staleTime?: number;
+  maxAge?: number;
+  onRevalidate?: (item: T) => void;
+}
+
+const DEFAULT_STALE_MS = 15_000;
+const DEFAULT_MAX_AGE_MS = 5 * 60_000;
+
+interface CacheEntry<V> {
+  value: V;
+  ts: number;
+  sig: string;
+}
+
+const listCache = new Map<string, CacheEntry<{ data: any[]; total?: number }>>();
+const itemCache = new Map<string, CacheEntry<any>>();
+const inflight = new Map<string, Promise<any>>();
+const tableEpochs = new Map<string, number>();
+
+function getEpoch(table: string): number {
+  return tableEpochs.get(table) || 0;
+}
+
+function invalidateTable(table: string): void {
+  tableEpochs.set(table, getEpoch(table) + 1);
+  const listPrefix = `${table}?`;
+  for (const k of listCache.keys()) {
+    if (k.startsWith(listPrefix)) listCache.delete(k);
+  }
+  const itemPrefix = `${table}:`;
+  for (const k of itemCache.keys()) {
+    if (k.startsWith(itemPrefix)) itemCache.delete(k);
+  }
+  for (const k of inflight.keys()) {
+    if (k.startsWith(`list:${listPrefix}`) || k.startsWith(`get:${itemPrefix}`)) {
+      inflight.delete(k);
+    }
+  }
+}
+
+function buildListQuery(params: Record<string, string | number | boolean | undefined> = {}): string {
+  const entries: Array<[string, string]> = [];
+  const merged: Record<string, string | number | boolean | undefined> = {
+    limit: 2000,
+    ...params
+  };
+  for (const key of Object.keys(merged).sort()) {
+    const val = merged[key];
+    if (val === undefined || val === null || val === '') continue;
+    entries.push([key, String(val)]);
+  }
+  return new URLSearchParams(entries).toString();
+}
+
+function safeSig(v: unknown): string {
+  try {
+    return JSON.stringify(v);
+  } catch {
+    return '';
+  }
+}
+
+async function fetchListNetwork<T>(
+  table: string,
+  cacheKey: string,
+  qs: string
+): Promise<{ data: T[]; total?: number }> {
+  const inflightKey = `list:${cacheKey}`;
+  const existing = inflight.get(inflightKey);
+  if (existing) return existing;
+
+  const epochAtStart = getEpoch(table);
+  const promise = (async () => {
     const res = await fetch(`/tables/${table}?${qs}`);
     if (!res.ok) throw new Error(`Erreur API ${res.status}`);
-    return res.json();
-  },
-  async get<T = any>(table: string, id: string): Promise<T> {
+    const json = (await res.json()) as { data: T[]; total?: number };
+    if (getEpoch(table) === epochAtStart) {
+      listCache.set(cacheKey, {
+        value: json,
+        ts: Date.now(),
+        sig: safeSig(json)
+      });
+    }
+    return json;
+  })().finally(() => {
+    if (inflight.get(inflightKey) === promise) {
+      inflight.delete(inflightKey);
+    }
+  });
+
+  inflight.set(inflightKey, promise);
+  return promise;
+}
+
+async function fetchItemNetwork<T>(table: string, id: string): Promise<T> {
+  const cacheKey = `${table}:${id}`;
+  const inflightKey = `get:${cacheKey}`;
+  const existing = inflight.get(inflightKey);
+  if (existing) return existing;
+
+  const epochAtStart = getEpoch(table);
+  const promise = (async () => {
     const res = await fetch(`/tables/${table}/${id}`);
     if (!res.ok) throw new Error(`Introuvable (${res.status})`);
-    return res.json();
+    const json = (await res.json()) as T;
+    if (getEpoch(table) === epochAtStart) {
+      itemCache.set(cacheKey, {
+        value: json,
+        ts: Date.now(),
+        sig: safeSig(json)
+      });
+    }
+    return json;
+  })().finally(() => {
+    if (inflight.get(inflightKey) === promise) {
+      inflight.delete(inflightKey);
+    }
+  });
+
+  inflight.set(inflightKey, promise);
+  return promise;
+}
+
+export const API = {
+  invalidate(table?: string): void {
+    if (table) {
+      invalidateTable(table);
+      return;
+    }
+    listCache.clear();
+    itemCache.clear();
+    inflight.clear();
   },
+
+  async list<T = any>(
+    table: string,
+    params: Record<string, string | number | boolean | undefined> = {},
+    options: ApiListOptions<T> = {}
+  ): Promise<{ data: T[]; total?: number }> {
+    const qs = buildListQuery(params);
+    const cacheKey = `${table}?${qs}`;
+    const staleTime = options.staleTime ?? DEFAULT_STALE_MS;
+    const maxAge = options.maxAge ?? DEFAULT_MAX_AGE_MS;
+
+    if (!options.force) {
+      const cached = listCache.get(cacheKey);
+      if (cached) {
+        const age = Date.now() - cached.ts;
+        if (age < maxAge) {
+          if (age >= staleTime) {
+            fetchListNetwork<T>(table, cacheKey, qs)
+              .then(fresh => {
+                if (options.onRevalidate && safeSig(fresh) !== cached.sig) {
+                  options.onRevalidate(fresh);
+                }
+              })
+              .catch(() => {});
+          }
+          return cached.value as { data: T[]; total?: number };
+        }
+        listCache.delete(cacheKey);
+      }
+    }
+
+    return fetchListNetwork<T>(table, cacheKey, qs);
+  },
+
+  async get<T = any>(table: string, id: string, options: ApiGetOptions<T> = {}): Promise<T> {
+    const cacheKey = `${table}:${id}`;
+    const staleTime = options.staleTime ?? DEFAULT_STALE_MS;
+    const maxAge = options.maxAge ?? DEFAULT_MAX_AGE_MS;
+
+    if (!options.force) {
+      const cached = itemCache.get(cacheKey);
+      if (cached) {
+        const age = Date.now() - cached.ts;
+        if (age < maxAge) {
+          if (age >= staleTime) {
+            fetchItemNetwork<T>(table, id)
+              .then(fresh => {
+                if (options.onRevalidate && safeSig(fresh) !== cached.sig) {
+                  options.onRevalidate(fresh);
+                }
+              })
+              .catch(() => {});
+          }
+          return cached.value as T;
+        }
+        itemCache.delete(cacheKey);
+      }
+    }
+
+    return fetchItemNetwork<T>(table, id);
+  },
+
   async create<T = any>(table: string, data: Record<string, any>): Promise<T> {
     const res = await fetch(`/tables/${table}`, {
       method: 'POST',
@@ -17,8 +209,11 @@ export const API = {
       body: JSON.stringify(data)
     });
     if (!res.ok) throw new Error(`Erreur création (${res.status})`);
-    return res.json();
+    const created = await res.json();
+    invalidateTable(table);
+    return created;
   },
+
   async update<T = any>(table: string, id: string, data: Record<string, any>): Promise<T> {
     const res = await fetch(`/tables/${table}/${id}`, {
       method: 'PATCH',
@@ -26,11 +221,15 @@ export const API = {
       body: JSON.stringify(data)
     });
     if (!res.ok) throw new Error(`Erreur mise à jour (${res.status})`);
-    return res.json();
+    const updated = await res.json();
+    invalidateTable(table);
+    return updated;
   },
+
   async remove(table: string, id: string): Promise<void> {
     const res = await fetch(`/tables/${table}/${id}`, { method: 'DELETE' });
     if (!res.ok && res.status !== 204) throw new Error(`Erreur suppression (${res.status})`);
+    invalidateTable(table);
   }
 };
 

@@ -49,6 +49,8 @@ export const products = pgTable(
   t => [
     index('idx_products_category').on(t.category),
     index('idx_products_status').on(t.status),
+    index('idx_products_status_deleted').on(t.status, t.deleted),
+    index('idx_products_featured').on(t.featured),
   ]
 );
 
@@ -73,34 +75,42 @@ export const categories = pgTable(
   ]
 );
 
-export const docTypes = pgTable('doc_types', {
-  id: text('id').primaryKey(),
-  name: text('name').notNull(),
-  icon: text('icon').default('fa-file'),
-  fixed_price: integer('fixed_price').notNull().default(0),
-  page_threshold: integer('page_threshold').notNull().default(0),
-  extra_page_fee: integer('extra_page_fee').notNull().default(0),
-  min_pages: integer('min_pages').notNull().default(1),
-  max_pages: integer('max_pages').notNull().default(100),
-  sort_order: integer('sort_order').notNull().default(0),
-  active: boolean('active').notNull().default(true),
-  created_at: bigint('created_at', { mode: 'number' }),
-  updated_at: bigint('updated_at', { mode: 'number' }),
-  deleted: boolean('deleted').default(false),
-});
+export const docTypes = pgTable(
+  'doc_types',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    icon: text('icon').default('fa-file'),
+    fixed_price: integer('fixed_price').notNull().default(0),
+    page_threshold: integer('page_threshold').notNull().default(0),
+    extra_page_fee: integer('extra_page_fee').notNull().default(0),
+    min_pages: integer('min_pages').notNull().default(1),
+    max_pages: integer('max_pages').notNull().default(100),
+    sort_order: integer('sort_order').notNull().default(0),
+    active: boolean('active').notNull().default(true),
+    created_at: bigint('created_at', { mode: 'number' }),
+    updated_at: bigint('updated_at', { mode: 'number' }),
+    deleted: boolean('deleted').default(false),
+  },
+  t => [index('idx_doc_types_active_sort').on(t.active, t.sort_order)]
+);
 
-export const deadlines = pgTable('deadlines', {
-  id: text('id').primaryKey(),
-  label: text('label').notNull(),
-  icon: text('icon').default('fa-clock'),
-  fee_percent: integer('fee_percent').notNull().default(0),
-  fee_fixed: integer('fee_fixed').notNull().default(0),
-  sort_order: integer('sort_order').notNull().default(0),
-  active: boolean('active').notNull().default(true),
-  created_at: bigint('created_at', { mode: 'number' }),
-  updated_at: bigint('updated_at', { mode: 'number' }),
-  deleted: boolean('deleted').default(false),
-});
+export const deadlines = pgTable(
+  'deadlines',
+  {
+    id: text('id').primaryKey(),
+    label: text('label').notNull(),
+    icon: text('icon').default('fa-clock'),
+    fee_percent: integer('fee_percent').notNull().default(0),
+    fee_fixed: integer('fee_fixed').notNull().default(0),
+    sort_order: integer('sort_order').notNull().default(0),
+    active: boolean('active').notNull().default(true),
+    created_at: bigint('created_at', { mode: 'number' }),
+    updated_at: bigint('updated_at', { mode: 'number' }),
+    deleted: boolean('deleted').default(false),
+  },
+  t => [index('idx_deadlines_active_sort').on(t.active, t.sort_order)]
+);
 
 export const orders = pgTable(
   'orders',
@@ -124,6 +134,7 @@ export const orders = pgTable(
   t => [
     index('idx_orders_number').on(t.order_number),
     index('idx_orders_email').on(t.customer_email),
+    index('idx_orders_status').on(t.status),
   ]
 );
 
@@ -178,7 +189,7 @@ export const orderFiles = pgTable(
     updated_at: bigint('updated_at', { mode: 'number' }),
     deleted: boolean('deleted').default(false),
   },
-  t => [index('idx_order_files_order').on(t.order_id)]
+  t => [index('idx_order_files_order').on(t.order_id, t.is_current)]
 );
 
 export const productFiles = pgTable(
@@ -198,7 +209,7 @@ export const productFiles = pgTable(
     updated_at: bigint('updated_at', { mode: 'number' }),
     deleted: boolean('deleted').default(false),
   },
-  t => [index('idx_product_files_product').on(t.product_id)]
+  t => [index('idx_product_files_product').on(t.product_id, t.sort_order)]
 );
 
 export const reviews = pgTable(
@@ -214,23 +225,27 @@ export const reviews = pgTable(
     updated_at: bigint('updated_at', { mode: 'number' }),
     deleted: boolean('deleted').default(false),
   },
-  t => [index('idx_reviews_product').on(t.product_id)]
+  t => [index('idx_reviews_product').on(t.product_id, t.approved)]
 );
 
-export const testimonials = pgTable('testimonials', {
-  id: text('id').primaryKey(),
-  name: text('name').notNull(),
-  role: text('role').default(''),
-  message: text('message').notNull(),
-  rating: doublePrecision('rating').notNull().default(5),
-  photo: text('photo').default(''),
-  date_ts: bigint('date_ts', { mode: 'number' }),
-  sort_order: integer('sort_order').default(0),
-  visible: boolean('visible').notNull().default(true),
-  created_at: bigint('created_at', { mode: 'number' }),
-  updated_at: bigint('updated_at', { mode: 'number' }),
-  deleted: boolean('deleted').default(false),
-});
+export const testimonials = pgTable(
+  'testimonials',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    role: text('role').default(''),
+    message: text('message').notNull(),
+    rating: doublePrecision('rating').notNull().default(5),
+    photo: text('photo').default(''),
+    date_ts: bigint('date_ts', { mode: 'number' }),
+    sort_order: integer('sort_order').default(0),
+    visible: boolean('visible').notNull().default(true),
+    created_at: bigint('created_at', { mode: 'number' }),
+    updated_at: bigint('updated_at', { mode: 'number' }),
+    deleted: boolean('deleted').default(false),
+  },
+  t => [index('idx_testimonials_visible_sort').on(t.visible, t.sort_order)]
+);
 
 export const blogPosts = pgTable(
   'blog_posts',
@@ -255,7 +270,10 @@ export const blogPosts = pgTable(
     updated_at: bigint('updated_at', { mode: 'number' }),
     deleted: boolean('deleted').default(false),
   },
-  t => [index('idx_blog_posts_slug').on(t.slug)]
+  t => [
+    index('idx_blog_posts_slug').on(t.slug),
+    index('idx_blog_posts_published').on(t.published, t.is_draft),
+  ]
 );
 
 export const messages = pgTable(

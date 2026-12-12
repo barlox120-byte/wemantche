@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Send } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { fmtPrice } from '../lib/api';
 import { Auth } from '../lib/auth';
+import { prefetchRoute } from '../lib/prefetch';
 import type { Product } from '../types';
 
 const NAV_LINKS = [
@@ -51,7 +52,7 @@ export function SiteHeader() {
       <div className="header-inner">
         <Link to="/" className="logo" aria-label="WEMANTCHE REDACTION - Accueil">
           <span className="logo-badge">
-            <img src="/assets/aistudio/logo_804242b8.jpg" alt="Logo WEMANTCHE REDACTION" />
+            <img src="/assets/aistudio/logo_804242b8.jpg" alt="Logo WEMANTCHE REDACTION" decoding="async" />
           </span>
           <span>
             <em>REDACTION</em>
@@ -59,7 +60,13 @@ export function SiteHeader() {
         </Link>
         <nav className="main-nav" aria-label="Navigation principale">
           {NAV_LINKS.map(l => (
-            <Link key={l.href} to={l.href} className={isActive(l.href) ? 'active' : ''}>
+            <Link
+              key={l.href}
+              to={l.href}
+              className={isActive(l.href) ? 'active' : ''}
+              onMouseEnter={() => prefetchRoute(l.href)}
+              onFocus={() => prefetchRoute(l.href)}
+            >
               {l.label}
             </Link>
           ))}
@@ -71,12 +78,21 @@ export function SiteHeader() {
             aria-label={Auth.isAdmin() ? 'Administration' : 'Espace client'}
             title={Auth.isAdmin() ? 'Administration' : 'Espace client'}
             id="account-link"
+            onMouseEnter={() => prefetchRoute(Auth.isAdmin() ? '/admin' : '/espace-client')}
+            onFocus={() => prefetchRoute(Auth.isAdmin() ? '/admin' : '/espace-client')}
           >
             <i className="fa-regular fa-user" />
           </Link>
-          <Link to="/panier" className="icon-btn" aria-label="Panier" title="Panier">
+          <Link
+            to="/panier"
+            className="icon-btn"
+            aria-label="Panier"
+            title="Panier"
+            onMouseEnter={() => prefetchRoute('/panier')}
+            onFocus={() => prefetchRoute('/panier')}
+          >
             <i className="fa-solid fa-cart-shopping" />
-            {cartCount > 0 && <span className="cart-count">{cartCount}</span>}
+            {Auth.session() && cartCount > 0 && <span className="cart-count">{cartCount}</span>}
           </Link>
           <button
             className="icon-btn burger"
@@ -94,12 +110,17 @@ export function SiteHeader() {
             key={l.href}
             to={l.href}
             className={isActive(l.href) ? 'active' : ''}
+            onMouseEnter={() => prefetchRoute(l.href)}
             onClick={() => setMobileOpen(false)}
           >
             {l.label}
           </Link>
         ))}
-        <Link to={Auth.isAdmin() ? '/admin' : '/espace-client'} onClick={() => setMobileOpen(false)}>
+        <Link
+          to={Auth.isAdmin() ? '/admin' : '/espace-client'}
+          onMouseEnter={() => prefetchRoute(Auth.isAdmin() ? '/admin' : '/espace-client')}
+          onClick={() => setMobileOpen(false)}
+        >
           {Auth.isAdmin() ? 'Administration' : 'Espace client'}
         </Link>
       </nav>
@@ -129,7 +150,7 @@ export function SiteFooter() {
           <div className="footer-brand-col">
             <Link to="/" className="logo footer-brand-logo">
               <span className="logo-badge">
-                <img src="/assets/aistudio/logo_804242b8.jpg" alt="Logo WEMANTCHE REDACTION" />
+                <img src="/assets/aistudio/logo_804242b8.jpg" alt="Logo WEMANTCHE REDACTION" loading="lazy" decoding="async" />
               </span>
               <span>
                 WEMANTCHE <em>REDACTION</em>
@@ -140,25 +161,25 @@ export function SiteFooter() {
           <div>
             <h4>Explorer</h4>
             <Link to="/">Accueil</Link>
-            <Link to="/catalogue">Catalogue</Link>
-            <Link to="/commande-sur-mesure">Commande sur mesure</Link>
-            <Link to="/blog">Blog &amp; Conseils</Link>
+            <Link to="/catalogue" onMouseEnter={() => prefetchRoute('/catalogue')}>Catalogue</Link>
+            <Link to="/commande-sur-mesure" onMouseEnter={() => prefetchRoute('/commande-sur-mesure')}>Commande sur mesure</Link>
+            <Link to="/blog" onMouseEnter={() => prefetchRoute('/blog')}>Blog &amp; Conseils</Link>
           </div>
 
           <div>
             <h4>Services</h4>
-            <Link to="/catalogue?cat=memoires">Mémoires &amp; Thèses</Link>
-            <Link to="/catalogue?cat=business">Business plans</Link>
-            <Link to="/catalogue?cat=cv">CV &amp; Lettres</Link>
-            <Link to="/catalogue?cat=rapports">Rapports de stage</Link>
+            <Link to="/catalogue?cat=memoires" onMouseEnter={() => prefetchRoute('/catalogue')}>Mémoires &amp; Thèses</Link>
+            <Link to="/catalogue?cat=business" onMouseEnter={() => prefetchRoute('/catalogue')}>Business plans</Link>
+            <Link to="/catalogue?cat=cv" onMouseEnter={() => prefetchRoute('/catalogue')}>CV &amp; Lettres</Link>
+            <Link to="/catalogue?cat=rapports" onMouseEnter={() => prefetchRoute('/catalogue')}>Rapports de stage</Link>
           </div>
 
           <div>
             <h4>Support</h4>
             <Link to="/a-propos">À propos</Link>
-            <Link to="/espace-client">Espace client</Link>
-            <Link to="/panier">Panier</Link>
-            <Link to="/contact">Contact &amp; Devis</Link>
+            <Link to="/espace-client" onMouseEnter={() => prefetchRoute('/espace-client')}>Espace client</Link>
+            <Link to="/panier" onMouseEnter={() => prefetchRoute('/panier')}>Panier</Link>
+            <Link to="/contact" onMouseEnter={() => prefetchRoute('/contact')}>Contact &amp; Devis</Link>
           </div>
 
           <div className="footer-newsletter-col">
@@ -219,20 +240,36 @@ export function Layout({ children }: { children: React.ReactNode }) {
 }
 
 export function ProductCard({ product: p }: { product: Product }) {
-  const { isFav, toggleFav, addToCart, freeDownload } = useApp();
+  const navigate = useNavigate();
+  const { pathname, search } = useLocation();
+  const { isFav, toggleFav, addToCart, freeDownload, toast } = useApp();
   const fav = isFav(p.id);
   const hasPromo = !p.is_free && !!p.promo_price && p.promo_price > 0 && p.promo_price < p.price;
   const sd = (p.short_description || '').trim();
   const shortDesc = sd ? (sd.length > 92 ? sd.slice(0, 92).trimEnd() + '…' : sd) : '';
+  const loginRedirectUrl = `/connexion?redirect=${encodeURIComponent(pathname + search)}`;
+
+  const ensureAuthenticated = (message: string) => {
+    if (Auth.session()) return true;
+    toast(message, 'info');
+    prefetchRoute('/connexion');
+    navigate(loginRedirectUrl);
+    return false;
+  };
 
   return (
     <article className="card product-card" data-id={p.id}>
-      <Link to={`/produit?id=${p.id}`} className={`product-thumb grad-${p.color || 'indigo'}`}>
+      <Link
+        to={`/produit?id=${p.id}`}
+        className={`product-thumb grad-${p.color || 'indigo'}`}
+        onMouseEnter={() => prefetchRoute('/produit')}
+      >
         {p.image_url ? (
           <img
             src={p.image_url}
             alt={p.title}
             loading="lazy"
+            decoding="async"
             referrerPolicy="no-referrer"
             style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }}
           />
@@ -269,7 +306,7 @@ export function ProductCard({ product: p }: { product: Product }) {
           <span>{p.level}{p.school_class ? ` (${p.school_class})` : ''}</span>
         </div>
         <h3 className="product-title">
-          <Link to={`/produit?id=${p.id}`}>{p.title}</Link>
+          <Link to={`/produit?id=${p.id}`} onMouseEnter={() => prefetchRoute('/produit')}>{p.title}</Link>
         </h3>
         {shortDesc && <p className="product-short-desc">{shortDesc}</p>}
         <div className="product-meta">
@@ -298,15 +335,32 @@ export function ProductCard({ product: p }: { product: Product }) {
               to={`/produit?id=${p.id}`}
               aria-label={`Voir les détails de ${p.title}`}
               title="Voir les détails"
+              onMouseEnter={() => prefetchRoute('/produit')}
             >
               <i className="fa-regular fa-eye" />
             </Link>
             {p.is_free ? (
-              <button type="button" className="btn btn-primary btn-sm" onClick={() => freeDownload(p)}>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => {
+                  if (ensureAuthenticated('Connectez-vous pour obtenir ce document.')) {
+                    freeDownload(p);
+                  }
+                }}
+              >
                 <i className="fa-solid fa-download" /> Obtenir
               </button>
             ) : (
-              <button type="button" className="btn btn-primary btn-sm" onClick={() => addToCart(p)}>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => {
+                  if (ensureAuthenticated('Connectez-vous pour commander ou acheter un document.')) {
+                    addToCart(p);
+                  }
+                }}
+              >
                 <i className="fa-solid fa-cart-plus" /> Ajouter
               </button>
             )}

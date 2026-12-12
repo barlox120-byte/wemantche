@@ -27,12 +27,20 @@ export function getPool(): Pool {
     throw new Error('PostgreSQL environment variables are not configured.');
   }
   if (!pool) {
+    const poolTuning = {
+      max: 15,
+      min: 1,
+      idleTimeoutMillis: 30_000,
+      connectionTimeoutMillis: 5000,
+      keepAlive: true,
+      keepAliveInitialDelayMillis: 10_000,
+      statement_timeout: 15_000,
+    };
     if (process.env.DATABASE_URL && !process.env.PGHOST) {
       pool = new Pool({
         connectionString: process.env.DATABASE_URL,
         ssl: resolveSslConfig(),
-        max: 10,
-        connectionTimeoutMillis: 5000,
+        ...poolTuning,
       });
     } else {
       pool = new Pool({
@@ -42,8 +50,7 @@ export function getPool(): Pool {
         user: process.env.PGUSER,
         password: process.env.PGPASSWORD || '',
         ssl: resolveSslConfig(),
-        max: 10,
-        connectionTimeoutMillis: 5000,
+        ...poolTuning,
       });
     }
   }

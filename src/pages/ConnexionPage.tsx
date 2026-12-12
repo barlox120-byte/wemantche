@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Eye, EyeOff, LogIn, UserPlus } from 'lucide-react';
 import { Layout } from '../components/Layout';
 import { AuthDeskIllustration } from '../components/AuthDeskIllustration';
@@ -11,7 +11,13 @@ type AuthView = 'login' | 'register' | 'forgot' | 'reset';
 
 export default function ConnexionPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { toast } = useApp();
+  const rawRedirect = searchParams.get('redirect') || '';
+  const safeRedirect =
+    rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') && !rawRedirect.startsWith('/connexion')
+      ? rawRedirect
+      : '';
 
   const [view, setView] = useState<AuthView>('login');
   const [busy, setBusy] = useState(false);
@@ -42,11 +48,11 @@ export default function ConnexionPage() {
   useEffect(() => {
     document.title = 'Connexion & Inscription — WEMANTCHE REDACTION';
     if (Auth.isAdmin()) {
-      navigate('/admin', { replace: true });
+      navigate(safeRedirect || '/admin', { replace: true });
     } else if (Auth.session()) {
-      navigate('/espace-client', { replace: true });
+      navigate(safeRedirect || '/espace-client', { replace: true });
     }
-  }, [navigate]);
+  }, [navigate, safeRedirect]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -68,17 +74,17 @@ export default function ConnexionPage() {
         await API.update('users', candidate.id, { password_hash: await Auth.hash(liPassword), last_login_ts: loginTs });
         Auth.saveSession({ ...candidate, last_login_ts: loginTs });
         toast('Mot de passe administrateur initialisé ! Redirection…');
-        setTimeout(() => navigate('/admin', { replace: true }), 550);
+        setTimeout(() => navigate(safeRedirect || '/admin', { replace: true }), 550);
         return;
       }
 
       const user = await Auth.login(cleanEmail, liPassword);
       if (ADMIN_ROLES.includes(user.role)) {
         toast('Connexion administrateur réussie ! Redirection…');
-        setTimeout(() => navigate('/admin', { replace: true }), 550);
+        setTimeout(() => navigate(safeRedirect || '/admin', { replace: true }), 550);
       } else {
         toast('Connexion réussie ! Redirection…');
-        setTimeout(() => navigate('/espace-client', { replace: true }), 550);
+        setTimeout(() => navigate(safeRedirect || '/espace-client', { replace: true }), 550);
       }
     } catch (err: any) {
       toast(err.message || 'Erreur de connexion', 'error');
@@ -100,7 +106,7 @@ export default function ConnexionPage() {
     try {
       await Auth.register({ name: rgName.trim(), email: rgEmail.trim(), phone: rgPhone.trim(), password: rgPassword });
       toast(`Compte créé ! Bienvenue ${rgName.trim()}`);
-      setTimeout(() => navigate('/espace-client'), 650);
+      setTimeout(() => navigate(safeRedirect || '/espace-client'), 650);
     } catch (err: any) {
       toast(err.message || 'Erreur', 'error');
       setBusy(false);
@@ -185,7 +191,7 @@ export default function ConnexionPage() {
               <div className="auth-form-inner">
                 <div className="auth-brand-lockup">
                   <span className="auth-brand-badge">
-                    <img src="/assets/aistudio/logo_804242b8.jpg" alt="Logo WEMANTCHE REDACTION" />
+                    <img src="/assets/aistudio/logo_804242b8.jpg" alt="Logo WEMANTCHE REDACTION" decoding="async" />
                   </span>
                   <span className="auth-brand-name">
                     WEMANTCHE <em>REDACTION</em>
@@ -196,6 +202,24 @@ export default function ConnexionPage() {
                   <h1>{panelCopy.title}</h1>
                   <p>{panelCopy.sub}</p>
                 </div>
+
+                {safeRedirect && (
+                  <p
+                    role="status"
+                    style={{
+                      margin: '0 0 16px',
+                      padding: '10px 14px',
+                      borderRadius: 12,
+                      background: 'rgba(44, 120, 239, 0.08)',
+                      border: '1px solid rgba(44, 120, 239, 0.22)',
+                      color: '#1e3a8a',
+                      fontSize: '.85rem',
+                      fontWeight: 600
+                    }}
+                  >
+                    Connectez-vous ou créez un compte pour commander ou acheter votre document.
+                  </p>
+                )}
 
                 {(view === 'login' || view === 'register') && (
                   <div className="auth-segmented" role="tablist" aria-label="Mode d'accès">

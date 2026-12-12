@@ -16,7 +16,7 @@ interface AppContextValue {
   cart: CartItem[];
   cartCount: number;
   cartSubtotal: number;
-  addToCart: (product: Product, qty?: number) => void;
+  addToCart: (product: Product, qty?: number) => boolean;
   setCartQty: (id: string, qty: number) => void;
   removeFromCart: (id: string) => void;
   clearCart: () => void;
@@ -52,7 +52,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const addToCart = useCallback(
-    (product: Product, qty = 1) => {
+    (product: Product, qty = 1): boolean => {
+      if (!Auth.session()) {
+        toast('Veuillez vous connecter pour commander ou acheter un document.', 'info');
+        return false;
+      }
       const effPrice =
         product.promo_price && product.promo_price > 0 && product.promo_price < product.price
           ? product.promo_price
@@ -77,6 +81,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return next;
       });
       toast(`« ${product.title.slice(0, 40)}… » ajouté au panier`);
+      return true;
     },
     [toast]
   );
@@ -118,8 +123,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const freeDownload = useCallback(
     async (product: Product) => {
+      if (!Auth.session()) {
+        toast('Veuillez vous connecter pour obtenir ce document.', 'info');
+        return;
+      }
       try {
-        const filesRes = await API.list<ProductFile>('product_files', { limit: 2000 });
+        const filesRes = await API.list<ProductFile>('product_files', { product_id: product.id, limit: 100 });
         const attached = (filesRes.data || [])
           .filter(f => !f.deleted && f.product_id === product.id && !!f.file_data)
           .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));

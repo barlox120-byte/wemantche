@@ -8,6 +8,7 @@ import { BlurText } from '../components/reactbits/BlurText';
 import { Magnet } from '../components/reactbits/Magnet';
 import { SpotlightTiltCard } from '../components/reactbits/SpotlightTiltCard';
 import { API, Store } from '../lib/api';
+import { prefetchRoute } from '../lib/prefetch';
 import heroStudentImg from '../assets/images/hero_wemantche_student_1796904243842.jpg';
 import ctaWriterImg from '../assets/images/cta_wemantche_writer_1796906242172.jpg';
 import { SITE_DOC_TYPES } from '../data/configuratorData';
@@ -42,21 +43,44 @@ export default function HomePage() {
 
   // Load products and testimonials
   useEffect(() => {
+    let active = true;
     document.title = 'WEMANTCHE REDACTION — Documents académiques & professionnels de qualité';
+
+    const applyProducts = (prodRes: { data: Product[] }) => {
+      if (!active) return;
+      setProducts((prodRes.data || []).filter(p => p.status === 'publié' && !p.deleted));
+    };
+    const applyTestimonials = (temRes: { data: Testimonial[] }) => {
+      if (!active) return;
+      setTestimonials(
+        (temRes.data || [])
+          .filter(t => t.visible && !t.deleted)
+          .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0))
+      );
+    };
+    const applyDocTypes = (dtRes: { data: DocType[] }) => {
+      if (!active) return;
+      const activeDocs = (dtRes.data || [])
+        .filter(d => !d.deleted && d.active !== false && d.id !== 'dt-autre')
+        .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+      if (activeDocs.length) setDocTypes(activeDocs);
+    };
+
     Promise.all([
-      API.list<Product>('products', { limit: 2000 }),
-      API.list<Testimonial>('testimonials'),
-      API.list<DocType>('doc_types', { limit: 2000 })
+      API.list<Product>('products', { status: 'publié', omit: 'description,extra_info,gallery', limit: 2000 }, { onRevalidate: applyProducts }),
+      API.list<Testimonial>('testimonials', {}, { onRevalidate: applyTestimonials }),
+      API.list<DocType>('doc_types', { limit: 2000 }, { onRevalidate: applyDocTypes })
     ])
       .then(([prodRes, temRes, dtRes]) => {
-        setProducts((prodRes.data || []).filter(p => p.status === 'publié' && !p.deleted));
-        setTestimonials((temRes.data || []).filter(t => t.visible && !t.deleted).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0)));
-        const activeDocs = (dtRes.data || [])
-          .filter(d => !d.deleted && d.active !== false && d.id !== 'dt-autre')
-          .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
-        if (activeDocs.length) setDocTypes(activeDocs);
+        applyProducts(prodRes);
+        applyTestimonials(temRes);
+        applyDocTypes(dtRes);
       })
       .catch(() => {});
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   // Testimonials carousel auto-scroll
@@ -177,7 +201,11 @@ export default function HomePage() {
                   transition={{ duration: 0.5, delay: 0.22, ease: [0.16, 1, 0.3, 1] }}
                 >
                   <Magnet>
-                    <Link to="/commande-sur-mesure" className="pill-cta-dark">
+                    <Link
+                      to="/commande-sur-mesure"
+                      className="pill-cta-dark"
+                      onMouseEnter={() => prefetchRoute('/commande-sur-mesure')}
+                    >
                       <span>Commander maintenant</span>
                       <span className="pill-cta-circle" aria-hidden="true">
                         <ArrowRight size={15} />
@@ -199,6 +227,8 @@ export default function HomePage() {
                     <img
                       src={heroStudentImg}
                       alt="Jeune diplômée souriante avec tablette et carnet WEMANTCHE REDACTION"
+                      fetchPriority="high"
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       onError={() => setHeroPhotoFailed(true)}
                     />
@@ -267,6 +297,8 @@ export default function HomePage() {
                 <img
                   src="/assets/aistudio/image_ba123fb6.png"
                   alt="Étudiants et jeunes professionnels collaborant en plein air sur leurs projets"
+                  loading="lazy"
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   onError={() => setBannerPhotoFailed(true)}
                 />
@@ -501,7 +533,7 @@ export default function HomePage() {
                 ))}
               </div>
               <div style={{ marginTop: 34, textAlign: 'center' }}>
-                <Link to="/catalogue" className="pill-cta-dark">
+                <Link to="/catalogue" className="pill-cta-dark" onMouseEnter={() => prefetchRoute('/catalogue')}>
                   <span>Voir tout le catalogue</span>
                   <span className="pill-cta-circle" aria-hidden="true">
                     <ArrowRight size={15} />
@@ -547,6 +579,7 @@ export default function HomePage() {
                             src={t.photo}
                             alt={`Photo de ${t.name}`}
                             loading="lazy"
+                            decoding="async"
                             style={{ width: 46, height: 46, borderRadius: '50%', objectFit: 'cover', border: '2px solid var(--primary)' }}
                           />
                         ) : (
@@ -584,7 +617,7 @@ export default function HomePage() {
               </svg>
 
               <div className="cta-band-media" aria-hidden="true">
-                <img src={ctaWriterImg} alt="" loading="lazy" />
+                <img src={ctaWriterImg} alt="" loading="lazy" decoding="async" />
               </div>
 
               <div className="cta-band-content">

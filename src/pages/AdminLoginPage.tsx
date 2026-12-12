@@ -61,7 +61,7 @@ export default function AdminLoginPage() {
     <div className="admin-login-page">
       <main className="admin-login-card">
         <div className="admin-login-logo">
-          <img src="/assets/aistudio/logo_804242b8.jpg" alt="Logo WEMANTCHE REDACTION" />
+          <img src="/assets/aistudio/logo_804242b8.jpg" alt="Logo WEMANTCHE REDACTION" decoding="async" />
           <b>WEMANTCHE REDACTION — Administration</b>
           <span style={{ fontSize: '.85rem', color: 'var(--text-muted)' }}>
             Accès réservé au personnel autorisé

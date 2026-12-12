@@ -640,6 +640,8 @@ export function ProductModal({
                 <img
                   src={previewSrc}
                   alt="Aperçu de l'image du produit"
+                  loading="lazy"
+                  decoding="async"
                   onError={() => setImageBroken(true)}
                   style={{ maxWidth: '100%', maxHeight: 160, borderRadius: 10, border: '1px solid var(--border)' }}
                 />
@@ -715,6 +717,8 @@ export function ProductModal({
                     <img
                       src={src}
                       alt={`Image ${i + 1} de la galerie`}
+                      loading="lazy"
+                      decoding="async"
                       style={{
                         width: 92,
                         height: 66,
@@ -835,7 +839,7 @@ export function ProductModal({
                   >
                     <i className="fa-solid fa-grip-vertical" style={{ color: 'var(--text-muted)', cursor: 'grab' }} title="Glisser pour réorganiser" />
                     {f.cover_image ? (
-                      <img src={f.cover_image} alt="" style={{ width: 36, height: 28, objectFit: 'cover', borderRadius: 5 }} />
+                      <img src={f.cover_image} alt="" loading="lazy" decoding="async" style={{ width: 36, height: 28, objectFit: 'cover', borderRadius: 5 }} />
                     ) : (
                       <i className={`fa-solid ${FileKit.iconFor(f.file_ext)}`} style={{ color: 'var(--primary)' }} />
                     )}
@@ -1732,6 +1736,8 @@ export function BlogModal({
                 <img
                   src={image.trim()}
                   alt="Aperçu de l'image principale"
+                  loading="lazy"
+                  decoding="async"
                   onError={() => setImgBroken(true)}
                   style={{ maxWidth: '100%', maxHeight: 140, borderRadius: 10, border: '1px solid var(--border)' }}
                 />
@@ -2055,6 +2061,8 @@ export function TestimonialModal({
                 <img
                   src={previewPhoto}
                   alt="Aperçu de la photo"
+                  loading="lazy"
+                  decoding="async"
                   style={{
                     width: 64,
                     height: 64,
@@ -2288,6 +2296,8 @@ export function ClientModal({
             <img
               src={user.photo}
               alt=""
+              loading="lazy"
+              decoding="async"
               style={{ width: 64, height: 64, borderRadius: '50%', objectFit: 'cover', border: '2px solid var(--primary)' }}
             />
           ) : (

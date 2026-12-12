@@ -1,19 +1,110 @@
 import fs from 'fs';
 import path from 'path';
-import { and, eq, getTableColumns, isNull, or } from 'drizzle-orm';
-import { getDb, isPostgresConfigured } from '../src/db/index.ts';
+import { and, eq, getTableColumns, isNull, or, sql } from 'drizzle-orm';
+import { getDb, getPool, isPostgresConfigured } from '../src/db/index.ts';
 import { TABLE_REGISTRY, type TableName } from '../src/db/schema.ts';
 import { seedPostgresIfEmpty } from '../src/db/seed.ts';
 import { createSeedData } from './seed.ts';
 
 const DB_DIR = path.resolve(process.cwd(), 'data');
 const DB_FILE = path.join(DB_DIR, 'wemantche-db.json');
+const DB_TMP_FILE = path.join(DB_DIR, 'wemantche-db.json.tmp');
+const READ_CACHE_TTL_MS = 15_000;
 
 type DbSchema = Record<string, any[]>;
 
 let memoryDb: DbSchema | null = null;
+let jsonIdIndexes = new Map<string, Map<string, number>>();
 let pgSeedPromise: Promise<boolean> | null = null;
 let pgDevFallbackActive = false;
+
+let jsonDirty = false;
+let jsonSaveTimer: ReturnType<typeof setTimeout> | null = null;
+let jsonFlushPromise: Promise<void> | null = null;
+let shutdownHooksRegistered = false;
+
+const tableEpochs = new Map<string, number>();
+const listCache = new Map<string, { epoch: number; expiresAt: number; data: any[] }>();
+const getCache = new Map<string, { epoch: number; expiresAt: number; data: any | null }>();
+
+const PG_PERFORMANCE_INDEXES = [
+  'CREATE INDEX IF NOT EXISTS "idx_blog_posts_published" ON "blog_posts" USING btree ("published", "is_draft")',
+  'CREATE INDEX IF NOT EXISTS "idx_deadlines_active_sort" ON "deadlines" USING btree ("active", "sort_order")',
+  'CREATE INDEX IF NOT EXISTS "idx_doc_types_active_sort" ON "doc_types" USING btree ("active", "sort_order")',
+  'CREATE INDEX IF NOT EXISTS "idx_custom_orders_email_lower" ON "custom_orders" USING btree (LOWER("customer_email"))',
+  'CREATE INDEX IF NOT EXISTS "idx_messages_email_lower" ON "messages" USING btree (LOWER("email"))',
+  'CREATE INDEX IF NOT EXISTS "idx_notifications_email_lower" ON "notifications" USING btree (LOWER("user_email"))',
+  'CREATE INDEX IF NOT EXISTS "idx_order_files_order" ON "order_files" USING btree ("order_id", "is_current")',
+  'CREATE INDEX IF NOT EXISTS "idx_orders_email_lower" ON "orders" USING btree (LOWER("customer_email"))',
+  'CREATE INDEX IF NOT EXISTS "idx_orders_status" ON "orders" USING btree ("status")',
+  'CREATE INDEX IF NOT EXISTS "idx_product_files_product" ON "product_files" USING btree ("product_id", "sort_order")',
+  'CREATE INDEX IF NOT EXISTS "idx_products_status_deleted" ON "products" USING btree ("status", "deleted")',
+  'CREATE INDEX IF NOT EXISTS "idx_products_featured" ON "products" USING btree ("featured")',
+  'CREATE INDEX IF NOT EXISTS "idx_reviews_product" ON "reviews" USING btree ("product_id", "approved")',
+  'CREATE INDEX IF NOT EXISTS "idx_testimonials_visible_sort" ON "testimonials" USING btree ("visible", "sort_order")',
+  'CREATE INDEX IF NOT EXISTS "idx_users_email_lower" ON "users" USING btree (LOWER("email"))',
+];
+
+function getTableEpoch(table: string): number {
+  return tableEpochs.get(table) ?? 0;
+}
+
+function invalidateDbCache(table: string) {
+  tableEpochs.set(table, getTableEpoch(table) + 1);
+  const prefix = `${table}|`;
+  for (const key of listCache.keys()) {
+    if (key.startsWith(prefix)) listCache.delete(key);
+  }
+  for (const key of getCache.keys()) {
+    if (key.startsWith(prefix)) getCache.delete(key);
+  }
+}
+
+function buildListCacheKey(
+  table: string,
+  limit: number,
+  filters: Array<[string, string]>,
+  omitSet: Set<string>
+): string {
+  const filterPart =
+    filters.length > 0
+      ? [...filters]
+          .sort((a, b) => a[0].localeCompare(b[0]))
+          .map(([k, v]) => `${k}=${v}`)
+          .join('&')
+      : '';
+  const omitPart = omitSet.size > 0 ? [...omitSet].sort().join(',') : '';
+  return `${table}|${limit}|${filterPart}|${omitPart}`;
+}
+
+function buildGetCacheKey(table: string, id: string): string {
+  return `${table}|${id}`;
+}
+
+function rebuildJsonIndexes(db: DbSchema) {
+  const next = new Map<string, Map<string, number>>();
+  for (const [table, rows] of Object.entries(db)) {
+    if (!Array.isArray(rows)) continue;
+    const map = new Map<string, number>();
+    for (let i = 0; i < rows.length; i++) {
+      const id = rows[i]?.id;
+      if (typeof id === 'string' && id) {
+        map.set(id, i);
+      }
+    }
+    next.set(table, map);
+  }
+  jsonIdIndexes = next;
+}
+
+function getJsonTableIndex(table: string): Map<string, number> {
+  let map = jsonIdIndexes.get(table);
+  if (!map) {
+    map = new Map<string, number>();
+    jsonIdIndexes.set(table, map);
+  }
+  return map;
+}
 
 function isNetworkUnreachableError(err: unknown): boolean {
   if (!err || typeof err !== 'object') return false;
@@ -52,27 +143,90 @@ function handleDevFallback(err: unknown): boolean {
   return false;
 }
 
+function flushJsonDbSync() {
+  if (!memoryDb || !jsonDirty) return;
+  if (jsonSaveTimer) {
+    clearTimeout(jsonSaveTimer);
+    jsonSaveTimer = null;
+  }
+  try {
+    if (!fs.existsSync(DB_DIR)) fs.mkdirSync(DB_DIR, { recursive: true });
+    fs.writeFileSync(DB_TMP_FILE, JSON.stringify(memoryDb), 'utf-8');
+    fs.renameSync(DB_TMP_FILE, DB_FILE);
+    jsonDirty = false;
+  } catch {
+    // Ignore shutdown flush errors
+  }
+}
+
+function registerShutdownFlushHooks() {
+  if (shutdownHooksRegistered) return;
+  shutdownHooksRegistered = true;
+  const flushHandler = () => {
+    flushJsonDbSync();
+  };
+  process.once('beforeExit', flushHandler);
+  process.once('exit', flushHandler);
+  process.once('SIGINT', () => {
+    flushJsonDbSync();
+    process.exit(0);
+  });
+  process.once('SIGTERM', () => {
+    flushJsonDbSync();
+    process.exit(0);
+  });
+}
+
+async function flushJsonDbAsync(): Promise<void> {
+  if (jsonFlushPromise) return jsonFlushPromise;
+  jsonFlushPromise = (async () => {
+    try {
+      while (jsonDirty && memoryDb) {
+        jsonDirty = false;
+        const snapshot = JSON.stringify(memoryDb);
+        await fs.promises.mkdir(DB_DIR, { recursive: true });
+        await fs.promises.writeFile(DB_TMP_FILE, snapshot, 'utf-8');
+        await fs.promises.rename(DB_TMP_FILE, DB_FILE);
+      }
+    } catch (err) {
+      console.error('[Db] Async JSON flush failed:', err);
+    } finally {
+      jsonFlushPromise = null;
+    }
+  })();
+  return jsonFlushPromise;
+}
+
+function scheduleJsonSave() {
+  if (!memoryDb) return;
+  registerShutdownFlushHooks();
+  jsonDirty = true;
+  if (jsonSaveTimer) clearTimeout(jsonSaveTimer);
+  jsonSaveTimer = setTimeout(() => {
+    jsonSaveTimer = null;
+    void flushJsonDbAsync();
+  }, 80);
+}
+
 function ensureJsonDb(): DbSchema {
   if (memoryDb) return memoryDb;
+  registerShutdownFlushHooks();
   if (!fs.existsSync(DB_DIR)) fs.mkdirSync(DB_DIR, { recursive: true });
   if (fs.existsSync(DB_FILE)) {
     try {
       const raw = fs.readFileSync(DB_FILE, 'utf-8');
       memoryDb = JSON.parse(raw);
+      rebuildJsonIndexes(memoryDb!);
       return memoryDb!;
     } catch {
       // If corrupted, re-seed
     }
   }
   memoryDb = createSeedData();
-  saveJsonDb();
+  rebuildJsonIndexes(memoryDb);
+  jsonDirty = true;
+  flushJsonDbSync();
   return memoryDb;
-}
-
-function saveJsonDb() {
-  if (!memoryDb) return;
-  if (!fs.existsSync(DB_DIR)) fs.mkdirSync(DB_DIR, { recursive: true });
-  fs.writeFileSync(DB_FILE, JSON.stringify(memoryDb, null, 2), 'utf-8');
 }
 
 function makeId(table: string): string {
@@ -95,9 +249,73 @@ function pickTableColumns(tableDef: (typeof TABLE_REGISTRY)[TableName], payload:
   return out;
 }
 
+const EMAIL_FILTER_COLS = new Set(['email', 'customer_email', 'user_email', 'admin_email']);
+
+export interface DbListOptions {
+  limit?: number;
+  filters?: Record<string, string>;
+  omit?: string[];
+}
+
+function projectJsonRows(rows: any[], filters: Array<[string, string]>, omitSet: Set<string>, limit: number): any[] {
+  const matched: any[] = [];
+  for (let i = 0; i < rows.length && matched.length < limit; i++) {
+    const r = rows[i];
+    if (!r || r.deleted) continue;
+
+    let ok = true;
+    for (let j = 0; j < filters.length; j++) {
+      const [col, val] = filters[j];
+      const rowVal = r[col];
+      if (EMAIL_FILTER_COLS.has(col)) {
+        if (String(rowVal ?? '').toLowerCase() !== val.toLowerCase()) {
+          ok = false;
+          break;
+        }
+      } else if (typeof rowVal === 'boolean') {
+        const expected = val === 'true' || val === '1';
+        if (rowVal !== expected) {
+          ok = false;
+          break;
+        }
+      } else if (String(rowVal ?? '') !== val) {
+        ok = false;
+        break;
+      }
+    }
+    if (!ok) continue;
+
+    if (omitSet.size === 0) {
+      matched.push(r);
+    } else {
+      const copy: Record<string, any> = {};
+      for (const key of Object.keys(r)) {
+        if (!omitSet.has(key)) copy[key] = r[key];
+      }
+      matched.push(copy);
+    }
+  }
+  return matched;
+}
+
+async function ensurePgPerformanceIndexes(): Promise<void> {
+  try {
+    const pgPool = getPool();
+    await Promise.all(
+      PG_PERFORMANCE_INDEXES.map(stmt => pgPool.query(stmt).catch(() => undefined))
+    );
+  } catch {
+    // Non-fatal: table permissions or read-only roles may skip index creation
+  }
+}
+
 async function ensurePgSeeded(): Promise<void> {
   if (!pgSeedPromise) {
-    pgSeedPromise = seedPostgresIfEmpty().catch(err => {
+    pgSeedPromise = (async () => {
+      const seeded = await seedPostgresIfEmpty();
+      await ensurePgPerformanceIndexes();
+      return seeded;
+    })().catch(err => {
       pgSeedPromise = null;
       throw err;
     });
@@ -110,31 +328,101 @@ export const Db = {
     return isValidTableName(table);
   },
 
-  async list(table: string, limit = 100): Promise<any[]> {
+  async list(table: string, limitOrOpts: number | DbListOptions = 100): Promise<any[]> {
     if (!isValidTableName(table)) {
       throw new Error('Table inconnue');
     }
 
+    const opts: DbListOptions = typeof limitOrOpts === 'number' ? { limit: limitOrOpts } : limitOrOpts || {};
+    const limit = Math.min(2000, Math.max(1, opts.limit ?? 100));
+    const tblDef = TABLE_REGISTRY[table];
+    const validCols = getTableColumns(tblDef) as Record<string, any>;
+
+    const validFilters: Array<[string, string]> = [];
+    if (opts.filters) {
+      for (const [col, rawVal] of Object.entries(opts.filters)) {
+        if (col === 'deleted' || !Object.prototype.hasOwnProperty.call(validCols, col)) continue;
+        if (rawVal !== undefined && rawVal !== '') {
+          validFilters.push([col, String(rawVal)]);
+        }
+      }
+    }
+
+    const omitSet = new Set<string>();
+    if (Array.isArray(opts.omit)) {
+      for (const col of opts.omit) {
+        if (col !== 'id' && Object.prototype.hasOwnProperty.call(validCols, col)) {
+          omitSet.add(col);
+        }
+      }
+    }
+
+    const epoch = getTableEpoch(table);
+    const cacheKey = buildListCacheKey(table, limit, validFilters, omitSet);
+    const cached = listCache.get(cacheKey);
+    if (cached && cached.epoch === epoch && cached.expiresAt > Date.now()) {
+      return cached.data;
+    }
+
+    const writeCache = (result: any[]) => {
+      if (getTableEpoch(table) === epoch) {
+        if (listCache.size > 300) listCache.clear();
+        listCache.set(cacheKey, {
+          epoch,
+          expiresAt: Date.now() + READ_CACHE_TTL_MS,
+          data: result,
+        });
+      }
+      return result;
+    };
+
     if (!shouldUsePostgres()) {
       const db = ensureJsonDb();
       const rows = Array.isArray(db[table]) ? db[table] : [];
-      return rows.filter(r => !r.deleted).slice(0, limit);
+      return writeCache(projectJsonRows(rows, validFilters, omitSet, limit));
     }
 
     try {
       await ensurePgSeeded();
       const db = getDb();
-      const tbl = TABLE_REGISTRY[table] as any;
-      return await db
+      const tbl = tblDef as any;
+
+      const conditions = [or(eq(tbl.deleted, false), isNull(tbl.deleted))];
+      for (const [col, val] of validFilters) {
+        const colRef = tbl[col];
+        if (EMAIL_FILTER_COLS.has(col)) {
+          conditions.push(sql`lower(${colRef}) = ${val.toLowerCase()}`);
+        } else if (validCols[col]?.dataType === 'boolean') {
+          conditions.push(eq(colRef, val === 'true' || val === '1'));
+        } else {
+          conditions.push(eq(colRef, val));
+        }
+      }
+
+      if (omitSet.size > 0) {
+        const selectShape: Record<string, any> = {};
+        for (const col of Object.keys(validCols)) {
+          if (!omitSet.has(col)) selectShape[col] = tbl[col];
+        }
+        const rows = await db
+          .select(selectShape)
+          .from(tbl)
+          .where(and(...conditions))
+          .limit(limit);
+        return writeCache(rows);
+      }
+
+      const rows = await db
         .select()
         .from(tbl)
-        .where(or(eq(tbl.deleted, false), isNull(tbl.deleted)))
+        .where(and(...conditions))
         .limit(limit);
+      return writeCache(rows);
     } catch (error) {
       if (handleDevFallback(error)) {
         const db = ensureJsonDb();
         const rows = Array.isArray(db[table]) ? db[table] : [];
-        return rows.filter(r => !r.deleted).slice(0, limit);
+        return writeCache(projectJsonRows(rows, validFilters, omitSet, limit));
       }
       console.error('[Db.list] Database query failed');
       throw new Error('Erreur de lecture en base de données.', { cause: error });
@@ -146,10 +434,38 @@ export const Db = {
       throw new Error('Table inconnue');
     }
 
-    if (!shouldUsePostgres()) {
+    const epoch = getTableEpoch(table);
+    const cacheKey = buildGetCacheKey(table, id);
+    const cached = getCache.get(cacheKey);
+    if (cached && cached.epoch === epoch && cached.expiresAt > Date.now()) {
+      return cached.data;
+    }
+
+    const writeCache = (row: any | null) => {
+      if (getTableEpoch(table) === epoch) {
+        if (getCache.size > 500) getCache.clear();
+        getCache.set(cacheKey, {
+          epoch,
+          expiresAt: Date.now() + READ_CACHE_TTL_MS,
+          data: row,
+        });
+      }
+      return row;
+    };
+
+    const getFromJson = () => {
       const db = ensureJsonDb();
       const rows = Array.isArray(db[table]) ? db[table] : [];
-      return rows.find(r => r.id === id && !r.deleted) || null;
+      const idx = getJsonTableIndex(table).get(id);
+      if (idx !== undefined) {
+        const candidate = rows[idx];
+        return candidate && !candidate.deleted ? candidate : null;
+      }
+      return null;
+    };
+
+    if (!shouldUsePostgres()) {
+      return writeCache(getFromJson());
     }
 
     try {
@@ -161,12 +477,10 @@ export const Db = {
         .from(tbl)
         .where(and(eq(tbl.id, id), or(eq(tbl.deleted, false), isNull(tbl.deleted))))
         .limit(1);
-      return rows[0] || null;
+      return writeCache(rows[0] || null);
     } catch (error) {
       if (handleDevFallback(error)) {
-        const db = ensureJsonDb();
-        const rows = Array.isArray(db[table]) ? db[table] : [];
-        return rows.find(r => r.id === id && !r.deleted) || null;
+        return writeCache(getFromJson());
       }
       console.error('[Db.get] Database query failed');
       throw new Error('Erreur de lecture en base de données.', { cause: error });
@@ -179,7 +493,7 @@ export const Db = {
     }
 
     const now = Date.now();
-    if (!shouldUsePostgres()) {
+    const createInJson = () => {
       const db = ensureJsonDb();
       if (!Array.isArray(db[table])) db[table] = [];
       const row = {
@@ -188,9 +502,15 @@ export const Db = {
         created_at: payload.created_at || now,
         updated_at: now,
       };
-      db[table].push(row);
-      saveJsonDb();
+      const idx = db[table].push(row) - 1;
+      getJsonTableIndex(table).set(row.id, idx);
+      scheduleJsonSave();
+      invalidateDbCache(table);
       return row;
+    };
+
+    if (!shouldUsePostgres()) {
+      return createInJson();
     }
 
     try {
@@ -208,20 +528,11 @@ export const Db = {
         .insert(tbl as any)
         .values(safeRow)
         .returning()) as any[];
+      invalidateDbCache(table);
       return inserted[0];
     } catch (error) {
       if (handleDevFallback(error)) {
-        const db = ensureJsonDb();
-        if (!Array.isArray(db[table])) db[table] = [];
-        const row = {
-          ...payload,
-          id: payload.id || makeId(table),
-          created_at: payload.created_at || now,
-          updated_at: now,
-        };
-        db[table].push(row);
-        saveJsonDb();
-        return row;
+        return createInJson();
       }
       console.error('[Db.create] Database insert failed');
       throw new Error('Erreur d’enregistrement en base de données.', { cause: error });
@@ -234,19 +545,25 @@ export const Db = {
     }
 
     const now = Date.now();
-    if (!shouldUsePostgres()) {
+    const updateInJson = () => {
       const db = ensureJsonDb();
       if (!Array.isArray(db[table])) return null;
-      const idx = db[table].findIndex(r => r.id === id);
-      if (idx === -1) return null;
-      db[table][idx] = {
+      const idx = getJsonTableIndex(table).get(id);
+      if (idx === undefined) return null;
+      const updatedRow = {
         ...db[table][idx],
         ...patch,
         id,
         updated_at: now,
       };
-      saveJsonDb();
-      return db[table][idx];
+      db[table][idx] = updatedRow;
+      scheduleJsonSave();
+      invalidateDbCache(table);
+      return updatedRow;
+    };
+
+    if (!shouldUsePostgres()) {
+      return updateInJson();
     }
 
     try {
@@ -263,21 +580,11 @@ export const Db = {
         .set(safePatch)
         .where(eq((tbl as any).id, id))
         .returning()) as any[];
+      invalidateDbCache(table);
       return updated[0] || null;
     } catch (error) {
       if (handleDevFallback(error)) {
-        const db = ensureJsonDb();
-        if (!Array.isArray(db[table])) return null;
-        const idx = db[table].findIndex(r => r.id === id);
-        if (idx === -1) return null;
-        db[table][idx] = {
-          ...db[table][idx],
-          ...patch,
-          id,
-          updated_at: now,
-        };
-        saveJsonDb();
-        return db[table][idx];
+        return updateInJson();
       }
       console.error('[Db.update] Database update failed');
       throw new Error('Erreur de mise à jour en base de données.', { cause: error });
@@ -290,15 +597,23 @@ export const Db = {
     }
 
     const now = Date.now();
-    if (!shouldUsePostgres()) {
+    const removeInJson = () => {
       const db = ensureJsonDb();
       if (!Array.isArray(db[table])) return false;
-      const idx = db[table].findIndex(r => r.id === id);
-      if (idx === -1) return false;
-      db[table][idx].deleted = true;
-      db[table][idx].updated_at = now;
-      saveJsonDb();
+      const idx = getJsonTableIndex(table).get(id);
+      if (idx === undefined) return false;
+      db[table][idx] = {
+        ...db[table][idx],
+        deleted: true,
+        updated_at: now,
+      };
+      scheduleJsonSave();
+      invalidateDbCache(table);
       return true;
+    };
+
+    if (!shouldUsePostgres()) {
+      return removeInJson();
     }
 
     try {
@@ -310,17 +625,11 @@ export const Db = {
         .set({ deleted: true, updated_at: now })
         .where(eq(tbl.id, id))
         .returning({ id: tbl.id });
+      invalidateDbCache(table);
       return updated.length > 0;
     } catch (error) {
       if (handleDevFallback(error)) {
-        const db = ensureJsonDb();
-        if (!Array.isArray(db[table])) return false;
-        const idx = db[table].findIndex(r => r.id === id);
-        if (idx === -1) return false;
-        db[table][idx].deleted = true;
-        db[table][idx].updated_at = now;
-        saveJsonDb();
-        return true;
+        return removeInJson();
       }
       console.error('[Db.remove] Database delete failed');
       throw new Error('Erreur de suppression en base de données.', { cause: error });

@@ -289,25 +289,37 @@ CREATE TABLE IF NOT EXISTS "users" (
 
 CREATE INDEX IF NOT EXISTS "idx_admin_logs_email" ON "admin_logs" USING btree ("admin_email");
 CREATE INDEX IF NOT EXISTS "idx_blog_posts_slug" ON "blog_posts" USING btree ("slug");
+CREATE INDEX IF NOT EXISTS "idx_blog_posts_published" ON "blog_posts" USING btree ("published", "is_draft");
 CREATE INDEX IF NOT EXISTS "idx_categories_slug" ON "categories" USING btree ("slug");
 CREATE INDEX IF NOT EXISTS "idx_categories_active" ON "categories" USING btree ("active");
+CREATE INDEX IF NOT EXISTS "idx_deadlines_active_sort" ON "deadlines" USING btree ("active", "sort_order");
+CREATE INDEX IF NOT EXISTS "idx_doc_types_active_sort" ON "doc_types" USING btree ("active", "sort_order");
 CREATE INDEX IF NOT EXISTS "idx_custom_orders_number" ON "custom_orders" USING btree ("order_number");
 CREATE INDEX IF NOT EXISTS "idx_custom_orders_email" ON "custom_orders" USING btree ("customer_email");
+CREATE INDEX IF NOT EXISTS "idx_custom_orders_email_lower" ON "custom_orders" USING btree (LOWER("customer_email"));
 CREATE INDEX IF NOT EXISTS "idx_custom_orders_status" ON "custom_orders" USING btree ("status");
 CREATE INDEX IF NOT EXISTS "idx_message_replies_msg" ON "message_replies" USING btree ("message_id");
 CREATE INDEX IF NOT EXISTS "idx_messages_email" ON "messages" USING btree ("email");
+CREATE INDEX IF NOT EXISTS "idx_messages_email_lower" ON "messages" USING btree (LOWER("email"));
 CREATE INDEX IF NOT EXISTS "idx_messages_status" ON "messages" USING btree ("status");
 CREATE INDEX IF NOT EXISTS "idx_notifications_email" ON "notifications" USING btree ("user_email");
+CREATE INDEX IF NOT EXISTS "idx_notifications_email_lower" ON "notifications" USING btree (LOWER("user_email"));
 CREATE INDEX IF NOT EXISTS "idx_notifications_read" ON "notifications" USING btree ("read");
-CREATE INDEX IF NOT EXISTS "idx_order_files_order" ON "order_files" USING btree ("order_id");
+CREATE INDEX IF NOT EXISTS "idx_order_files_order" ON "order_files" USING btree ("order_id", "is_current");
 CREATE INDEX IF NOT EXISTS "idx_orders_number" ON "orders" USING btree ("order_number");
 CREATE INDEX IF NOT EXISTS "idx_orders_email" ON "orders" USING btree ("customer_email");
-CREATE INDEX IF NOT EXISTS "idx_product_files_product" ON "product_files" USING btree ("product_id");
+CREATE INDEX IF NOT EXISTS "idx_orders_email_lower" ON "orders" USING btree (LOWER("customer_email"));
+CREATE INDEX IF NOT EXISTS "idx_orders_status" ON "orders" USING btree ("status");
+CREATE INDEX IF NOT EXISTS "idx_product_files_product" ON "product_files" USING btree ("product_id", "sort_order");
 CREATE INDEX IF NOT EXISTS "idx_products_category" ON "products" USING btree ("category");
 CREATE INDEX IF NOT EXISTS "idx_products_status" ON "products" USING btree ("status");
-CREATE INDEX IF NOT EXISTS "idx_reviews_product" ON "reviews" USING btree ("product_id");
+CREATE INDEX IF NOT EXISTS "idx_products_status_deleted" ON "products" USING btree ("status", "deleted");
+CREATE INDEX IF NOT EXISTS "idx_products_featured" ON "products" USING btree ("featured");
+CREATE INDEX IF NOT EXISTS "idx_reviews_product" ON "reviews" USING btree ("product_id", "approved");
 CREATE INDEX IF NOT EXISTS "idx_settings_key" ON "settings" USING btree ("key");
+CREATE INDEX IF NOT EXISTS "idx_testimonials_visible_sort" ON "testimonials" USING btree ("visible", "sort_order");
 CREATE INDEX IF NOT EXISTS "idx_users_email" ON "users" USING btree ("email");
+CREATE INDEX IF NOT EXISTS "idx_users_email_lower" ON "users" USING btree (LOWER("email"));
 CREATE INDEX IF NOT EXISTS "idx_users_role" ON "users" USING btree ("role");
 
 -- ============================================================================

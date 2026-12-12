@@ -168,9 +168,11 @@ export const Notify = {
 
   async listFor(email: string): Promise<NotificationItem[]> {
     try {
-      const res = await API.list<NotificationItem>('notifications', { limit: 2000 });
+      const clean = String(email || '').trim().toLowerCase();
+      if (!clean) return [];
+      const res = await API.list<NotificationItem>('notifications', { user_email: clean, limit: 500 });
       return (res.data || [])
-        .filter(n => !n.deleted && (n.user_email || '').toLowerCase() === String(email || '').toLowerCase())
+        .filter(n => !n.deleted && (n.user_email || '').toLowerCase() === clean)
         .sort((a, b) => (b.created_ts || 0) - (a.created_ts || 0));
     } catch {
       return [];
@@ -188,7 +190,7 @@ export const Notify = {
 
 export async function getMaxDownloads(): Promise<number> {
   try {
-    const res = await API.list<SettingItem>('settings', { limit: 200 });
+    const res = await API.list<SettingItem>('settings', { key: 'max_downloads', limit: 50 });
     const s = (res.data || []).find(x => x.key === 'max_downloads' && !x.deleted);
     const n = parseInt(s?.value || '', 10);
     return Number.isFinite(n) && n > 0 ? n : 3;

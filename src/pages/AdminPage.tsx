@@ -574,24 +574,25 @@ export default function AdminPage() {
         setLoading(true);
       }
       try {
+        const listOpts = { force: manual || silent };
         const [p, c, o, co, r, m, b, t, dt, dl, of_, st, us, pfl, mr, nt, lg] = await Promise.all([
-          API.list<Product>('products', { limit: 2000 }),
-          API.list<Category>('categories', { limit: 2000 }),
-          API.list<Order>('orders', { limit: 2000 }),
-          API.list<CustomOrder>('custom_orders', { limit: 2000 }),
-          API.list<Review>('reviews', { limit: 2000 }),
-          API.list<Message>('messages', { limit: 2000 }),
-          API.list<BlogPost>('blog_posts', { limit: 2000 }),
-          API.list<Testimonial>('testimonials', { limit: 2000 }),
-          API.list<DocType>('doc_types', { limit: 2000 }),
-          API.list<Deadline>('deadlines', { limit: 2000 }),
-          API.list<OrderFile>('order_files', { limit: 2000 }),
-          API.list<SettingItem>('settings', { limit: 2000 }),
-          API.list<User>('users', { limit: 2000 }),
-          API.list<ProductFile>('product_files', { limit: 2000 }),
-          API.list<MessageReply>('message_replies', { limit: 2000 }),
-          API.list<NotificationItem>('notifications', { limit: 2000 }),
-          API.list<AdminLog>('admin_logs', { limit: 2000 })
+          API.list<Product>('products', { limit: 2000 }, listOpts),
+          API.list<Category>('categories', { limit: 2000 }, listOpts),
+          API.list<Order>('orders', { limit: 2000 }, listOpts),
+          API.list<CustomOrder>('custom_orders', { limit: 2000 }, listOpts),
+          API.list<Review>('reviews', { limit: 2000 }, listOpts),
+          API.list<Message>('messages', { limit: 2000 }, listOpts),
+          API.list<BlogPost>('blog_posts', { limit: 2000 }, listOpts),
+          API.list<Testimonial>('testimonials', { limit: 2000 }, listOpts),
+          API.list<DocType>('doc_types', { limit: 2000 }, listOpts),
+          API.list<Deadline>('deadlines', { limit: 2000 }, listOpts),
+          API.list<OrderFile>('order_files', { limit: 2000 }, listOpts),
+          API.list<SettingItem>('settings', { limit: 2000 }, listOpts),
+          API.list<User>('users', { limit: 2000 }, listOpts),
+          API.list<ProductFile>('product_files', { limit: 2000 }, listOpts),
+          API.list<MessageReply>('message_replies', { limit: 2000 }, listOpts),
+          API.list<NotificationItem>('notifications', { limit: 2000 }, listOpts),
+          API.list<AdminLog>('admin_logs', { limit: 2000 }, listOpts)
         ]);
         if (!mountedRef.current) return;
         const keep = <T extends { deleted?: boolean }>(res: { data: T[] }) =>
@@ -1401,7 +1402,7 @@ export default function AdminPage() {
         <aside className="adm-rail" aria-label="Navigation Back-office">
           <Link to="/" className="adm-brand-lockup">
             <span className="adm-brand-logo">
-              <img src="/assets/aistudio/logo_804242b8.jpg" alt="Logo WEMANTCHE REDACTION" />
+              <img src="/assets/aistudio/logo_804242b8.jpg" alt="Logo WEMANTCHE REDACTION" decoding="async" />
             </span>
             <span className="adm-brand-copy">
               <strong>WEMANTCHE</strong>
@@ -2969,6 +2970,8 @@ export default function AdminPage() {
                                     <img
                                       src={u.photo}
                                       alt=""
+                                      loading="lazy"
+                                      decoding="async"
                                       style={{
                                         width: 32,
                                         height: 32,
@@ -3660,6 +3663,8 @@ export default function AdminPage() {
                                       <img
                                         src={t.photo}
                                         alt=""
+                                        loading="lazy"
+                                        decoding="async"
                                         style={{
                                           width: 34,
                                           height: 34,

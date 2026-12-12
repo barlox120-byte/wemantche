@@ -28,14 +28,35 @@ export default function CataloguePage() {
   const [page, setPage] = useState(1);
 
   useEffect(() => {
+    let active = true;
     document.title = 'Catalogue de documents — WEMANTCHE REDACTION';
-    Promise.all([API.list<Product>('products', { limit: 2000 }), API.list<Category>('categories')])
+    const applyProducts = (res: { data: Product[] }) => {
+      if (!active) return;
+      setProducts((res.data || []).filter(p => p.status === 'publié' && !p.deleted));
+    };
+    const applyCategories = (res: { data: Category[] }) => {
+      if (!active) return;
+      setCategories((res.data || []).filter(c => !c.deleted && c.active !== false));
+    };
+
+    Promise.all([
+      API.list<Product>('products', { status: 'publié', omit: 'extra_info,gallery', limit: 2000 }, { onRevalidate: applyProducts }),
+      API.list<Category>('categories', {}, { onRevalidate: applyCategories })
+    ])
       .then(([prodRes, catRes]) => {
-        setProducts((prodRes.data || []).filter(p => p.status === 'publié' && !p.deleted));
-        setCategories((catRes.data || []).filter(c => !c.deleted && c.active !== false));
+        applyProducts(prodRes);
+        applyCategories(catRes);
       })
-      .catch(() => setError(true))
-      .finally(() => setLoading(false));
+      .catch(() => {
+        if (active) setError(true);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   // Sync URL params if navigated via header/footer links

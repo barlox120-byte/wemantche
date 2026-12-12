@@ -58,8 +58,10 @@ export const Auth = {
   },
 
   async findByEmail(email: string): Promise<User | null> {
-    const res = await API.list<User>('users', { limit: 2000 });
-    return (res.data || []).find(u => !u.deleted && (u.email || '').toLowerCase() === email.toLowerCase()) || null;
+    const clean = String(email || '').trim().toLowerCase();
+    if (!clean) return null;
+    const res = await API.list<User>('users', { email: clean, limit: 50 }, { force: true });
+    return (res.data || []).find(u => !u.deleted && (u.email || '').toLowerCase() === clean) || null;
   },
 
   async register({ name, email, phone, password }: { name: string; email: string; phone?: string; password: string }): Promise<User> {

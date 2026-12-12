@@ -11,15 +11,25 @@ export default function ArticlePage() {
   const [post, setPost] = useState<BlogPost | null>(null);
 
   useEffect(() => {
+    let active = true;
     setLoading(true);
-    API.list<BlogPost>('blog_posts', { limit: 2000 })
-      .then(res => {
-        const found = (res.data || []).find(p => p.slug === slug && p.published && !p.is_draft && !p.deleted) || null;
-        setPost(found);
-        if (found) document.title = `${found.title} — WEMANTCHE REDACTION`;
+    const applyPost = (res: { data: BlogPost[] }) => {
+      if (!active) return;
+      const found = (res.data || []).find(p => p.slug === slug && p.published && !p.is_draft && !p.deleted) || null;
+      setPost(found);
+      if (found) document.title = `${found.title} — WEMANTCHE REDACTION`;
+    };
+    API.list<BlogPost>('blog_posts', slug ? { slug, limit: 50 } : { limit: 2000 }, { onRevalidate: applyPost })
+      .then(applyPost)
+      .catch(() => {
+        if (active) setPost(null);
       })
-      .catch(() => setPost(null))
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [slug]);
 
   return (
@@ -58,6 +68,7 @@ export default function ArticlePage() {
                 <img
                   src={post.image_url}
                   alt={post.title}
+                  decoding="async"
                   style={{ width: '100%', maxHeight: 380, objectFit: 'cover', borderRadius: 16, marginBottom: 24 }}
                 />
               )}
@@ -65,7 +76,7 @@ export default function ArticlePage() {
               {Array.isArray(post.gallery) && post.gallery.length > 0 && (
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(220px,1fr))', gap: 12, marginTop: 24 }}>
                   {post.gallery.map((g, i) => (
-                    <img key={i} src={g} alt="" style={{ width: '100%', height: 150, objectFit: 'cover', borderRadius: 12 }} />
+                    <img key={i} src={g} alt="" loading="lazy" decoding="async" style={{ width: '100%', height: 150, objectFit: 'cover', borderRadius: 12 }} />
                   ))}
                 </div>
               )}

@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Layout } from '../components/Layout';
 import { useApp } from '../context/AppContext';
 import { API, fmtPrice, Store } from '../lib/api';
+import { Auth } from '../lib/auth';
 import { Notify } from '../lib/files';
 import { calculateConfiguratorQuote } from '../lib/metrics';
 import { SITE_DEADLINES, SITE_DOC_TYPES } from '../data/configuratorData';
@@ -93,9 +94,10 @@ export default function ConfigurateurPage() {
   const [dragging, setDragging] = useState(false);
   const [instructions, setInstructions] = useState('');
 
+  const session = Auth.session();
   const profile = Store.get<{ name?: string; email?: string; phone?: string }>('profile', {});
-  const [name, setName] = useState(profile.name || '');
-  const [email, setEmail] = useState(profile.email || '');
+  const [name, setName] = useState(session?.name || profile.name || '');
+  const [email, setEmail] = useState(session?.email || profile.email || '');
   const [phone, setPhone] = useState(profile.phone || '');
   const [submitting, setSubmitting] = useState(false);
   const [mobileBreakdownOpen, setMobileBreakdownOpen] = useState(false);
@@ -103,27 +105,35 @@ export default function ConfigurateurPage() {
   useEffect(() => {
     document.title = 'Commande sur mesure — WEMANTCHE REDACTION';
     let cancelled = false;
+    const applyDocTypes = (dtRes: { data: DocType[] }) => {
+      if (cancelled) return;
+      const activeDocs = (dtRes.data || [])
+        .filter(d => !d.deleted && d.active !== false)
+        .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+      if (activeDocs.length) {
+        setDocTypes(activeDocs);
+        setSelectedDocType(prev => (prev ? activeDocs.find(x => x.id === prev.id) || null : prev));
+      }
+    };
+    const applyDeadlines = (dlRes: { data: Deadline[] }) => {
+      if (cancelled) return;
+      const activeDeadlines = (dlRes.data || [])
+        .filter(d => !d.deleted && d.active !== false)
+        .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+      if (activeDeadlines.length) {
+        setDeadlines(activeDeadlines);
+        const stdIdx = activeDeadlines.findIndex(d => !(d.fee_percent > 0) && !(d.fee_fixed > 0));
+        setDeadlineIdx(stdIdx >= 0 ? stdIdx : activeDeadlines.length - 1);
+      }
+    };
+
     Promise.all([
-      API.list<DocType>('doc_types', { limit: 2000 }),
-      API.list<Deadline>('deadlines', { limit: 2000 })
+      API.list<DocType>('doc_types', { limit: 2000 }, { onRevalidate: applyDocTypes }),
+      API.list<Deadline>('deadlines', { limit: 2000 }, { onRevalidate: applyDeadlines })
     ])
       .then(([dtRes, dlRes]) => {
-        if (cancelled) return;
-        const activeDocs = (dtRes.data || [])
-          .filter(d => !d.deleted && d.active !== false)
-          .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
-        const activeDeadlines = (dlRes.data || [])
-          .filter(d => !d.deleted && d.active !== false)
-          .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
-        if (activeDocs.length) {
-          setDocTypes(activeDocs);
-          setSelectedDocType(prev => (prev ? activeDocs.find(x => x.id === prev.id) || null : prev));
-        }
-        if (activeDeadlines.length) {
-          setDeadlines(activeDeadlines);
-          const stdIdx = activeDeadlines.findIndex(d => !(d.fee_percent > 0) && !(d.fee_fixed > 0));
-          setDeadlineIdx(stdIdx >= 0 ? stdIdx : activeDeadlines.length - 1);
-        }
+        applyDocTypes(dtRes);
+        applyDeadlines(dlRes);
       })
       .catch(() => {});
     return () => {
@@ -192,6 +202,11 @@ export default function ConfigurateurPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!Auth.session()) {
+      toast('Veuillez vous connecter pour envoyer une commande sur mesure.', 'error');
+      navigate('/connexion?redirect=/commande-sur-mesure');
+      return;
+    }
     if (!selectedDocType || !pricing) return;
     if (!name.trim() || !email.trim() || !phone.trim()) {
       toast('Veuillez remplir tous les champs obligatoires.', 'error');
@@ -327,6 +342,34 @@ export default function ConfigurateurPage() {
       </section>
 
       <main className="container cfg-main">
+        {!session ? (
+          <div className="card" style={{ maxWidth: 540, margin: '10px auto 40px', textAlign: 'center', padding: '36px 26px' }}>
+            <span
+              className="dash-kpi-ico"
+              style={{ width: 56, height: 56, margin: '0 auto 14px', fontSize: '1.35rem', borderRadius: 14 }}
+            >
+              <i className="fa-solid fa-lock" />
+            </span>
+            <h2 style={{ fontSize: '1.35rem', margin: '0 0 8px', fontWeight: 800, color: '#0f172a' }}>
+              Connexion requise pour commander
+            </h2>
+            <p style={{ color: '#64748b', fontSize: '.92rem', margin: '0 0 20px' }}>
+              Connectez-vous ou créez un compte client pour configurer et commander votre document sur mesure.
+            </p>
+            <Link
+              to={`/connexion?redirect=${encodeURIComponent(
+                requestedTypeId ? `/commande-sur-mesure?type=${requestedTypeId}` : '/commande-sur-mesure'
+              )}`}
+              className="btn btn-primary btn-block"
+            >
+              <i className="fa-solid fa-right-to-bracket" /> Se connecter / Créer un compte
+            </Link>
+            <Link to="/catalogue" className="btn btn-outline btn-block" style={{ marginTop: 10 }}>
+              <i className="fa-solid fa-store" /> Retour au catalogue
+            </Link>
+          </div>
+        ) : (
+          <>
         {/* Stepper */}
         <nav className="cfg-stepper" aria-label="Étapes du configurateur">
           {STEPS_META.map(s => {
@@ -822,9 +865,12 @@ export default function ConfigurateurPage() {
             ))}
           </div>
         </section>
+          </>
+        )}
       </main>
 
       {/* Mobile sticky quote bar */}
+      {session && (
       <div className="cfg-mobile-bar" role="region" aria-label="Résumé du devis">
         {mobileBreakdownOpen && (
           <div className="cfg-mobile-sheet">
@@ -883,6 +929,7 @@ export default function ConfigurateurPage() {
           )}
         </div>
       </div>
+      )}
     </Layout>
   );
 }

@@ -11,11 +11,23 @@ export default function BlogPage() {
   const [activeCat, setActiveCat] = useState('');
 
   useEffect(() => {
+    let active = true;
     document.title = 'Blog & Conseils — WEMANTCHE REDACTION';
-    API.list<BlogPost>('blog_posts', { limit: 2000 })
-      .then(res => setPosts((res.data || []).filter(p => p.published && !p.is_draft && !p.deleted)))
-      .catch(() => setError(true))
-      .finally(() => setLoading(false));
+    const applyPosts = (res: { data: BlogPost[] }) => {
+      if (!active) return;
+      setPosts((res.data || []).filter(p => p.published && !p.is_draft && !p.deleted));
+    };
+    API.list<BlogPost>('blog_posts', { omit: 'content,gallery', limit: 2000 }, { onRevalidate: applyPosts })
+      .then(applyPosts)
+      .catch(() => {
+        if (active) setError(true);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const cats = [...new Set(posts.map(p => p.category))];
@@ -67,7 +79,7 @@ export default function BlogPage() {
               <article key={p.id} className="card blog-card">
                 <Link to={`/article?slug=${encodeURIComponent(p.slug)}`} className={`blog-thumb grad-${p.color || 'indigo'}`} aria-hidden="true">
                   {p.image_url ? (
-                    <img src={p.image_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    <img src={p.image_url} alt="" loading="lazy" decoding="async" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                   ) : (
                     <i className={`fa-solid ${p.icon || 'fa-newspaper'}`} />
                   )}
