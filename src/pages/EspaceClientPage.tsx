@@ -647,8 +647,8 @@ export default function EspaceClientPage() {
               {unreadNotifs > 0 && <span className="dash-menu-dot" aria-hidden="true" />}
             </button>
             <Link to="/" className="dash-brand-link">
-              <span className="dash-brand-mark" aria-hidden="true">
-                <i className="fa-solid fa-feather-pointed" />
+              <span className="dash-brand-mark">
+                <img src="/assets/aistudio/logo_804242b8.jpg" alt="Logo WEMANTCHE REDACTION" />
               </span>
               <span>WEMANTCHE</span>
             </Link>
@@ -692,8 +692,8 @@ export default function EspaceClientPage() {
           <aside className="dash-sidebar-desktop" aria-label="Menu du compte">
             <div className="dash-brand-row">
               <Link to="/" className="dash-brand-link">
-                <span className="dash-brand-mark" aria-hidden="true">
-                  <i className="fa-solid fa-feather-pointed" />
+                <span className="dash-brand-mark">
+                  <img src="/assets/aistudio/logo_804242b8.jpg" alt="Logo WEMANTCHE REDACTION" />
                 </span>
                 <span>WEMANTCHE</span>
               </Link>
