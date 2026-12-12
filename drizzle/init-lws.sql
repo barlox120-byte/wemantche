@@ -45,6 +45,8 @@ CREATE TABLE IF NOT EXISTS "categories" (
 	"icon" text DEFAULT 'fa-folder',
 	"description" text DEFAULT '',
 	"color" text DEFAULT 'indigo',
+	"promo_enabled" boolean DEFAULT false,
+	"promo_price" integer DEFAULT 0,
 	"active" boolean DEFAULT true,
 	"created_at" bigint,
 	"updated_at" bigint,
@@ -430,3 +432,5 @@ ON CONFLICT ("id") DO NOTHING;
 INSERT INTO "settings" ("id", "key", "value", "label", "created_at", "updated_at", "deleted") VALUES
   ('set-max-dl', 'max_downloads', '3', 'Nombre maximal de téléchargements par document livré', 1797002750786, 1797002750786, false)
 ON CONFLICT ("id") DO NOTHING;
+ALTER TABLE "categories" ADD COLUMN IF NOT EXISTS "promo_enabled" boolean DEFAULT false;
+ALTER TABLE "categories" ADD COLUMN IF NOT EXISTS "promo_price" integer DEFAULT 0;

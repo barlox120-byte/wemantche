@@ -1,8 +1,9 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { API, Store } from '../lib/api';
 import { Auth } from '../lib/auth';
 import { FileKit, Notify } from '../lib/files';
-import type { CartItem, Product, ProductFile, User } from '../types';
+import { resolveProductPricing, type ResolvedProductPricing } from '../lib/pricing';
+import type { CartItem, Category, Product, ProductFile, User } from '../types';
 
 type ToastType = 'success' | 'error' | 'info';
 
@@ -20,6 +21,10 @@ interface AppContextValue {
   setCartQty: (id: string, qty: number) => void;
   removeFromCart: (id: string) => void;
   clearCart: () => void;
+  syncCartPrices: (productsList: readonly Product[], categoriesList?: readonly Category[]) => void;
+  categories: Category[];
+  refreshCategories: (nextCategories?: Category[]) => Promise<void>;
+  getProductPricing: (product: Pick<Product, 'category' | 'price' | 'promo_price' | 'is_free'>) => ResolvedProductPricing;
   favs: string[];
   isFav: (id: string) => boolean;
   toggleFav: (id: string) => void;
@@ -32,6 +37,7 @@ const AppContext = createContext<AppContextValue | null>(null);
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [cart, setCart] = useState<CartItem[]>(() => Store.get<CartItem[]>('cart', []));
   const [favs, setFavs] = useState<string[]>(() => Store.get<string[]>('favs', []));
+  const [categories, setCategories] = useState<Category[]>([]);
   const [toasts, setToasts] = useState<ToastMsg[]>([]);
 
   useEffect(() => {
@@ -42,6 +48,47 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // ignore
     }
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    const apply = (res: { data: Category[] }) => {
+      if (!active) return;
+      setCategories((res.data || []).filter(c => !c.deleted));
+    };
+    API.list<Category>('categories', { limit: 2000 }, { onRevalidate: apply })
+      .then(apply)
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const categoriesBySlug = useMemo(() => {
+    const map = new Map<string, Category>();
+    for (const c of categories) {
+      if (!c.deleted && c.slug) map.set(c.slug, c);
+    }
+    return map;
+  }, [categories]);
+
+  const refreshCategories = useCallback(async (nextCategories?: Category[]) => {
+    if (Array.isArray(nextCategories)) {
+      setCategories(nextCategories.filter(c => !c.deleted));
+      return;
+    }
+    try {
+      const res = await API.list<Category>('categories', { limit: 2000 }, { force: true });
+      setCategories((res.data || []).filter(c => !c.deleted));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const getProductPricing = useCallback(
+    (product: Pick<Product, 'category' | 'price' | 'promo_price' | 'is_free'>): ResolvedProductPricing =>
+      resolveProductPricing(product, categoriesBySlug),
+    [categoriesBySlug]
+  );
 
   const toast = useCallback((message: string, type: ToastType = 'success') => {
     const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -57,15 +104,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         toast('Veuillez vous connecter pour commander ou acheter un document.', 'info');
         return false;
       }
-      const effPrice =
-        product.promo_price && product.promo_price > 0 && product.promo_price < product.price
-          ? product.promo_price
-          : product.price;
+      const effPrice = getProductPricing(product).effectivePrice;
       setCart(prev => {
         const next = [...prev];
         const idx = next.findIndex(i => i.id === product.id);
         if (idx >= 0) {
-          next[idx] = { ...next[idx], qty: next[idx].qty + qty };
+          next[idx] = { ...next[idx], price: effPrice, qty: next[idx].qty + qty };
         } else {
           next.push({
             id: product.id,
@@ -83,7 +127,35 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       toast(`« ${product.title.slice(0, 40)}… » ajouté au panier`);
       return true;
     },
-    [toast]
+    [getProductPricing, toast]
+  );
+
+  const syncCartPrices = useCallback(
+    (productsList: readonly Product[], categoriesList?: readonly Category[]) => {
+      const source = categoriesList && categoriesList.length ? categoriesList : categoriesBySlug;
+      const prodMap = new Map<string, Product>();
+      for (const p of productsList) {
+        if (p && !p.deleted) prodMap.set(p.id, p);
+      }
+      setCart(prev => {
+        if (!prev.length) return prev;
+        let changed = false;
+        const next = prev.map(item => {
+          const prod = prodMap.get(item.id);
+          if (!prod) return item;
+          const pricing = resolveProductPricing(prod, source);
+          if (!pricing.isFree && pricing.effectivePrice !== item.price) {
+            changed = true;
+            return { ...item, price: pricing.effectivePrice };
+          }
+          return item;
+        });
+        if (!changed) return prev;
+        Store.set('cart', next);
+        return next;
+      });
+    },
+    [categoriesBySlug]
   );
 
   const setCartQty = useCallback((id: string, qty: number) => {
@@ -177,6 +249,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setCartQty,
         removeFromCart,
         clearCart,
+        syncCartPrices,
+        categories,
+        refreshCategories,
+        getProductPricing,
         favs,
         isFav,
         toggleFav,

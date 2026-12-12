@@ -242,9 +242,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
 export function ProductCard({ product: p }: { product: Product }) {
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
-  const { isFav, toggleFav, addToCart, freeDownload, toast } = useApp();
+  const { isFav, toggleFav, addToCart, freeDownload, toast, getProductPricing } = useApp();
   const fav = isFav(p.id);
-  const hasPromo = !p.is_free && !!p.promo_price && p.promo_price > 0 && p.promo_price < p.price;
+  const pricing = getProductPricing(p);
+  const hasPromo = pricing.hasPromo;
   const sd = (p.short_description || '').trim();
   const shortDesc = sd ? (sd.length > 92 ? sd.slice(0, 92).trimEnd() + '…' : sd) : '';
   const loginRedirectUrl = `/connexion?redirect=${encodeURIComponent(pathname + search)}`;
@@ -318,15 +319,15 @@ export function ProductCard({ product: p }: { product: Product }) {
           <span>{p.downloads || 0} tél.</span>
         </div>
         <div className="product-footer">
-          {p.is_free ? (
+          {pricing.isFree ? (
             <span className="price price-free">Gratuit</span>
           ) : hasPromo ? (
             <span className="price">
-              <s className="price-old">{fmtPrice(p.price)}</s>{' '}
-              <span className="price-promo">{fmtPrice(p.promo_price!)}</span>
+              {pricing.showOriginalCrossedOut && <s className="price-old">{fmtPrice(pricing.originalPrice)}</s>}{' '}
+              <span className="price-promo">{fmtPrice(pricing.effectivePrice)}</span>
             </span>
           ) : (
-            <span className="price">{fmtPrice(p.price)}</span>
+            <span className="price">{fmtPrice(pricing.effectivePrice)}</span>
           )}
 
           <div className="product-actions">

@@ -64,6 +64,8 @@ export const categories = pgTable(
     icon: text('icon').default('fa-folder'),
     description: text('description').default(''),
     color: text('color').default('indigo'),
+    promo_enabled: boolean('promo_enabled').default(false),
+    promo_price: integer('promo_price').default(0),
     active: boolean('active').default(true),
     created_at: bigint('created_at', { mode: 'number' }),
     updated_at: bigint('updated_at', { mode: 'number' }),

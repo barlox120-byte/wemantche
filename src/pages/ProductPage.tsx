@@ -10,7 +10,7 @@ import type { Product, ProductFile, Review } from '../types';
 export default function ProductPage() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { addToCart, isFav, toggleFav, freeDownload, toast } = useApp();
+  const { addToCart, isFav, toggleFav, freeDownload, toast, getProductPricing } = useApp();
 
   const id = searchParams.get('id');
   const isPreview = searchParams.get('preview') === '1' && Auth.isAdmin();
@@ -177,7 +177,8 @@ export default function ProductPage() {
 
   const p = product;
   const fav = isFav(p.id);
-  const hasPromo = !p.is_free && !!p.promo_price && p.promo_price > 0 && p.promo_price < p.price;
+  const pricing = getProductPricing(p);
+  const hasPromo = pricing.hasPromo;
   const gallery = [p.image_url, ...(Array.isArray(p.gallery) ? p.gallery : [])].filter(Boolean) as string[];
 
   return (
@@ -229,7 +230,7 @@ export default function ProductPage() {
               )}
               {hasPromo && (
                 <span className="badge" style={{ position: 'absolute', top: 16, right: 16, zIndex: 2, background: '#f43f5e', color: '#fff' }}>
-                  <i className="fa-solid fa-tag" /> Promotion
+                  <i className="fa-solid fa-tag" /> {pricing.promoSource === 'category' ? 'Promo catégorie' : 'Promotion'}
                 </span>
               )}
             </div>
@@ -354,8 +355,8 @@ export default function ProductPage() {
               </div>
             )}
 
-            <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, marginBottom: 22 }}>
-              {p.is_free ? (
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap', marginBottom: 22 }}>
+              {pricing.isFree ? (
                 <>
                   <span className="price" style={{ fontSize: '2rem', color: '#10b981' }}>
                     Gratuit
@@ -364,18 +365,27 @@ export default function ProductPage() {
                 </>
               ) : hasPromo ? (
                 <>
-                  <s style={{ color: 'var(--text-muted)', fontSize: '1.15rem' }}>{fmtPrice(p.price)}</s>
+                  {pricing.showOriginalCrossedOut && (
+                    <s style={{ color: 'var(--text-muted)', fontSize: '1.15rem' }}>{fmtPrice(pricing.originalPrice)}</s>
+                  )}
                   <span className="price" style={{ fontSize: '2rem', color: '#f43f5e' }}>
-                    {fmtPrice(p.promo_price!)}
+                    {fmtPrice(pricing.effectivePrice)}
                   </span>
-                  <span className="badge" style={{ background: 'rgba(244,63,94,.12)', color: '#f43f5e' }}>
-                    −{Math.round((1 - p.promo_price! / p.price) * 100)}%
-                  </span>
+                  {pricing.discountPercent > 0 && (
+                    <span className="badge" style={{ background: 'rgba(244,63,94,.12)', color: '#f43f5e' }}>
+                      −{pricing.discountPercent}%
+                    </span>
+                  )}
+                  {pricing.promoSource === 'category' && (
+                    <span className="badge" style={{ background: 'rgba(244,63,94,.12)', color: '#f43f5e' }}>
+                      Prix unique catégorie
+                    </span>
+                  )}
                 </>
               ) : (
                 <>
                   <span className="price" style={{ fontSize: '2rem' }}>
-                    {fmtPrice(p.price)}
+                    {fmtPrice(pricing.effectivePrice)}
                   </span>
                   <span style={{ color: 'var(--text-muted)', fontSize: '.88rem' }}>TVA incluse au paiement</span>
                 </>

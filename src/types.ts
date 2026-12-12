@@ -42,6 +42,8 @@ export interface Category {
   icon?: string;
   description?: string;
   color?: string;
+  promo_enabled?: boolean;
+  promo_price?: number;
   active?: boolean;
   deleted?: boolean;
 }

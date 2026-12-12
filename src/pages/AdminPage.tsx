@@ -36,6 +36,7 @@ import {
   computeSalesSeries,
   getClientDownloadCount
 } from '../lib/metrics';
+import { isCategoryPromoActive, resolveProductPricing } from '../lib/pricing';
 import type {
   AdminLog,
   BlogPost,
@@ -334,7 +335,7 @@ function DeadlineRow({
 export default function AdminPage() {
   const navigate = useNavigate();
   const prefersReducedMotion = useReducedMotion();
-  const { toast } = useApp();
+  const { toast, refreshCategories } = useApp();
   const session = Auth.session();
 
   const [panel, setPanel] = useState<PanelId>('admin-dashboard');
@@ -623,10 +624,12 @@ export default function AdminPage() {
         const maxDlSetting = loadedSettings.find(x => x.key === 'max_downloads');
 
         const keptProducts = keep(p);
+        const keptCategories = keep(c);
         const keptProductIdSet = new Set(keptProducts.map(item => item.id));
         setProducts(keptProducts);
         setSelectedProductIds(prev => prev.filter(id => keptProductIdSet.has(id)));
-        setCategories(keep(c));
+        setCategories(keptCategories);
+        void refreshCategories(keptCategories);
         setOrders(keep(o));
         setCustomOrders(keep(co));
         setReviews(keep(r));
@@ -2483,7 +2486,28 @@ export default function AdminPage() {
                                 {p.level}
                                 {p.school_class ? ` · ${p.school_class}` : ''}
                               </td>
-                              <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{p.is_free ? '—' : fmtPrice(p.price)}</td>
+                              <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                                {(() => {
+                                  if (p.is_free) return '—';
+                                  const pr = resolveProductPricing(p, categories);
+                                  if (pr.promoSource === 'category') {
+                                    return (
+                                      <span>
+                                        {pr.showOriginalCrossedOut && (
+                                          <s style={{ color: 'var(--text-muted)', fontSize: '.78rem', display: 'block' }}>
+                                            {fmtPrice(pr.originalPrice)}
+                                          </s>
+                                        )}
+                                        <b style={{ color: '#e11d48' }}>{fmtPrice(pr.effectivePrice)}</b>
+                                        <small style={{ display: 'block', fontSize: '.7rem', color: '#e11d48' }}>
+                                          Promo cat.
+                                        </small>
+                                      </span>
+                                    );
+                                  }
+                                  return fmtPrice(p.price);
+                                })()}
+                              </td>
                               <td>
                                 {p.is_free ? (
                                   <span className="dash-status is-success">Gratuit</span>
@@ -2638,12 +2662,15 @@ export default function AdminPage() {
                             <th>Catégorie</th>
                             <th>Groupe</th>
                             <th>Slug</th>
+                            <th>Promo (prix unique)</th>
                             <th>Statut</th>
                             <th>Actions</th>
                           </tr>
                         </thead>
                         <tbody>
-                          {filteredCategories.map(c => (
+                          {filteredCategories.map(c => {
+                            const hasCatPromo = isCategoryPromoActive(c);
+                            return (
                             <tr key={c.id}>
                               <td>
                                 <b>
@@ -2669,6 +2696,55 @@ export default function AdminPage() {
                               <td>
                                 <code style={{ fontSize: '.8rem' }}>{c.slug}</code>
                               </td>
+                              <td style={{ whiteSpace: 'nowrap' }}>
+                                {hasCatPromo ? (
+                                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                    <span
+                                      className="dash-status is-danger"
+                                      style={{ fontWeight: 700 }}
+                                    >
+                                      <i className="fa-solid fa-tag" /> {fmtPrice(c.promo_price!)}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      className="btn btn-outline btn-sm"
+                                      style={{ padding: '3px 8px', fontSize: '.74rem' }}
+                                      title="Désactiver la promo de cette catégorie"
+                                      onClick={async () => {
+                                        try {
+                                          const updated = await API.update<Category>('categories', c.id, {
+                                            promo_enabled: false,
+                                            promo_price: 0
+                                          });
+                                          const nextCats = categories.map(x =>
+                                            x.id === c.id ? { ...x, ...updated, promo_enabled: false, promo_price: 0 } : x
+                                          );
+                                          setCategories(nextCats);
+                                          void refreshCategories(nextCats);
+                                          logAction('Arrêt promo catégorie', c.id, c.name);
+                                          toast(`Promo retirée sur « ${c.name} ».`);
+                                        } catch (err: any) {
+                                          toast(err?.message || 'Erreur lors de la mise à jour.', 'error');
+                                        }
+                                      }}
+                                    >
+                                      Retirer
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="btn btn-outline btn-sm"
+                                    style={{ padding: '4px 9px', fontSize: '.78rem' }}
+                                    onClick={() => {
+                                      setEditingCategory(c);
+                                      setCategoryModalOpen(true);
+                                    }}
+                                  >
+                                    <i className="fa-solid fa-tag" /> Mettre en promo
+                                  </button>
+                                )}
+                              </td>
                               <td>
                                 <button
                                   type="button"
@@ -2676,9 +2752,9 @@ export default function AdminPage() {
                                   title={c.active ? 'Désactiver' : 'Activer'}
                                   onClick={async () => {
                                     await API.update('categories', c.id, { active: !c.active });
-                                    setCategories(prev =>
-                                      prev.map(x => (x.id === c.id ? { ...x, active: !c.active } : x))
-                                    );
+                                    const nextCats = categories.map(x => (x.id === c.id ? { ...x, active: !c.active } : x));
+                                    setCategories(nextCats);
+                                    void refreshCategories(nextCats);
                                     logAction(!c.active ? 'Activation catégorie' : 'Désactivation catégorie', c.id, c.name);
                                     toast(`Catégorie ${!c.active ? 'activée' : 'désactivée'}.`);
                                   }}
@@ -2713,7 +2789,9 @@ export default function AdminPage() {
                                       }`,
                                       async () => {
                                         await API.remove('categories', c.id);
-                                        setCategories(prev => prev.filter(x => x.id !== c.id));
+                                        const nextCats = categories.filter(x => x.id !== c.id);
+                                        setCategories(nextCats);
+                                        void refreshCategories(nextCats);
                                         logAction('Suppression catégorie', c.id, c.name);
                                         toast('Catégorie supprimée.', 'info');
                                       }
@@ -2724,7 +2802,8 @@ export default function AdminPage() {
                                 </button>
                               </td>
                             </tr>
-                          ))}
+                            );
+                          })}
                         </tbody>
                       </table>
                     ) : (
@@ -3994,9 +4073,12 @@ export default function AdminPage() {
         open={categoryModalOpen}
         category={editingCategory}
         existingCategories={categories}
+        productCount={editingCategory ? products.filter(p => p.category === editingCategory.slug).length : undefined}
         onClose={() => setCategoryModalOpen(false)}
         onSaved={(saved, isNew) => {
-          setCategories(prev => (isNew ? [...prev, saved] : prev.map(c => (c.id === saved.id ? { ...c, ...saved } : c))));
+          const nextCats = isNew ? [...categories, saved] : categories.map(c => (c.id === saved.id ? { ...c, ...saved } : c));
+          setCategories(nextCats);
+          void refreshCategories(nextCats);
         }}
         toast={toast}
         logAction={logAction}

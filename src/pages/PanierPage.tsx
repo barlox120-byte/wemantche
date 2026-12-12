@@ -5,6 +5,7 @@ import { useApp } from '../context/AppContext';
 import { API, COUPONS, fmtPrice, Store, TVA_RATE } from '../lib/api';
 import { Auth } from '../lib/auth';
 import { Notify } from '../lib/files';
+import type { Category, Product } from '../types';
 
 const PAY_METHODS = [
   { id: 'Mobile Money', sub: 'MTN, Moov, Celtiis', icon: 'fa-solid fa-mobile-screen', bg: 'linear-gradient(135deg,#f59e0b,#f97316)' },
@@ -15,7 +16,7 @@ const PAY_METHODS = [
 
 export default function PanierPage() {
   const navigate = useNavigate();
-  const { cart, cartSubtotal, setCartQty, removeFromCart, clearCart, toast } = useApp();
+  const { cart, cartSubtotal, setCartQty, removeFromCart, clearCart, syncCartPrices, toast } = useApp();
 
   const [couponInput, setCouponInput] = useState('');
   const [coupon, setCoupon] = useState<{ code: string; type: 'percent' | 'fixed'; value: number; label: string } | null>(null);
@@ -31,7 +32,20 @@ export default function PanierPage() {
 
   useEffect(() => {
     document.title = 'Mon panier — WEMANTCHE REDACTION';
-  }, []);
+    let active = true;
+    Promise.all([
+      API.list<Product>('products', { status: 'publié', omit: 'description,extra_info,gallery', limit: 2000 }),
+      API.list<Category>('categories', { limit: 2000 })
+    ])
+      .then(([prodRes, catRes]) => {
+        if (!active) return;
+        syncCartPrices(prodRes.data || [], catRes.data || []);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [syncCartPrices]);
 
   const discount = coupon
     ? coupon.type === 'percent'

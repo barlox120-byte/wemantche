@@ -79,8 +79,8 @@ function getSchema(): array {
         ],
         'categories' => [
             'id' => 'text', 'name' => 'text', 'slug' => 'text', 'group' => 'text', 'icon' => 'text',
-            'description' => 'text', 'color' => 'text', 'active' => 'bool',
-            'created_at' => 'int', 'updated_at' => 'int', 'deleted' => 'bool',
+            'description' => 'text', 'color' => 'text', 'promo_enabled' => 'bool', 'promo_price' => 'int',
+            'active' => 'bool', 'created_at' => 'int', 'updated_at' => 'int', 'deleted' => 'bool',
         ],
         'doc_types' => [
             'id' => 'text', 'name' => 'text', 'icon' => 'text', 'fixed_price' => 'int',
@@ -261,6 +261,19 @@ function bindTypedParams(PDOStatement $stmt, array $typedParams): void {
     }
 }
 
+function executeWithCategorySchemaRetry(PDO $pdo, string $table, callable $op) {
+    try {
+        return $op();
+    } catch (PDOException $e) {
+        if ($table === 'categories' && (string)$e->getCode() === '42703') {
+            $pdo->exec('ALTER TABLE "categories" ADD COLUMN IF NOT EXISTS "promo_enabled" boolean DEFAULT false');
+            $pdo->exec('ALTER TABLE "categories" ADD COLUMN IF NOT EXISTS "promo_price" integer DEFAULT 0');
+            return $op();
+        }
+        throw $e;
+    }
+}
+
 function makeId(string $table): string {
     $prefix = preg_replace('/[^a-z]/', '', substr($table, 0, 4)) ?: 'rec';
     $ts = base_convert((string)(int)round(microtime(true) * 1000), 10, 36);
@@ -360,10 +373,12 @@ try {
             implode(' AND ', $whereParts),
             $limit
         );
-        $stmt = $pdo->prepare($sql);
-        bindTypedParams($stmt, $filterParams);
-        $stmt->execute();
-        $rows = $stmt->fetchAll();
+        $rows = executeWithCategorySchemaRetry($pdo, $table, function () use ($pdo, $sql, $filterParams) {
+            $stmt = $pdo->prepare($sql);
+            bindTypedParams($stmt, $filterParams);
+            $stmt->execute();
+            return $stmt->fetchAll();
+        });
         $normalized = array_map(function ($r) use ($activeColTypes) {
             return normalizeOutRow($r, $activeColTypes);
         }, $rows);
@@ -399,10 +414,12 @@ try {
             implode(', ', $cols),
             implode(', ', $placeholders)
         );
-        $stmt = $pdo->prepare($sql);
-        bindTypedParams($stmt, $params);
-        $stmt->execute();
-        $created = $stmt->fetch();
+        $created = executeWithCategorySchemaRetry($pdo, $table, function () use ($pdo, $sql, $params) {
+            $stmt = $pdo->prepare($sql);
+            bindTypedParams($stmt, $params);
+            $stmt->execute();
+            return $stmt->fetch();
+        });
         sendJson(201, $created ? normalizeOutRow($created, $colTypes) : []);
     }
 
@@ -441,10 +458,12 @@ try {
             $table,
             implode(', ', $sets)
         );
-        $stmt = $pdo->prepare($sql);
-        bindTypedParams($stmt, $params);
-        $stmt->execute();
-        $updated = $stmt->fetch();
+        $updated = executeWithCategorySchemaRetry($pdo, $table, function () use ($pdo, $sql, $params) {
+            $stmt = $pdo->prepare($sql);
+            bindTypedParams($stmt, $params);
+            $stmt->execute();
+            return $stmt->fetch();
+        });
         if (!$updated) {
             sendJson(404, ['error' => 'Introuvable']);
         }

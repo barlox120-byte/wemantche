@@ -27,6 +27,11 @@ const tableEpochs = new Map<string, number>();
 const listCache = new Map<string, { epoch: number; expiresAt: number; data: any[] }>();
 const getCache = new Map<string, { epoch: number; expiresAt: number; data: any | null }>();
 
+const PG_SCHEMA_UPDATES = [
+  'ALTER TABLE "categories" ADD COLUMN IF NOT EXISTS "promo_enabled" boolean DEFAULT false',
+  'ALTER TABLE "categories" ADD COLUMN IF NOT EXISTS "promo_price" integer DEFAULT 0',
+];
+
 const PG_PERFORMANCE_INDEXES = [
   'CREATE INDEX IF NOT EXISTS "idx_blog_posts_published" ON "blog_posts" USING btree ("published", "is_draft")',
   'CREATE INDEX IF NOT EXISTS "idx_deadlines_active_sort" ON "deadlines" USING btree ("active", "sort_order")',
@@ -301,9 +306,10 @@ function projectJsonRows(rows: any[], filters: Array<[string, string]>, omitSet:
 async function ensurePgPerformanceIndexes(): Promise<void> {
   try {
     const pgPool = getPool();
-    await Promise.all(
-      PG_PERFORMANCE_INDEXES.map(stmt => pgPool.query(stmt).catch(() => undefined))
-    );
+    await Promise.all([
+      ...PG_SCHEMA_UPDATES.map(stmt => pgPool.query(stmt).catch(() => undefined)),
+      ...PG_PERFORMANCE_INDEXES.map(stmt => pgPool.query(stmt).catch(() => undefined)),
+    ]);
   } catch {
     // Non-fatal: table permissions or read-only roles may skip index creation
   }

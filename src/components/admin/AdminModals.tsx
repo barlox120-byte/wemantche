@@ -1512,6 +1512,7 @@ export function CategoryModal({
   open,
   category,
   existingCategories,
+  productCount,
   onClose,
   onSaved,
   toast,
@@ -1520,6 +1521,7 @@ export function CategoryModal({
   open: boolean;
   category: Category | null;
   existingCategories: Category[];
+  productCount?: number;
   onClose: () => void;
   onSaved: (saved: Category, isNew: boolean) => void;
   toast: (msg: string, type?: 'success' | 'error' | 'info') => void;
@@ -1531,6 +1533,8 @@ export function CategoryModal({
   const [description, setDescription] = useState('');
   const [color, setColor] = useState('indigo');
   const [active, setActive] = useState<'oui' | 'non'>('oui');
+  const [promoEnabled, setPromoEnabled] = useState<'oui' | 'non'>('non');
+  const [promoPrice, setPromoPrice] = useState('');
   const [saving, setSaving] = useState(false);
   const initializedKeyRef = useRef<string | null>(null);
 
@@ -1549,6 +1553,8 @@ export function CategoryModal({
     setDescription(category?.description || '');
     setColor(category?.color || 'indigo');
     setActive(!category || category.active ? 'oui' : 'non');
+    setPromoEnabled(category?.promo_enabled ? 'oui' : 'non');
+    setPromoPrice(category?.promo_price && category.promo_price > 0 ? String(category.promo_price) : '');
     setSaving(false);
   }, [open, category]);
 
@@ -1560,29 +1566,46 @@ export function CategoryModal({
       toast('Le nom est obligatoire.', 'error');
       return;
     }
+    const isPromoOn = promoEnabled === 'oui';
+    const parsedPromo = parseInt(promoPrice, 10) || 0;
+    if (isPromoOn && parsedPromo <= 0) {
+      toast('Veuillez saisir un prix promo supérieur à 0 FCFA.', 'error');
+      return;
+    }
+
     const data: Record<string, any> = {
       name: name.trim(),
       group,
       icon: icon.trim() || 'fa-folder',
       description: description.trim(),
       color,
+      promo_enabled: isPromoOn,
+      promo_price: isPromoOn ? parsedPromo : 0,
       active: active === 'oui'
     };
     setSaving(true);
     try {
       if (category?.id) {
         const updated = await API.update<Category>('categories', category.id, data);
-        logAction('Modification catégorie', category.id, data.name);
+        logAction(
+          'Modification catégorie',
+          category.id,
+          `${data.name}${isPromoOn ? ` (Promo ${fmtPrice(parsedPromo)})` : ''}`
+        );
         onSaved(updated, false);
-        toast('Catégorie mise à jour.');
+        toast(isPromoOn ? `Catégorie mise à jour — promo à ${fmtPrice(parsedPromo)}.` : 'Catégorie mise à jour.');
       } else {
         let slug = slugify(name.trim());
         if (existingCategories.some(c => c.slug === slug)) slug += '-' + Date.now().toString(36).slice(-4);
         data.slug = slug;
         const created = await API.create<Category>('categories', data);
-        logAction('Création catégorie', created.id, data.name);
+        logAction(
+          'Création catégorie',
+          created.id,
+          `${data.name}${isPromoOn ? ` (Promo ${fmtPrice(parsedPromo)})` : ''}`
+        );
         onSaved(created, true);
-        toast('Catégorie créée.');
+        toast(isPromoOn ? `Catégorie créée — promo à ${fmtPrice(parsedPromo)}.` : 'Catégorie créée.');
       }
       onClose();
     } catch (err: any) {
@@ -1599,7 +1622,7 @@ export function CategoryModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="modal" style={{ maxWidth: 520 }}>
+      <div className="modal" style={{ maxWidth: 540 }}>
         <div className="modal-head">
           <h3>{category ? 'Modifier la catégorie' : 'Nouvelle catégorie'}</h3>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Fermer">
@@ -1682,6 +1705,65 @@ export function CategoryModal({
               </select>
             </div>
           </div>
+
+          <div
+            style={{
+              padding: 14,
+              borderRadius: 12,
+              border: `1px solid ${promoEnabled === 'oui' ? 'rgba(244,63,94,0.35)' : 'var(--border)'}`,
+              background: promoEnabled === 'oui' ? 'rgba(244,63,94,0.05)' : 'var(--bg-soft)',
+              marginBottom: 16
+            }}
+          >
+            <div className="form-group" style={{ marginBottom: promoEnabled === 'oui' ? 12 : 4 }}>
+              <label className="form-label" htmlFor="cf-promo-enabled">
+                <i className="fa-solid fa-tags" style={{ color: '#f43f5e' }} /> Promotion catégorie (prix unique)
+              </label>
+              <select
+                className="form-select"
+                id="cf-promo-enabled"
+                value={promoEnabled}
+                onChange={e => {
+                  const val = e.target.value as 'oui' | 'non';
+                  setPromoEnabled(val);
+                  if (val === 'oui' && (!promoPrice || parseInt(promoPrice, 10) <= 0)) {
+                    setPromoPrice('2000');
+                  }
+                }}
+              >
+                <option value="non">Non — chaque produit garde son prix individuel</option>
+                <option value="oui">Oui — mettre tous les produits de cette catégorie au même prix</option>
+              </select>
+            </div>
+
+            {promoEnabled === 'oui' && (
+              <div className="form-group" style={{ marginBottom: 6 }}>
+                <label className="form-label" htmlFor="cf-promo-price">
+                  Prix promo unique pour toute la catégorie (FCFA) *
+                </label>
+                <input
+                  className="form-input"
+                  type="number"
+                  id="cf-promo-price"
+                  min={1}
+                  step={1}
+                  required
+                  placeholder="Ex : 2000"
+                  value={promoPrice}
+                  onChange={e => setPromoPrice(e.target.value)}
+                />
+              </div>
+            )}
+
+            <p className="form-hint" style={{ margin: 0 }}>
+              {promoEnabled === 'oui'
+                ? `Tous les produits payants${
+                    typeof productCount === 'number' ? ` (${productCount} produit(s) actuellement)` : ''
+                  } de cette catégorie seront affichés et vendus à ce même prix. Les documents gratuits restent gratuits.`
+                : 'Activez cette option pour appliquer temporairement un tarif promo unique sur toute la catégorie sans modifier les prix individuels.'}
+            </p>
+          </div>
+
           <button type="submit" className="btn btn-primary btn-block" disabled={saving}>
             <i className="fa-regular fa-floppy-disk" /> Enregistrer
           </button>

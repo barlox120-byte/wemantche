@@ -3,13 +3,14 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Layout, ProductCard, SkeletonCards } from '../components/Layout';
 import { useApp } from '../context/AppContext';
 import { API, fmtPrice } from '../lib/api';
+import { isCategoryPromoActive } from '../lib/pricing';
 import type { Category, Product } from '../types';
 
 const PER_PAGE = 9;
 
 export default function CataloguePage() {
   const [searchParams] = useSearchParams();
-  const { isFav } = useApp();
+  const { isFav, getProductPricing } = useApp();
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -85,6 +86,11 @@ export default function CataloguePage() {
 
   const availableLevels = useMemo(() => [...new Set(products.map(p => p.level))].sort(), [products]);
 
+  const activePromoCats = useMemo(
+    () => categories.filter(c => isCategoryPromoActive(c) && (!cats.length || cats.includes(c.slug))),
+    [categories, cats]
+  );
+
   const filtered = useMemo(() => {
     const items = products.filter(p => {
       if (q) {
@@ -93,7 +99,8 @@ export default function CataloguePage() {
       }
       if (cats.length && !cats.includes(p.category)) return false;
       if (levels.length && !levels.includes(p.level)) return false;
-      if (!p.is_free && p.price > maxPrice) return false;
+      const eff = getProductPricing(p).effectivePrice;
+      if (!p.is_free && eff > maxPrice) return false;
       if (favsOnly && !isFav(p.id)) return false;
       if (freeOnly && !p.is_free) return false;
       return true;
@@ -102,12 +109,12 @@ export default function CataloguePage() {
     const sorters: Record<string, (a: Product, b: Product) => number> = {
       popular: (a, b) => (b.downloads || 0) - (a.downloads || 0),
       rating: (a, b) => (b.rating || 0) - (a.rating || 0),
-      'price-asc': (a, b) => a.price - b.price,
-      'price-desc': (a, b) => b.price - a.price,
+      'price-asc': (a, b) => getProductPricing(a).effectivePrice - getProductPricing(b).effectivePrice,
+      'price-desc': (a, b) => getProductPricing(b).effectivePrice - getProductPricing(a).effectivePrice,
       recent: (a, b) => (b.created_at || 0) - (a.created_at || 0)
     };
     return [...items].sort(sorters[sort] || sorters.popular);
-  }, [products, q, cats, levels, maxPrice, favsOnly, freeOnly, sort, isFav]);
+  }, [products, q, cats, levels, maxPrice, favsOnly, freeOnly, sort, isFav, getProductPricing]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PER_PAGE));
   const safePage = Math.min(page, totalPages);
@@ -166,9 +173,25 @@ export default function CataloguePage() {
               <h4>Catégories</h4>
               <div style={{ maxHeight: 240, overflowY: 'auto' }}>
                 {categories.map(c => (
-                  <label key={c.id} className="filter-check">
-                    <input type="checkbox" checked={cats.includes(c.slug)} onChange={() => toggleArr(c.slug, cats, setCats)} />
-                    <span>{c.name}</span>
+                  <label key={c.id} className="filter-check" style={{ justifyContent: 'space-between', gap: 6 }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                      <input type="checkbox" checked={cats.includes(c.slug)} onChange={() => toggleArr(c.slug, cats, setCats)} />
+                      <span>{c.name}</span>
+                    </span>
+                    {isCategoryPromoActive(c) && (
+                      <span
+                        className="badge"
+                        style={{
+                          fontSize: '.68rem',
+                          padding: '2px 6px',
+                          background: 'rgba(244,63,94,.12)',
+                          color: '#e11d48',
+                          whiteSpace: 'nowrap'
+                        }}
+                      >
+                        {fmtPrice(c.promo_price!)}
+                      </span>
+                    )}
                   </label>
                 ))}
               </div>
@@ -263,6 +286,53 @@ export default function CataloguePage() {
                 </button>
               </div>
             </div>
+
+            {activePromoCats.length > 0 && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 10,
+                  flexWrap: 'wrap',
+                  padding: '10px 14px',
+                  marginBottom: 16,
+                  borderRadius: 12,
+                  background: 'rgba(244,63,94,0.08)',
+                  border: '1px solid rgba(244,63,94,0.22)',
+                  fontSize: '.88rem',
+                  color: '#be123c'
+                }}
+              >
+                <i className="fa-solid fa-tags" />
+                <span>
+                  <b>Promo catégorie :</b>{' '}
+                  {activePromoCats.map((c, idx) => (
+                    <React.Fragment key={c.id}>
+                      {idx > 0 ? ' · ' : ''}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCats([c.slug]);
+                          setPage(1);
+                        }}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          padding: 0,
+                          color: 'inherit',
+                          fontWeight: 700,
+                          textDecoration: 'underline',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        {c.name}
+                      </button>{' '}
+                      à <b>{fmtPrice(c.promo_price!)}</b>
+                    </React.Fragment>
+                  ))}
+                </span>
+              </div>
+            )}
 
             <div className={`products-grid ${listView ? 'list-view' : ''}`}>
               {loading ? (
