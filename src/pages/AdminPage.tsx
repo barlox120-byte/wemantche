@@ -392,6 +392,7 @@ export default function AdminPage() {
   const [globalQuery, setGlobalQuery] = useState('');
   const [chartRange, setChartRange] = useState<'7j' | '30j'>('7j');
   const [ordersViewFilter, setOrdersViewFilter] = useState('');
+  const [intelTab, setIntelTab] = useState<'clients' | 'audit'>('clients');
 
   // Chart refs
   const salesCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -535,7 +536,7 @@ export default function AdminPage() {
 
     const { days, sales, hasSales } = salesSeries;
     const maxSale = Math.max(...sales, 1);
-    const barColors = sales.map(v => (v === maxSale && v > 0 ? '#0f172a' : '#2563eb'));
+    const barColors = sales.map(v => (v === maxSale && v > 0 ? '#0f172a' : '#0284c7'));
 
     const charts: Chart[] = [];
 
@@ -550,10 +551,10 @@ export default function AdminPage() {
                 label: 'Ventes (FCFA)',
                 data: sales,
                 backgroundColor: barColors,
-                borderRadius: 999,
+                borderRadius: 6,
                 borderSkipped: false,
-                barPercentage: 0.66,
-                categoryPercentage: 0.82
+                barPercentage: 0.62,
+                categoryPercentage: 0.8
               }
             ]
           },
@@ -579,11 +580,11 @@ export default function AdminPage() {
 
     if (hasSales && revAreaCanvasRef.current) {
       const ctx = revAreaCanvasRef.current.getContext('2d');
-      let areaFill: CanvasGradient | string = 'rgba(37, 99, 235, 0.22)';
+      let areaFill: CanvasGradient | string = 'rgba(2, 132, 199, 0.18)';
       if (ctx) {
-        const grad = ctx.createLinearGradient(0, 0, 0, 150);
-        grad.addColorStop(0, 'rgba(37, 99, 235, 0.34)');
-        grad.addColorStop(1, 'rgba(37, 99, 235, 0.01)');
+        const grad = ctx.createLinearGradient(0, 0, 0, 120);
+        grad.addColorStop(0, 'rgba(2, 132, 199, 0.28)');
+        grad.addColorStop(1, 'rgba(2, 132, 199, 0.01)');
         areaFill = grad;
       }
       charts.push(
@@ -595,14 +596,14 @@ export default function AdminPage() {
               {
                 label: 'Revenus (FCFA)',
                 data: sales,
-                borderColor: '#1e3a8a',
-                borderWidth: 2.5,
+                borderColor: '#0f172a',
+                borderWidth: 2,
                 backgroundColor: areaFill,
                 fill: true,
-                tension: 0.44,
-                pointRadius: 3,
-                pointHoverRadius: 5,
-                pointBackgroundColor: '#1e3a8a'
+                tension: 0.35,
+                pointRadius: 2.5,
+                pointHoverRadius: 4,
+                pointBackgroundColor: '#0284c7'
               }
             ]
           },
@@ -659,8 +660,8 @@ export default function AdminPage() {
               {
                 label: 'Téléchargements',
                 data: top.map(p => p.downloads || 0),
-                backgroundColor: '#1e3a8a',
-                borderRadius: 999
+                backgroundColor: '#0f172a',
+                borderRadius: 6
               }
             ]
           },
@@ -693,6 +694,10 @@ export default function AdminPage() {
       customOrders.filter(o => o.status === 'livrée' || o.status === 'terminée').reduce((s, o) => s + (o.estimated_price || 0), 0),
     [paidOrders, customOrders]
   );
+  const avgOrderValue = useMemo(
+    () => (paidOrders.length ? Math.round(paidOrders.reduce((s, o) => s + (o.total || 0), 0) / paidOrders.length) : 0),
+    [paidOrders]
+  );
   const totalDownloads = useMemo(() => products.reduce((s, p) => s + (p.downloads || 0), 0), [products]);
   const publishedProductsCount = useMemo(() => products.filter(p => p.status === 'publié').length, [products]);
   const pendingReviewsCount = useMemo(() => reviews.filter(r => !r.approved).length, [reviews]);
@@ -702,6 +707,14 @@ export default function AdminPage() {
   );
   const activeCustomCount = useMemo(
     () => customOrders.filter(o => ['attribuée', 'en rédaction', 'en révision'].includes(o.status)).length,
+    [customOrders]
+  );
+  const activeCustomList = useMemo(
+    () =>
+      [...customOrders]
+        .filter(o => o.status !== 'terminée' && o.status !== 'annulée')
+        .sort((a, b) => (b.created_at || 0) - (a.created_at || 0))
+        .slice(0, 5),
     [customOrders]
   );
   const clientUsers = useMemo(() => users.filter(u => u.role === 'client'), [users]);
@@ -1127,28 +1140,28 @@ export default function AdminPage() {
   const renderSidebarNav = () => (
     <>
       {navGroups.map(group => (
-        <div key={group.group} className="dash-nav-group">
-          <div className="dash-nav-group-title">{group.group}</div>
+        <div key={group.group} className="adm-nav-section">
+          <div className="adm-nav-label">{group.group}</div>
           {group.items.map(item => (
             <button
               key={item.id}
               type="button"
-              className={`dash-nav-btn ${panel === item.id ? 'is-active' : ''}`}
+              className={`adm-nav-item ${panel === item.id ? 'is-active' : ''}`}
               onClick={() => selectPanel(item.id)}
             >
               <i className={item.icon} />
               <span>{item.label}</span>
-              {item.badge ? <span className="dash-nav-count">{item.badge}</span> : null}
+              {item.badge ? <span className="adm-nav-badge">{item.badge}</span> : null}
             </button>
           ))}
         </div>
       ))}
-      <div className="dash-nav-group" style={{ marginTop: 'auto' }}>
-        <Link to="/" className="dash-nav-btn">
+      <div className="adm-nav-section" style={{ marginTop: 'auto' }}>
+        <Link to="/" className="adm-nav-item">
           <i className="fa-solid fa-arrow-up-right-from-square" />
-          <span>Voir le site</span>
+          <span>Boutique publique</span>
         </Link>
-        <button type="button" className="dash-nav-btn is-danger" onClick={handleLogout}>
+        <button type="button" className="adm-nav-item is-danger" onClick={handleLogout}>
           <i className="fa-solid fa-right-from-bracket" />
           <span>Déconnexion</span>
         </button>
@@ -1180,375 +1193,292 @@ export default function AdminPage() {
 
   return (
     <>
-      <div className="dash-shell is-admin">
-        <div className="dash-container">
-          {/* Mobile / Tablet Back-Office Header */}
-          <div className="dash-mobile-header">
-            <div className="dash-mobile-header-left">
+      <div className="adm-shell">
+        {/* Left Dark Graphite Navigation Rail (Architectural Enterprise Console) */}
+        <aside className="adm-rail" aria-label="Navigation Back-office">
+          <Link to="/" className="adm-brand-lockup">
+            <span className="adm-brand-logo">
+              <img src="/assets/aistudio/logo_804242b8.jpg" alt="Logo WEMANTCHE REDACTION" />
+            </span>
+            <span className="adm-brand-copy">
+              <strong>WEMANTCHE</strong>
+              <span>Console Admin</span>
+            </span>
+          </Link>
+          {renderSidebarNav()}
+        </aside>
+
+        {/* Mobile / Tablet Slide-over Drawer */}
+        {mobileNavOpen && (
+          <div
+            className="dash-drawer-backdrop"
+            onClick={e => {
+              if (e.target === e.currentTarget) setMobileNavOpen(false);
+            }}
+          >
+            <aside className="dash-drawer adm-drawer" aria-label="Menu mobile administration">
+              <div className="dash-drawer-head">
+                <strong>Console Admin</strong>
+                <button
+                  type="button"
+                  className="dash-drawer-close"
+                  aria-label="Fermer le menu"
+                  onClick={() => setMobileNavOpen(false)}
+                >
+                  <i className="fa-solid fa-xmark" />
+                </button>
+              </div>
+              {renderSidebarNav()}
+            </aside>
+          </div>
+        )}
+
+        {/* Right Full-Width Operations Workspace */}
+        <div className="adm-main">
+          {/* Sticky Top Command Bar */}
+          <header className="adm-topbar">
+            <div className="adm-topbar-left">
               <button
                 type="button"
-                className="dash-menu-trigger"
+                className="adm-mobile-menu-btn"
                 aria-label="Ouvrir le menu d'administration"
                 onClick={() => setMobileNavOpen(true)}
               >
                 <i className="fa-solid fa-bars" />
                 {unreadAdminNotifs + unreadMessagesCount > 0 && <span className="dash-menu-dot" aria-hidden="true" />}
               </button>
-              <Link to="/" className="dash-brand-link">
-                <span className="dash-brand-mark">
-                  <img src="/assets/aistudio/logo_804242b8.jpg" alt="Logo WEMANTCHE REDACTION" />
-                </span>
-                <span className="dash-brand-text">
-                  <span>WEMANTCHE</span>
-                  <span className="dash-brand-sub">Back-office</span>
-                </span>
-              </Link>
+              <nav className="adm-breadcrumb" aria-label="Fil d'Ariane">
+                <Link to="/">Site</Link>
+                <span aria-hidden="true">/</span>
+                <span>Administration</span>
+                <span aria-hidden="true">/</span>
+                <strong>{activeNavItem.label}</strong>
+              </nav>
             </div>
-            <button
-              type="button"
-              className="dash-menu-trigger"
-              aria-label="Déconnexion"
-              onClick={handleLogout}
-            >
-              <i className="fa-solid fa-right-from-bracket" />
-            </button>
-          </div>
 
-          {/* Mobile / Tablet Slide-over Drawer */}
-          {mobileNavOpen && (
-            <div
-              className="dash-drawer-backdrop"
-              onClick={e => {
-                if (e.target === e.currentTarget) setMobileNavOpen(false);
-              }}
-            >
-              <aside className="dash-drawer" aria-label="Menu mobile administration">
-                <div className="dash-drawer-head">
-                  <strong>Back-office Admin</strong>
-                  <button
-                    type="button"
-                    className="dash-drawer-close"
-                    aria-label="Fermer le menu"
-                    onClick={() => setMobileNavOpen(false)}
-                  >
-                    <i className="fa-solid fa-xmark" />
-                  </button>
-                </div>
-                {renderSidebarNav()}
-              </aside>
+            <div className="adm-topbar-search">
+              <i className="fa-solid fa-magnifying-glass" />
+              <input
+                type="search"
+                placeholder="Rechercher commande, client, produit…"
+                aria-label="Recherche rapide"
+                value={globalQuery}
+                onChange={e => {
+                  const v = e.target.value;
+                  setGlobalQuery(v);
+                  if (panel === 'admin-products') {
+                    setProdSearch(v);
+                    setProdPage(1);
+                  }
+                  if (panel === 'admin-clients') setClientSearchInput(v);
+                }}
+              />
+              {globalQuery && (
+                <button
+                  type="button"
+                  className="dash-search-clear"
+                  aria-label="Effacer la recherche"
+                  onClick={() => {
+                    setGlobalQuery('');
+                    setProdSearch('');
+                    setClientSearchInput('');
+                    setProdPage(1);
+                  }}
+                >
+                  <i className="fa-solid fa-xmark" />
+                </button>
+              )}
             </div>
-          )}
 
-          <main className="dash-workspace">
-            <aside className="dash-sidebar-desktop" aria-label="Menu d'administration">
-              <div className="dash-brand-row">
-                <Link to="/" className="dash-brand-link">
-                  <span className="dash-brand-mark">
-                    <img src="/assets/aistudio/logo_804242b8.jpg" alt="Logo WEMANTCHE REDACTION" />
-                  </span>
-                  <span className="dash-brand-text">
-                    <span>WEMANTCHE</span>
-                    <span className="dash-brand-sub">Back-office</span>
-                  </span>
-                </Link>
-              </div>
-              {renderSidebarNav()}
-            </aside>
-
-            <section className="dash-content">
-              {/* Integrated Top Utility Bar */}
-              <div className="dash-canvas-bar">
-                <div className="dash-canvas-search">
-                  <i className="fa-solid fa-magnifying-glass" />
-                  <input
-                    type="search"
-                    placeholder="Rechercher une commande, un produit ou un client…"
-                    aria-label="Recherche rapide"
-                    value={globalQuery}
-                    onChange={e => {
-                      const v = e.target.value;
-                      setGlobalQuery(v);
-                      if (panel === 'admin-products') {
-                        setProdSearch(v);
-                        setProdPage(1);
-                      }
-                      if (panel === 'admin-clients') setClientSearchInput(v);
-                    }}
-                  />
-                  {globalQuery && (
-                    <button
-                      type="button"
-                      className="dash-search-clear"
-                      aria-label="Effacer la recherche"
-                      onClick={() => {
-                        setGlobalQuery('');
-                        setProdSearch('');
-                        setClientSearchInput('');
-                        setProdPage(1);
-                      }}
-                    >
-                      <i className="fa-solid fa-xmark" />
-                    </button>
-                  )}
-                </div>
-
-                <div className="dash-canvas-actions">
-                  <button
-                    type="button"
-                    className="dash-icon-circle"
-                    aria-label="Notifications"
-                    title="Notifications"
-                    onClick={() => selectPanel('admin-notifs')}
-                  >
-                    <i className="fa-regular fa-bell" />
-                    {unreadAdminNotifs > 0 && <span className="dash-menu-dot" aria-hidden="true" />}
-                  </button>
-                  <button
-                    type="button"
-                    className="dash-icon-circle"
-                    aria-label="Messages support"
-                    title="Messages"
-                    onClick={() => selectPanel('admin-messages')}
-                  >
-                    <i className="fa-regular fa-envelope" />
-                    {unreadMessagesCount > 0 && <span className="dash-menu-dot" aria-hidden="true" />}
-                  </button>
-                  <div className="dash-user-chip">
-                    <span className="dash-user-avatar" aria-hidden="true">
-                      {initials}
-                    </span>
-                    <div className="dash-user-meta">
-                      <strong>{session?.name || session?.email || 'Admin'}</strong>
-                      <span>{session?.role || 'Administrateur'}</span>
-                    </div>
-                  </div>
+            <div className="adm-topbar-right">
+              <button
+                type="button"
+                className="dash-icon-circle"
+                aria-label="Notifications"
+                title="Notifications"
+                onClick={() => selectPanel('admin-notifs')}
+              >
+                <i className="fa-regular fa-bell" />
+                {unreadAdminNotifs > 0 && <span className="dash-menu-dot" aria-hidden="true" />}
+              </button>
+              <button
+                type="button"
+                className="dash-icon-circle"
+                aria-label="Messages support"
+                title="Messages"
+                onClick={() => selectPanel('admin-messages')}
+              >
+                <i className="fa-regular fa-envelope" />
+                {unreadMessagesCount > 0 && <span className="dash-menu-dot" aria-hidden="true" />}
+              </button>
+              <button
+                type="button"
+                className="adm-primary-btn"
+                onClick={() => {
+                  setEditingProduct(null);
+                  setProductModalOpen(true);
+                }}
+              >
+                <i className="fa-solid fa-plus" /> Nouveau produit
+              </button>
+              <div className="adm-operator-chip">
+                <span className="adm-operator-avatar" aria-hidden="true">
+                  {initials}
+                </span>
+                <div className="adm-operator-meta">
+                  <strong>{session?.name || session?.email || 'Admin'}</strong>
+                  <span>{session?.role || 'super_admin'}</span>
                 </div>
               </div>
+            </div>
+          </header>
 
-              {/* Page Title & Primary Action */}
-              <header className="dash-page-head">
-                <div>
-                  <div className="dash-breadcrumb">
-                    <Link to="/">Accueil</Link>
-                    <span aria-hidden="true">/</span>
-                    <span>Administration</span>
-                    <span aria-hidden="true">/</span>
-                    <span>{activeNavItem.label}</span>
-                  </div>
-                  <h1>{activeNavItem.label}</h1>
-                  <p className="dash-topbar-sub">{panelSubtitles[panel]}</p>
-                </div>
-
-                <div className="dash-page-actions">
-                  <button
-                    type="button"
-                    className="dash-quick-btn"
-                    onClick={() => selectPanel('admin-pricing')}
-                  >
-                    <i className="fa-solid fa-tags" /> Tarifs &amp; délais
-                  </button>
-                  <button
-                    type="button"
-                    className="dash-quick-btn"
-                    onClick={() => {
-                      setEditingBlog(null);
-                      setBlogModalOpen(true);
-                    }}
-                  >
-                    <i className="fa-regular fa-newspaper" /> Nouvel article
-                  </button>
-                  <button
-                    type="button"
-                    className="dash-cta-btn"
-                    onClick={() => {
-                      setEditingProduct(null);
-                      setProductModalOpen(true);
-                    }}
-                  >
-                    <i className="fa-solid fa-plus" /> Nouveau produit
-                  </button>
-                </div>
-              </header>
-
-              {/* Mobile / Tablet Quick Tabs */}
-              <div className="dash-mobile-bar" role="tablist" aria-label="Sections d'administration">
-                {allNavItems.map(item => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={panel === item.id}
-                    className={`dash-mobile-tab ${panel === item.id ? 'is-active' : ''}`}
-                    onClick={() => selectPanel(item.id)}
-                  >
-                    <i className={item.icon} />
-                    <span>{item.label}</span>
-                    {item.badge ? <span className="dash-nav-count">{item.badge}</span> : null}
-                  </button>
-                ))}
+          <main className="adm-canvas">
+            <div className="adm-page-head">
+              <div>
+                <h1>{activeNavItem.label}</h1>
+                <p>{panelSubtitles[panel]}</p>
               </div>
+              <div className="adm-head-actions">
+                <button type="button" className="adm-secondary-btn" onClick={() => selectPanel('admin-pricing')}>
+                  <i className="fa-solid fa-tags" /> Tarifs &amp; délais
+                </button>
+                <button
+                  type="button"
+                  className="adm-secondary-btn"
+                  onClick={() => {
+                    setEditingBlog(null);
+                    setBlogModalOpen(true);
+                  }}
+                >
+                  <i className="fa-regular fa-newspaper" /> Nouvel article
+                </button>
+                <button type="button" className="adm-secondary-btn" onClick={() => selectPanel('admin-custom')}>
+                  <i className="fa-solid fa-wand-magic-sparkles" /> Sur mesure ({pendingCustomCount})
+                </button>
+              </div>
+            </div>
 
-              {loading ? (
-                <>
-                  <div className="dash-kpi-grid-4">
-                    {[0, 1, 2, 3].map(i => (
-                      <div key={i} className={`dash-kpi-card ${i === 0 ? 'is-hero' : ''}`}>
-                        <div className="dash-skeleton" style={{ width: '55%', height: 14, opacity: i === 0 ? 0.25 : 1 }} />
-                        <div className="dash-skeleton" style={{ width: '42%', height: 28, opacity: i === 0 ? 0.25 : 1 }} />
-                        <div className="dash-skeleton" style={{ width: '70%', height: 12, opacity: i === 0 ? 0.2 : 1 }} />
-                      </div>
-                    ))}
+            {/* Mobile / Tablet Quick Section Tabs */}
+            <div className="adm-mobile-tabs" role="tablist" aria-label="Sections d'administration">
+              {allNavItems.map(item => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={panel === item.id}
+                  className={`adm-mobile-tab ${panel === item.id ? 'is-active' : ''}`}
+                  onClick={() => selectPanel(item.id)}
+                >
+                  <i className={item.icon} />
+                  <span>{item.label}</span>
+                  {item.badge ? <span className="dash-nav-count">{item.badge}</span> : null}
+                </button>
+              ))}
+            </div>
+
+            {loading ? (
+              <>
+                <div className="adm-ledger-strip">
+                  {[0, 1, 2, 3, 4].map(i => (
+                    <div key={i} className="adm-ledger-cell">
+                      <div className="dash-skeleton" style={{ width: '58%', height: 12 }} />
+                      <div className="dash-skeleton" style={{ width: '48%', height: 24, marginTop: 4 }} />
+                      <div className="dash-skeleton" style={{ width: '74%', height: 11, marginTop: 2 }} />
+                    </div>
+                  ))}
+                </div>
+                <div className="adm-split-primary">
+                  <div className="adm-panel" style={{ minHeight: 280 }}>
+                    <div className="dash-skeleton" style={{ width: '42%', height: 18 }} />
+                    <div className="dash-skeleton" style={{ width: '100%', height: 210 }} />
                   </div>
-                  <div className="dash-bento-row">
-                    <div className="dash-card" style={{ minHeight: 260 }}>
-                      <div className="dash-skeleton" style={{ width: '45%', height: 18, marginBottom: 16 }} />
-                      <div className="dash-skeleton" style={{ width: '100%', height: 190 }} />
-                    </div>
-                    <div className="dash-card" style={{ minHeight: 260 }}>
-                      <div className="dash-skeleton" style={{ width: '55%', height: 18, marginBottom: 16 }} />
-                      <div className="dash-skeleton" style={{ width: '100%', height: 190 }} />
-                    </div>
-                    <div className="dash-card" style={{ minHeight: 260 }}>
-                      <div className="dash-skeleton" style={{ width: '60%', height: 18, marginBottom: 16 }} />
-                      <div className="dash-skeleton" style={{ width: '100%', height: 80, marginBottom: 12 }} />
-                      <div className="dash-skeleton" style={{ width: '100%', height: 80 }} />
-                    </div>
+                  <div className="adm-panel" style={{ minHeight: 280 }}>
+                    <div className="dash-skeleton" style={{ width: '54%', height: 18 }} />
+                    <div className="dash-skeleton" style={{ width: '100%', height: 52 }} />
+                    <div className="dash-skeleton" style={{ width: '100%', height: 52 }} />
+                    <div className="dash-skeleton" style={{ width: '100%', height: 52 }} />
                   </div>
-                </>
-              ) : (
-                <AnimatePresence mode="wait">
-                  <motion.div
-                    key={panel}
-                    initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={prefersReducedMotion ? undefined : { opacity: 0, y: -4 }}
-                    transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-                    style={{ display: 'flex', flexDirection: 'column', gap: 18 }}
-                  >
-              {/* 1. Dashboard */}
+                </div>
+              </>
+            ) : (
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={panel}
+                  initial={prefersReducedMotion ? false : { opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={prefersReducedMotion ? undefined : { opacity: 0, y: -4 }}
+                  transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
+                  style={{ display: 'flex', flexDirection: 'column', gap: 16 }}
+                >
+              {/* 1. Executive Back-Office Overview */}
               {panel === 'admin-dashboard' && (
                 <>
-                  {/* 4 Primary Back-Office KPI Cards */}
-                  <div className="dash-kpi-grid-4">
-                    <button type="button" className="dash-kpi-card is-hero" onClick={() => selectPanel('admin-orders')}>
-                      <div className="dash-kpi-head">
-                        <span className="dash-kpi-label">Revenus consolidés</span>
-                        <span className="dash-kpi-ico">
-                          <i className="fa-solid fa-coins" />
-                        </span>
+                  {/* 5-Cell Consolidated Executive Ledger Strip */}
+                  <div className="adm-ledger-strip">
+                    <button type="button" className="adm-ledger-cell" onClick={() => selectPanel('admin-orders')}>
+                      <div className="adm-ledger-top">
+                        <span>Revenus encaissés</span>
+                        <i className="fa-solid fa-coins" />
                       </div>
-                      <div className="dash-kpi-val">{fmtPrice(totalRevenue)}</div>
-                      <div className="dash-kpi-sub">Catalogue &amp; sur mesure livrés</div>
+                      <div className="adm-ledger-val">{fmtPrice(totalRevenue)}</div>
+                      <div className="adm-ledger-sub">Panier moyen : {fmtPrice(avgOrderValue)}</div>
                     </button>
 
-                    <button type="button" className="dash-kpi-card" onClick={() => selectPanel('admin-orders')}>
-                      <div className="dash-kpi-head">
-                        <span className="dash-kpi-label">Commandes catalogue</span>
-                        <span className="dash-kpi-ico">
-                          <i className="fa-solid fa-bag-shopping" />
-                        </span>
+                    <button type="button" className="adm-ledger-cell" onClick={() => selectPanel('admin-orders')}>
+                      <div className="adm-ledger-top">
+                        <span>Commandes catalogue</span>
+                        <i className="fa-solid fa-bag-shopping" />
                       </div>
-                      <div className="dash-kpi-val">{orders.length}</div>
-                      <div className="dash-kpi-sub">
+                      <div className="adm-ledger-val">{orders.length}</div>
+                      <div className="adm-ledger-sub">
                         {paidOrders.length} payée(s) · {pendingOrdersCount} en attente
                       </div>
                     </button>
 
-                    <button type="button" className="dash-kpi-card" onClick={() => selectPanel('admin-custom')}>
-                      <div className="dash-kpi-head">
-                        <span className="dash-kpi-label">Commandes sur mesure</span>
-                        <span className="dash-kpi-ico is-indigo">
-                          <i className="fa-solid fa-wand-magic-sparkles" />
-                        </span>
+                    <button type="button" className="adm-ledger-cell" onClick={() => selectPanel('admin-custom')}>
+                      <div className="adm-ledger-top">
+                        <span>Production sur mesure</span>
+                        <i className="fa-solid fa-wand-magic-sparkles" />
                       </div>
-                      <div className="dash-kpi-val">{customOrders.length}</div>
-                      <div className="dash-kpi-sub">
-                        {pendingCustomCount} à traiter · {activeCustomCount} en cours
+                      <div className="adm-ledger-val">{customOrders.length}</div>
+                      <div className="adm-ledger-sub">
+                        {pendingCustomCount} à attribuer · {activeCustomCount} en cours
                       </div>
                     </button>
 
-                    <button type="button" className="dash-kpi-card" onClick={() => selectPanel('admin-clients')}>
-                      <div className="dash-kpi-head">
-                        <span className="dash-kpi-label">Clients inscrits</span>
-                        <span className="dash-kpi-ico is-emerald">
-                          <i className="fa-solid fa-users" />
-                        </span>
+                    <button type="button" className="adm-ledger-cell" onClick={() => selectPanel('admin-clients')}>
+                      <div className="adm-ledger-top">
+                        <span>Base clients</span>
+                        <i className="fa-solid fa-users" />
                       </div>
-                      <div className="dash-kpi-val">{clientUsers.length}</div>
-                      <div className="dash-kpi-sub">
-                        +{newUsersCount} sur 7 j · {totalDownloads} téléch.
-                      </div>
+                      <div className="adm-ledger-val">{clientUsers.length}</div>
+                      <div className="adm-ledger-sub">+{newUsersCount} inscrit(s) sur 7 j</div>
                     </button>
-                  </div>
 
-                  {/* Admin Operational Queues Strip */}
-                  <div className="dash-ops-strip">
-                    <button type="button" className="dash-ops-tile" onClick={() => selectPanel('admin-products')}>
-                      <span className="dash-ops-ico">
+                    <button type="button" className="adm-ledger-cell" onClick={() => selectPanel('admin-products')}>
+                      <div className="adm-ledger-top">
+                        <span>Catalogue actif</span>
                         <i className="fa-solid fa-boxes-stacked" />
-                      </span>
-                      <span className="dash-ops-meta">
-                        <strong>Catalogue actif</strong>
-                        <span>
-                          {publishedProductsCount} publié(s) / {products.length} doc(s)
-                        </span>
-                      </span>
-                      <i className="fa-solid fa-chevron-right" style={{ fontSize: '.72rem', color: '#94a3b8' }} />
-                    </button>
-
-                    <button
-                      type="button"
-                      className={`dash-ops-tile ${pendingReviewsCount > 0 ? 'is-alert' : ''}`}
-                      onClick={() => selectPanel('admin-reviews')}
-                    >
-                      <span className="dash-ops-ico">
-                        <i className="fa-regular fa-star" />
-                      </span>
-                      <span className="dash-ops-meta">
-                        <strong>Modération des avis</strong>
-                        <span>{pendingReviewsCount} avis en attente</span>
-                      </span>
-                      <i className="fa-solid fa-chevron-right" style={{ fontSize: '.72rem', color: '#94a3b8' }} />
-                    </button>
-
-                    <button
-                      type="button"
-                      className={`dash-ops-tile ${unreadMessagesCount > 0 ? 'is-urgent' : ''}`}
-                      onClick={() => selectPanel('admin-messages')}
-                    >
-                      <span className="dash-ops-ico">
-                        <i className="fa-regular fa-envelope" />
-                      </span>
-                      <span className="dash-ops-meta">
-                        <strong>Boîte support</strong>
-                        <span>{unreadMessagesCount} message(s) non lu(s)</span>
-                      </span>
-                      <i className="fa-solid fa-chevron-right" style={{ fontSize: '.72rem', color: '#94a3b8' }} />
-                    </button>
-
-                    <button type="button" className="dash-ops-tile" onClick={() => selectPanel('admin-content')}>
-                      <span className="dash-ops-ico">
-                        <i className="fa-regular fa-newspaper" />
-                      </span>
-                      <span className="dash-ops-meta">
-                        <strong>Contenu éditorial</strong>
-                        <span>
-                          {blogPosts.length} article(s) · {testimonials.length} témoignage(s)
-                        </span>
-                      </span>
-                      <i className="fa-solid fa-chevron-right" style={{ fontSize: '.72rem', color: '#94a3b8' }} />
+                      </div>
+                      <div className="adm-ledger-val">
+                        {publishedProductsCount} / {products.length}
+                      </div>
+                      <div className="adm-ledger-sub">{totalDownloads} téléchargement(s)</div>
                     </button>
                   </div>
 
-                  {/* 3-Column Bento Row: Real Sales Bars + Period Revenue Area + Admin Action Queue */}
-                  <div className="dash-bento-row">
-                    <div className="dash-card">
-                      <div className="dash-card-head">
+                  {/* Primary Split: Financial Analytics Console + Priority Action Queue */}
+                  <div className="adm-split-primary">
+                    <div className="adm-panel">
+                      <div className="adm-panel-head">
                         <div>
-                          <h3>Activité des ventes réelles</h3>
-                          <p className="dash-card-sub">Catalogue &amp; sur mesure livré (FCFA)</p>
+                          <h2>
+                            <i className="fa-solid fa-chart-column" /> Revenus &amp; dynamique des ventes
+                          </h2>
+                          <p className="adm-panel-sub">Encaissements réels catalogue &amp; commandes sur mesure livrées</p>
                         </div>
-                        <div className="dash-seg" role="group" aria-label="Période du graphique">
+                        <div className="dash-seg" role="group" aria-label="Période d'analyse">
                           <button
                             type="button"
                             className={`dash-seg-btn ${chartRange === '7j' ? 'is-active' : ''}`}
@@ -1565,235 +1495,289 @@ export default function AdminPage() {
                           </button>
                         </div>
                       </div>
-                      <div className="dash-chart-box">
+
+                      <div className="adm-rev-row">
+                        <div>
+                          <div className="adm-rev-figure">{fmtPrice(salesSeries.periodTotal)}</div>
+                          <div className="adm-panel-sub">
+                            Total sur les {chartRange === '7j' ? '7' : '14'} derniers jours
+                          </div>
+                        </div>
+                        <div className="adm-rev-split">
+                          <span>Payées : {paidOrders.length}</span>
+                          <span>·</span>
+                          <span>En attente : {pendingOrdersCount}</span>
+                          <div style={{ width: 96, height: 32 }}>
+                            {salesSeries.hasSales ? <canvas ref={revAreaCanvasRef} /> : null}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="dash-chart-box" style={{ height: 196 }}>
                         {salesSeries.hasSales ? (
                           <canvas ref={salesCanvasRef} />
                         ) : (
                           <div className="dash-chart-empty">
                             <div className="dash-chart-bars-ghost" aria-hidden="true">
-                              <span style={{ height: 34 }} />
-                              <span style={{ height: 56 }} />
-                              <span style={{ height: 28 }} />
-                              <span style={{ height: 48 }} />
-                              <span style={{ height: 38 }} />
+                              <span style={{ height: 32 }} />
+                              <span style={{ height: 54 }} />
+                              <span style={{ height: 26 }} />
+                              <span style={{ height: 46 }} />
+                              <span style={{ height: 36 }} />
                             </div>
                             <p>Aucune vente encaissée sur les {chartRange === '30j' ? '14' : '7'} derniers jours.</p>
                             <button type="button" className="dash-link-btn" onClick={() => selectPanel('admin-orders')}>
-                              Voir toutes les commandes <i className="fa-solid fa-chevron-right" />
+                              Consulter les commandes <i className="fa-solid fa-chevron-right" />
                             </button>
                           </div>
                         )}
                       </div>
                     </div>
 
-                    <div className="dash-card">
-                      <div className="dash-card-head">
+                    {/* Right Column: Live Triage Action Queue */}
+                    <div className="adm-panel">
+                      <div className="adm-panel-head">
                         <div>
-                          <h3>Chiffre sur la période</h3>
-                          <p className="dash-card-sub">
-                            {chartRange === '7j' ? '7 derniers jours' : '14 derniers jours'} · {fmtPrice(totalRevenue)} cumulé
-                          </p>
+                          <h3>
+                            <i className="fa-solid fa-list-check" /> File d&apos;actions prioritaires
+                          </h3>
+                          <p className="adm-panel-sub">Éléments en attente de traitement administratif</p>
                         </div>
                       </div>
-                      <div className="dash-metric-big">
-                        <span>{fmtPrice(salesSeries.periodTotal)}</span>
-                        <span className="dash-metric-note">· {products.length} docs</span>
-                      </div>
-                      <div className="dash-chart-box" style={{ height: 175 }}>
-                        {salesSeries.hasSales ? (
-                          <canvas ref={revAreaCanvasRef} />
-                        ) : (
-                          <div className="dash-chart-empty" style={{ minHeight: 145 }}>
-                            <p>Les encaissements journaliers apparaîtront ici dès les prochains paiements validés.</p>
-                          </div>
-                        )}
-                      </div>
-                    </div>
 
-                    <div className="dash-card">
-                      <div className="dash-stack-section">
-                        <div className="dash-stack-head">
-                          <strong>Livraisons sur mesure</strong>
-                          <button type="button" className="dash-link-btn" onClick={() => selectPanel('admin-custom')}>
-                            Gérer <i className="fa-solid fa-chevron-right" />
-                          </button>
-                        </div>
-                        {customOrders.slice(0, 2).length ? (
-                          customOrders.slice(0, 2).map(co => (
-                            <button
-                              key={co.id}
-                              type="button"
-                              className="dash-diag-item"
-                              onClick={() => setDeliveryOrder(co)}
-                            >
-                              <span className="dash-diag-ico">
-                                <i className="fa-solid fa-wand-magic-sparkles" />
-                              </span>
-                              <div style={{ flex: 1, minWidth: 0 }}>
-                                <strong style={{ display: 'block', fontSize: '.84rem', color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                  {co.doc_type} · {co.customer_name || co.order_number}
-                                </strong>
-                                <span style={{ fontSize: '.74rem', color: '#64748b' }}>
-                                  {co.status} {co.assigned_to ? `· ${co.assigned_to}` : '· Non attribué'}
-                                </span>
-                              </div>
-                              <i className="fa-solid fa-chevron-right" style={{ fontSize: '.74rem', color: '#94a3b8' }} />
-                            </button>
-                          ))
-                        ) : (
-                          <p style={{ color: '#64748b', fontSize: '.82rem', margin: 0 }}>Aucune commande sur mesure.</p>
-                        )}
-                      </div>
-
-                      <div className="dash-stack-section">
-                        <div className="dash-stack-head">
-                          <strong>Messages support récents</strong>
-                          <button type="button" className="dash-link-btn" onClick={() => selectPanel('admin-messages')}>
-                            Boîte <i className="fa-solid fa-chevron-right" />
-                          </button>
-                        </div>
-                        {recentMessagesList.slice(0, 2).length ? (
-                          recentMessagesList.slice(0, 2).map(m => (
-                            <button
-                              key={m.id}
-                              type="button"
-                              className="dash-diag-item"
-                              onClick={() => handleOpenMessage(m)}
-                            >
-                              <span className="dash-diag-ico">
-                                <i className={`fa-regular fa-envelope${m.status === 'nouveau' ? '-open' : ''}`} />
-                              </span>
-                              <div style={{ flex: 1, minWidth: 0 }}>
-                                <strong style={{ display: 'block', fontSize: '.83rem', color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                  {m.name || m.email || 'Client'}
-                                </strong>
-                                <span style={{ fontSize: '.73rem', color: '#64748b' }}>
-                                  {(m.subject || m.message || '').slice(0, 36)} · {fmtDate(m.created_at)}
-                                </span>
-                              </div>
-                              <span className={`dash-status ${m.status === 'nouveau' ? 'is-danger' : 'is-success'}`}>
-                                {m.status || 'lu'}
-                              </span>
-                            </button>
-                          ))
-                        ) : (
-                          <p style={{ color: '#64748b', fontSize: '.82rem', margin: 0 }}>Aucun message reçu.</p>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Recent Orders Management Row with Inline Status Update */}
-                  <div className="dash-card">
-                    <div className="dash-card-head">
-                      <div>
-                        <h3>Commandes récentes &amp; validation</h3>
-                        <p className="dash-card-sub">Mettez à jour les statuts de paiement directement depuis l&apos;accueil admin</p>
-                      </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                        <select
-                          className="form-select dash-filter-select"
-                          aria-label="Filtrer les commandes récentes par statut"
-                          value={ordersViewFilter}
-                          onChange={e => setOrdersViewFilter(e.target.value)}
+                      <div className="adm-queue-list">
+                        <button
+                          type="button"
+                          className={`adm-queue-item ${pendingOrdersCount > 0 ? 'is-warn' : ''}`}
+                          onClick={() => selectPanel('admin-orders')}
                         >
-                          <option value="">Tous statuts</option>
-                          {ORDER_STATUSES.map(s => (
-                            <option key={s} value={s}>
-                              {s}
-                            </option>
-                          ))}
-                        </select>
-                        <button type="button" className="dash-cta-btn" onClick={() => selectPanel('admin-orders')}>
-                          <i className="fa-solid fa-list-check" /> Gérer tout
+                          <span className="adm-queue-ico">
+                            <i className="fa-solid fa-credit-card" />
+                          </span>
+                          <span className="adm-queue-copy">
+                            <strong>Paiements à valider</strong>
+                            <span>{pendingOrdersCount} commande(s) catalogue en attente</span>
+                          </span>
+                          <span className="adm-queue-cta">Valider</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          className={`adm-queue-item ${pendingCustomCount > 0 ? 'is-warn' : ''}`}
+                          onClick={() => selectPanel('admin-custom')}
+                        >
+                          <span className="adm-queue-ico">
+                            <i className="fa-solid fa-pen-ruler" />
+                          </span>
+                          <span className="adm-queue-copy">
+                            <strong>Rédactions à attribuer</strong>
+                            <span>{pendingCustomCount} demande(s) reçue(s) ou en analyse</span>
+                          </span>
+                          <span className="adm-queue-cta">Attribuer</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          className={`adm-queue-item ${unreadMessagesCount > 0 ? 'is-crit' : ''}`}
+                          onClick={() => {
+                            const unread = messages.find(m => m.status === 'nouveau');
+                            if (unread) handleOpenMessage(unread);
+                            else selectPanel('admin-messages');
+                          }}
+                        >
+                          <span className="adm-queue-ico">
+                            <i className="fa-regular fa-envelope" />
+                          </span>
+                          <span className="adm-queue-copy">
+                            <strong>Messages support clients</strong>
+                            <span>{unreadMessagesCount} message(s) non lu(s)</span>
+                          </span>
+                          <span className="adm-queue-cta">Répondre</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          className={`adm-queue-item ${pendingReviewsCount > 0 ? 'is-warn' : ''}`}
+                          onClick={() => selectPanel('admin-reviews')}
+                        >
+                          <span className="adm-queue-ico">
+                            <i className="fa-regular fa-star" />
+                          </span>
+                          <span className="adm-queue-copy">
+                            <strong>Modération des avis</strong>
+                            <span>{pendingReviewsCount} avis en attente d&apos;approbation</span>
+                          </span>
+                          <span className="adm-queue-cta">Modérer</span>
                         </button>
                       </div>
                     </div>
-
-                    {filteredOverviewOrders.length ? (
-                      <div className="dash-row-list">
-                        {filteredOverviewOrders.map(o => (
-                          <div key={o.id} className="dash-row-item">
-                            <div className="dash-row-main">
-                              <span className="dash-feed-ico">
-                                <i className="fa-solid fa-bag-shopping" />
-                              </span>
-                              <div style={{ minWidth: 0 }}>
-                                <strong style={{ display: 'block', fontSize: '.9rem', color: '#0f172a' }}>
-                                  {o.customer_name || o.order_number}
-                                </strong>
-                                <small style={{ color: '#64748b', fontSize: '.78rem' }}>
-                                  {o.order_number} · {o.customer_email || '—'} · {o.payment_method || 'Paiement'}
-                                </small>
-                              </div>
-                            </div>
-
-                            <div className="dash-row-meta">
-                              <span>
-                                <i className="fa-regular fa-clock" style={{ marginRight: 5, color: '#94a3b8' }} />
-                                {fmtDate(o.created_at)}
-                              </span>
-                              <strong style={{ color: '#0f172a' }}>{fmtPrice(o.total || 0)}</strong>
-                              <select
-                                className="dash-inline-select"
-                                aria-label={`Statut de la commande ${o.order_number}`}
-                                value={o.status || 'en attente'}
-                                onChange={e => handleOrderStatusChange(o.id, e.target.value)}
-                              >
-                                {ORDER_STATUSES.map(s => (
-                                  <option key={s} value={s}>
-                                    {s}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <div className="dash-empty">
-                        <span className="dash-empty-ico">
-                          <i className="fa-regular fa-folder-open" />
-                        </span>
-                        <p>Aucune commande ne correspond à votre filtre.</p>
-                      </div>
-                    )}
                   </div>
 
-                  {/* Secondary Analytics, Clients & Admin Audit Trail */}
-                  <div className="dash-split-2">
-                    <div className="dash-card">
-                      <div className="dash-card-head">
+                  {/* Operational Split: High-Density Orders Ledger + Custom Writing Pipeline */}
+                  <div className="adm-split-ops">
+                    <div className="adm-panel">
+                      <div className="adm-panel-head">
                         <div>
-                          <h3>Répartition par catégorie</h3>
-                          <p className="dash-card-sub">Part des téléchargements par thématique</p>
+                          <h3>
+                            <i className="fa-solid fa-receipt" /> Validation rapide des commandes
+                          </h3>
+                          <p className="adm-panel-sub">Mise à jour directe des statuts de paiement</p>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <select
+                            className="form-select dash-filter-select"
+                            style={{ minHeight: 34, padding: '5px 10px', fontSize: '.79rem' }}
+                            aria-label="Filtrer les commandes récentes par statut"
+                            value={ordersViewFilter}
+                            onChange={e => setOrdersViewFilter(e.target.value)}
+                          >
+                            <option value="">Tous statuts</option>
+                            {ORDER_STATUSES.map(s => (
+                              <option key={s} value={s}>
+                                {s}
+                              </option>
+                            ))}
+                          </select>
+                          <button type="button" className="dash-link-btn" onClick={() => selectPanel('admin-orders')}>
+                            Tout voir <i className="fa-solid fa-chevron-right" />
+                          </button>
                         </div>
                       </div>
-                      <div className="dash-chart-box" style={{ height: 240 }}>
-                        {hasDownloads ? (
-                          <canvas ref={catCanvasRef} />
-                        ) : (
-                          <div className="dash-chart-empty">
-                            <div className="dash-chart-bars-ghost" aria-hidden="true">
-                              <span style={{ height: 32 }} />
-                              <span style={{ height: 54 }} />
-                              <span style={{ height: 42 }} />
-                              <span style={{ height: 26 }} />
-                            </div>
-                            <p>Les téléchargements par catégorie apparaîtront ici dès les premières ventes.</p>
-                          </div>
-                        )}
-                      </div>
+
+                      {filteredOverviewOrders.length ? (
+                        <div style={{ overflowX: 'auto' }}>
+                          <table className="adm-compact-table">
+                            <thead>
+                              <tr>
+                                <th>Réf.</th>
+                                <th>Client</th>
+                                <th>Date</th>
+                                <th style={{ textAlign: 'right' }}>Montant</th>
+                                <th>Statut</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {filteredOverviewOrders.map(o => (
+                                <tr key={o.id}>
+                                  <td>
+                                    <strong>{o.order_number}</strong>
+                                  </td>
+                                  <td>
+                                    <div style={{ fontWeight: 600 }}>{o.customer_name || 'Client'}</div>
+                                    <div style={{ fontSize: '.73rem', color: '#64748b' }}>
+                                      {o.customer_email || '—'} · {o.payment_method || 'Paiement'}
+                                    </div>
+                                  </td>
+                                  <td style={{ whiteSpace: 'nowrap', color: '#64748b', fontSize: '.76rem' }}>
+                                    {fmtDate(o.created_at)}
+                                  </td>
+                                  <td style={{ textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                                    {fmtPrice(o.total || 0)}
+                                  </td>
+                                  <td>
+                                    <select
+                                      className="dash-inline-select"
+                                      aria-label={`Statut de la commande ${o.order_number}`}
+                                      value={o.status || 'en attente'}
+                                      onChange={e => handleOrderStatusChange(o.id, e.target.value)}
+                                    >
+                                      {ORDER_STATUSES.map(s => (
+                                        <option key={s} value={s}>
+                                          {s}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      ) : (
+                        <div className="dash-empty">
+                          <span className="dash-empty-ico">
+                            <i className="fa-regular fa-folder-open" />
+                          </span>
+                          <p>Aucune commande ne correspond à ce filtre.</p>
+                        </div>
+                      )}
                     </div>
 
-                    <div className="dash-card">
-                      <div className="dash-card-head">
+                    <div className="adm-panel">
+                      <div className="adm-panel-head">
                         <div>
-                          <h3>Top documents téléchargés</h3>
-                          <p className="dash-card-sub">Les 6 ressources les plus consultées</p>
+                          <h3>
+                            <i className="fa-solid fa-file-pen" /> Pipeline sur mesure
+                          </h3>
+                          <p className="adm-panel-sub">Avancement des manuscrits et dépôt de livrables</p>
                         </div>
+                        <button type="button" className="dash-link-btn" onClick={() => selectPanel('admin-custom')}>
+                          Gérer <i className="fa-solid fa-chevron-right" />
+                        </button>
                       </div>
-                      <div className="dash-chart-box" style={{ height: 240 }}>
+
+                      {activeCustomList.length ? (
+                        <div className="adm-pipeline-list">
+                          {activeCustomList.map(co => (
+                            <div key={co.id} className="adm-pipeline-row">
+                              <div className="adm-pipeline-main">
+                                <strong>
+                                  {co.doc_type} · {co.customer_name || co.order_number}
+                                </strong>
+                                <span>
+                                  {co.pages} p. · {co.assigned_to ? `Rédacteur : ${co.assigned_to}` : 'Non attribué'}
+                                </span>
+                              </div>
+                              <div className="adm-pipeline-actions">
+                                <select
+                                  className="dash-inline-select"
+                                  aria-label={`Statut sur mesure ${co.order_number}`}
+                                  value={co.status}
+                                  onChange={e => handleCustomStatusChange(co.id, e.target.value)}
+                                >
+                                  {CUSTOM_STATUSES.map(s => (
+                                    <option key={s} value={s}>
+                                      {s}
+                                    </option>
+                                  ))}
+                                </select>
+                                <button
+                                  type="button"
+                                  className="adm-deliver-btn"
+                                  onClick={() => setDeliveryOrder(co)}
+                                >
+                                  Livrer
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="dash-empty">
+                          <span className="dash-empty-ico">
+                            <i className="fa-solid fa-wand-magic-sparkles" />
+                          </span>
+                          <p>Aucune rédaction sur mesure en cours.</p>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Bottom 3-Column Intelligence Grid */}
+                  <div className="adm-intel-grid">
+                    <div className="adm-panel">
+                      <div className="adm-panel-head">
+                        <div>
+                          <h3>
+                            <i className="fa-solid fa-arrow-trend-up" /> Top documents
+                          </h3>
+                          <p className="adm-panel-sub">Les 6 ressources les plus téléchargées</p>
+                        </div>
+                        <button type="button" className="dash-link-btn" onClick={() => selectPanel('admin-products')}>
+                          Catalogue <i className="fa-solid fa-chevron-right" />
+                        </button>
+                      </div>
+                      <div className="dash-chart-box" style={{ height: 220 }}>
                         {hasDownloads ? (
                           <canvas ref={topCanvasRef} />
                         ) : (
@@ -1804,91 +1788,142 @@ export default function AdminPage() {
                               <span style={{ height: 28 }} />
                               <span style={{ height: 20 }} />
                             </div>
-                            <p>Aucun téléchargement enregistré sur le catalogue pour le moment.</p>
+                            <p>Aucun téléchargement enregistré sur le catalogue.</p>
                           </div>
                         )}
                       </div>
                     </div>
 
-                    <div className="dash-card">
-                      <div className="dash-card-head">
-                        <h3>
-                          <i className="fa-solid fa-user-plus" /> Derniers clients inscrits
-                        </h3>
-                        <button type="button" className="dash-link-btn" onClick={() => selectPanel('admin-clients')}>
-                          Répertoire <i className="fa-solid fa-chevron-right" />
+                    <div className="adm-panel">
+                      <div className="adm-panel-head">
+                        <div>
+                          <h3>
+                            <i className="fa-solid fa-chart-pie" /> Catégories &amp; éditorial
+                          </h3>
+                          <p className="adm-panel-sub">
+                            {blogPosts.length} article(s) · {testimonials.length} témoignage(s)
+                          </p>
+                        </div>
+                        <button type="button" className="dash-link-btn" onClick={() => selectPanel('admin-content')}>
+                          Contenus <i className="fa-solid fa-chevron-right" />
                         </button>
                       </div>
-                      <div>
-                        {recentClientsList.length ? (
-                          recentClientsList.map(u => (
-                            <button
-                              key={u.id}
-                              type="button"
-                              className="dash-diag-item"
-                              onClick={() => setSelectedClient(u)}
-                            >
-                              <span className="dash-diag-ico">
-                                <i className="fa-solid fa-user-plus" />
-                              </span>
-                              <div style={{ flex: 1, minWidth: 0 }}>
-                                <strong style={{ display: 'block', fontSize: '.86rem', color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                  {`${u.first_name || ''} ${u.name || ''}`.trim() || u.email}
-                                </strong>
-                                <span style={{ fontSize: '.76rem', color: '#64748b' }}>
-                                  {u.email || ''}{u.city ? ` · ${u.city}` : ''}
-                                </span>
-                              </div>
-                              <span style={{ fontSize: '.74rem', color: '#64748b', flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
-                                {fmtDate(u.created_at)}
-                              </span>
-                            </button>
-                          ))
+                      <div className="dash-chart-box" style={{ height: 220 }}>
+                        {hasDownloads ? (
+                          <canvas ref={catCanvasRef} />
                         ) : (
-                          <p style={{ color: '#64748b', fontSize: '.85rem', margin: '8px 0' }}>
-                            Aucun client inscrit.
-                          </p>
+                          <div className="dash-chart-empty">
+                            <div className="dash-chart-bars-ghost" aria-hidden="true">
+                              <span style={{ height: 32 }} />
+                              <span style={{ height: 54 }} />
+                              <span style={{ height: 42 }} />
+                              <span style={{ height: 26 }} />
+                            </div>
+                            <p>La répartition par catégorie apparaîtra dès les premiers téléchargements.</p>
+                          </div>
                         )}
                       </div>
                     </div>
 
-                    <div className="dash-card">
-                      <div className="dash-card-head">
-                        <h3>
-                          <i className="fa-solid fa-shield-halved" /> Journal &amp; livrables admin
-                        </h3>
-                        <button type="button" className="dash-link-btn" onClick={() => selectPanel('admin-notifs')}>
-                          Historique <i className="fa-solid fa-chevron-right" />
-                        </button>
+                    <div className="adm-panel">
+                      <div className="adm-panel-head">
+                        <div>
+                          <h3>
+                            <i className="fa-solid fa-shield-halved" /> Clients &amp; audit
+                          </h3>
+                          <p className="adm-panel-sub">Comptes récents et traçabilité admin</p>
+                        </div>
+                        <div className="dash-seg" role="tablist" aria-label="Clients ou journal">
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={intelTab === 'clients'}
+                            className={`dash-seg-btn ${intelTab === 'clients' ? 'is-active' : ''}`}
+                            onClick={() => setIntelTab('clients')}
+                          >
+                            Clients
+                          </button>
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={intelTab === 'audit'}
+                            className={`dash-seg-btn ${intelTab === 'audit' ? 'is-active' : ''}`}
+                            onClick={() => setIntelTab('audit')}
+                          >
+                            Journal
+                          </button>
+                        </div>
                       </div>
+
                       <div>
-                        {logs.length ? (
-                          logs.slice(0, 5).map(l =>
-                            renderDashRow(
-                              l.id,
-                              'fa-solid fa-clipboard-check',
-                              l.action,
-                              `${l.admin_email || 'admin'}${l.details ? ` · ${String(l.details).slice(0, 38)}` : ''}`,
-                              fmtDate(l.created_ts)
-                            )
+                        {intelTab === 'clients' ? (
+                          recentClientsList.length ? (
+                            recentClientsList.map(u => (
+                              <button
+                                key={u.id}
+                                type="button"
+                                className="adm-list-row"
+                                onClick={() => setSelectedClient(u)}
+                              >
+                                <div style={{ minWidth: 0 }}>
+                                  <strong style={{ display: 'block', fontSize: '.84rem', color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                    {`${u.first_name || ''} ${u.name || ''}`.trim() || u.email}
+                                  </strong>
+                                  <span style={{ fontSize: '.74rem', color: '#64748b' }}>
+                                    {u.email || ''}{u.city ? ` · ${u.city}` : ''}
+                                  </span>
+                                </div>
+                                <span style={{ fontSize: '.73rem', color: '#64748b', flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
+                                  {fmtDate(u.created_at)}
+                                </span>
+                              </button>
+                            ))
+                          ) : (
+                            <p style={{ color: '#64748b', fontSize: '.83rem', margin: '8px 0' }}>
+                              Aucun client inscrit.
+                            </p>
                           )
+                        ) : logs.length ? (
+                          logs.slice(0, 5).map(l => (
+                            <div key={l.id} className="adm-list-row">
+                              <div style={{ minWidth: 0 }}>
+                                <strong style={{ display: 'block', fontSize: '.83rem', color: '#0f172a' }}>
+                                  {l.action}
+                                </strong>
+                                <span style={{ fontSize: '.73rem', color: '#64748b' }}>
+                                  {l.admin_email || 'admin'}{l.details ? ` · ${String(l.details).slice(0, 34)}` : ''}
+                                </span>
+                              </div>
+                              <span style={{ fontSize: '.72rem', color: '#64748b', flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
+                                {fmtDate(l.created_ts)}
+                              </span>
+                            </div>
+                          ))
                         ) : recentDownloadsList.length ? (
                           recentDownloadsList.map(f => {
                             const ord =
                               f.order_kind === 'catalog'
                                 ? orders.find(o => o.id === f.order_id)
                                 : customOrders.find(o => o.id === f.order_id);
-                            return renderDashRow(
-                              f.id,
-                              'fa-solid fa-download',
-                              f.file_name || 'Document',
-                              `${ord?.customer_email || ''} · ${f.downloads_used || 0} téléch.`,
-                              fmtDate(f.updated_at || f.uploaded_at)
+                            return (
+                              <div key={f.id} className="adm-list-row">
+                                <div style={{ minWidth: 0 }}>
+                                  <strong style={{ display: 'block', fontSize: '.83rem', color: '#0f172a' }}>
+                                    {f.file_name || 'Document'}
+                                  </strong>
+                                  <span style={{ fontSize: '.73rem', color: '#64748b' }}>
+                                    {ord?.customer_email || ''} · {f.downloads_used || 0} téléch.
+                                  </span>
+                                </div>
+                                <span style={{ fontSize: '.72rem', color: '#64748b', flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
+                                  {fmtDate(f.updated_at || f.uploaded_at)}
+                                </span>
+                              </div>
                             );
                           })
                         ) : (
-                          <p style={{ color: '#64748b', fontSize: '.85rem', margin: '8px 0' }}>
-                            Aucune action administrateur récente.
+                          <p style={{ color: '#64748b', fontSize: '.83rem', margin: '8px 0' }}>
+                            Aucune action administrateur enregistrée.
                           </p>
                         )}
                       </div>
@@ -3377,10 +3412,9 @@ export default function AdminPage() {
                   </motion.div>
                 </AnimatePresence>
               )}
-            </section>
-          </main>
+            </main>
+          </div>
         </div>
-      </div>
 
       {/* Modals */}
       <ProductModal
