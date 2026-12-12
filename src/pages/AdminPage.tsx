@@ -365,6 +365,9 @@ export default function AdminPage() {
   const [prodStatusFilter, setProdStatusFilter] = useState('');
   const [prodFreeFilter, setProdFreeFilter] = useState('');
   const [prodPage, setProdPage] = useState(1);
+  const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
+  const [deletingProducts, setDeletingProducts] = useState(false);
+  const prodSelectAllRef = useRef<HTMLInputElement>(null);
   const perPage = 8;
 
   const [catGroupFilter, setCatGroupFilter] = useState('');
@@ -608,7 +611,10 @@ export default function AdminPage() {
         const loadedSettings = keep(st);
         const maxDlSetting = loadedSettings.find(x => x.key === 'max_downloads');
 
-        setProducts(keep(p));
+        const keptProducts = keep(p);
+        const keptProductIdSet = new Set(keptProducts.map(item => item.id));
+        setProducts(keptProducts);
+        setSelectedProductIds(prev => prev.filter(id => keptProductIdSet.has(id)));
         setCategories(keep(c));
         setOrders(keep(o));
         setCustomOrders(keep(co));
@@ -900,6 +906,19 @@ export default function AdminPage() {
   const safeProdPage = Math.min(prodPage, totalProdPages);
   const pagedProducts = filteredProducts.slice((safeProdPage - 1) * perPage, safeProdPage * perPage);
 
+  const selectedProductSet = useMemo(() => new Set(selectedProductIds), [selectedProductIds]);
+  const pagedSelectedCount = pagedProducts.filter(p => selectedProductSet.has(p.id)).length;
+  const allPagedSelected = pagedProducts.length > 0 && pagedSelectedCount === pagedProducts.length;
+  const somePagedSelected = pagedSelectedCount > 0 && !allPagedSelected;
+  const allFilteredSelected =
+    filteredProducts.length > 0 && filteredProducts.every(p => selectedProductSet.has(p.id));
+
+  useEffect(() => {
+    if (prodSelectAllRef.current) {
+      prodSelectAllRef.current.indeterminate = somePagedSelected;
+    }
+  }, [somePagedSelected]);
+
   // Categories filtered & sorted
   const filteredCategories = useMemo(() => {
     const groups = ['Académique', 'Professionnel', 'Scolaire'];
@@ -1051,12 +1070,88 @@ export default function AdminPage() {
   };
 
   const handleDeleteProduct = (p: Product) => {
-    askConfirm('Supprimer ce produit ?', async () => {
-      await API.remove('products', p.id);
-      setProducts(prev => prev.filter(x => x.id !== p.id));
-      logAction('Suppression produit', p.id, p.title);
-      toast('Produit supprimé.', 'info');
+    askConfirm(`Supprimer le produit « ${p.title} » ?`, async () => {
+      setDeletingProducts(true);
+      try {
+        const relatedFileIds = productFiles.filter(f => f.product_id === p.id).map(f => f.id);
+        await API.remove('products', p.id);
+        if (relatedFileIds.length) {
+          await removeRowsInBatches('product_files', relatedFileIds);
+          setProductFiles(prev => prev.filter(f => f.product_id !== p.id));
+        }
+        setProducts(prev => prev.filter(x => x.id !== p.id));
+        setSelectedProductIds(prev => prev.filter(id => id !== p.id));
+        logAction('Suppression produit', p.id, p.title);
+        toast('Produit supprimé.', 'info');
+      } catch {
+        toast('Erreur lors de la suppression du produit.', 'error');
+      } finally {
+        setDeletingProducts(false);
+      }
     });
+  };
+
+  const toggleProductSelection = (productId: string) => {
+    setSelectedProductIds(prev =>
+      prev.includes(productId) ? prev.filter(id => id !== productId) : [...prev, productId]
+    );
+  };
+
+  const toggleSelectPagedProducts = () => {
+    const pageIds = pagedProducts.map(p => p.id);
+    if (!pageIds.length) return;
+    if (allPagedSelected) {
+      const pageSet = new Set(pageIds);
+      setSelectedProductIds(prev => prev.filter(id => !pageSet.has(id)));
+    } else {
+      setSelectedProductIds(prev => Array.from(new Set([...prev, ...pageIds])));
+    }
+  };
+
+  const selectAllFilteredProducts = () => {
+    setSelectedProductIds(prev => Array.from(new Set([...prev, ...filteredProducts.map(p => p.id)])));
+  };
+
+  const clearProductSelection = () => {
+    setSelectedProductIds([]);
+  };
+
+  const handleDeleteSelectedProducts = () => {
+    const targets = products.filter(p => selectedProductSet.has(p.id));
+    if (!targets.length) return;
+    const targetIds = targets.map(p => p.id);
+    const targetSet = new Set(targetIds);
+    askConfirm(
+      `Supprimer définitivement ${targets.length} produit(s) sélectionné(s)${
+        targets.length <= 3 ? ` (${targets.map(p => p.title).join(', ')})` : ''
+      } ?`,
+      async () => {
+        setDeletingProducts(true);
+        try {
+          const relatedFileIds = productFiles.filter(f => targetSet.has(f.product_id)).map(f => f.id);
+          await Promise.all([
+            removeRowsInBatches('products', targetIds),
+            removeRowsInBatches('product_files', relatedFileIds)
+          ]);
+          setProducts(prev => prev.filter(p => !targetSet.has(p.id)));
+          setProductFiles(prev => prev.filter(f => !targetSet.has(f.product_id)));
+          setSelectedProductIds(prev => prev.filter(id => !targetSet.has(id)));
+          logAction(
+            'Suppression produits en lot',
+            `${targetIds.length} produit(s)`,
+            targets
+              .slice(0, 4)
+              .map(p => p.title)
+              .join(', ')
+          );
+          toast(`${targetIds.length} produit(s) supprimé(s).`, 'info');
+        } catch {
+          toast('Erreur lors de la suppression des produits sélectionnés.', 'error');
+        } finally {
+          setDeletingProducts(false);
+        }
+      }
+    );
   };
 
   const handleSaveDocType = async (id: string, data: Partial<DocType>) => {
@@ -2165,16 +2260,48 @@ export default function AdminPage() {
                         {filteredProducts.length} produit(s) affiché(s) · {products.length} au total
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      onClick={() => {
-                        setEditingProduct(null);
-                        setProductModalOpen(true);
-                      }}
-                    >
-                      <i className="fa-solid fa-plus" /> Nouveau produit
-                    </button>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                      {filteredProducts.length > 0 && (
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          onClick={() => {
+                            if (allFilteredSelected) {
+                              const filteredSet = new Set(filteredProducts.map(p => p.id));
+                              setSelectedProductIds(prev => prev.filter(id => !filteredSet.has(id)));
+                            } else {
+                              selectAllFilteredProducts();
+                            }
+                          }}
+                        >
+                          <i className="fa-regular fa-square-check" />{' '}
+                          {allFilteredSelected
+                            ? 'Tout désélectionner'
+                            : `Tout sélectionner (${filteredProducts.length})`}
+                        </button>
+                      )}
+                      {selectedProductIds.length > 0 && (
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          disabled={deletingProducts}
+                          style={{ background: '#ef4444', borderColor: '#ef4444', color: '#fff' }}
+                          onClick={handleDeleteSelectedProducts}
+                        >
+                          <i className="fa-regular fa-trash-can" /> Supprimer ({selectedProductIds.length})
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => {
+                          setEditingProduct(null);
+                          setProductModalOpen(true);
+                        }}
+                      >
+                        <i className="fa-solid fa-plus" /> Nouveau produit
+                      </button>
+                    </div>
                   </div>
 
                   <div className="dash-toolbar">
@@ -2236,11 +2363,68 @@ export default function AdminPage() {
                     </select>
                   </div>
 
+                  {selectedProductIds.length > 0 && (
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 10,
+                        flexWrap: 'wrap',
+                        padding: '10px 14px',
+                        marginBottom: 12,
+                        borderRadius: 10,
+                        background: 'rgba(239, 68, 68, 0.06)',
+                        border: '1px solid rgba(239, 68, 68, 0.22)'
+                      }}
+                    >
+                      <span style={{ fontSize: '.88rem', fontWeight: 600, color: '#0f172a' }}>
+                        <i className="fa-solid fa-check-double" style={{ color: '#ef4444', marginRight: 6 }} />
+                        {selectedProductIds.length} produit(s) sélectionné(s)
+                      </span>
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                        {filteredProducts.length > pagedProducts.length && !allFilteredSelected && (
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              onClick={selectAllFilteredProducts}
+                            >
+                              Sélectionner tous ({filteredProducts.length})
+                            </button>
+                          )}
+                        <button type="button" className="btn btn-outline btn-sm" onClick={clearProductSelection}>
+                          Annuler la sélection
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          disabled={deletingProducts}
+                          style={{ background: '#ef4444', borderColor: '#ef4444', color: '#fff' }}
+                          onClick={handleDeleteSelectedProducts}
+                        >
+                          <i className="fa-regular fa-trash-can" />{' '}
+                          {deletingProducts ? 'Suppression…' : `Effacer la sélection (${selectedProductIds.length})`}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   <div className="dash-table-wrap">
                     {pagedProducts.length ? (
                       <table className="data-table">
                         <thead>
                           <tr>
+                            <th style={{ width: 38, textAlign: 'center' }}>
+                              <input
+                                ref={prodSelectAllRef}
+                                type="checkbox"
+                                checked={allPagedSelected}
+                                onChange={toggleSelectPagedProducts}
+                                aria-label="Sélectionner tous les produits affichés"
+                                title="Sélectionner la page"
+                                style={{ width: 16, height: 16, cursor: 'pointer', accentColor: 'var(--primary)' }}
+                              />
+                            </th>
                             <th>Titre</th>
                             <th>Type</th>
                             <th>Niveau</th>
@@ -2252,8 +2436,22 @@ export default function AdminPage() {
                           </tr>
                         </thead>
                         <tbody>
-                          {pagedProducts.map(p => (
-                            <tr key={p.id}>
+                          {pagedProducts.map(p => {
+                            const isSelected = selectedProductSet.has(p.id);
+                            return (
+                            <tr
+                              key={p.id}
+                              style={isSelected ? { background: 'rgba(37, 99, 235, 0.05)' } : undefined}
+                            >
+                              <td style={{ width: 38, textAlign: 'center' }}>
+                                <input
+                                  type="checkbox"
+                                  checked={isSelected}
+                                  onChange={() => toggleProductSelection(p.id)}
+                                  aria-label={`Sélectionner ${p.title}`}
+                                  style={{ width: 16, height: 16, cursor: 'pointer', accentColor: 'var(--primary)' }}
+                                />
+                              </td>
                               <td style={{ maxWidth: 260 }}>
                                 <b>
                                   {p.title.slice(0, 44)}
@@ -2353,7 +2551,8 @@ export default function AdminPage() {
                                 </button>
                               </td>
                             </tr>
-                          ))}
+                            );
+                          })}
                         </tbody>
                       </table>
                     ) : (
@@ -3761,6 +3960,7 @@ export default function AdminPage() {
           setProducts(prev => (isNew ? [...prev, saved] : prev.map(p => (p.id === saved.id ? { ...p, ...saved } : p))));
           setProductFiles(updatedFiles);
         }}
+        onDelete={handleDeleteProduct}
         toast={toast}
         logAction={logAction}
       />

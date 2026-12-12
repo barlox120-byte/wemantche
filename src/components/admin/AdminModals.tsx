@@ -59,6 +59,7 @@ export function ProductModal({
   productFiles,
   onClose,
   onSaved,
+  onDelete,
   toast,
   logAction
 }: {
@@ -68,6 +69,7 @@ export function ProductModal({
   productFiles: ProductFile[];
   onClose: () => void;
   onSaved: (saved: Product, isNew: boolean, updatedFiles: ProductFile[]) => void;
+  onDelete?: (product: Product) => void;
   toast: (msg: string, type?: 'success' | 'error' | 'info') => void;
   logAction: (action: string, target?: string, details?: string) => void;
 }) {
@@ -1014,9 +1016,25 @@ export function ProductModal({
             />
           </div>
 
-          <button type="submit" className="btn btn-primary btn-block" disabled={saving}>
-            <i className="fa-regular fa-floppy-disk" /> Enregistrer
-          </button>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+            {product && onDelete && (
+              <button
+                type="button"
+                className="btn btn-outline"
+                disabled={saving}
+                style={{ color: '#ef4444', borderColor: '#fecaca' }}
+                onClick={() => {
+                  onClose();
+                  onDelete(product);
+                }}
+              >
+                <i className="fa-regular fa-trash-can" /> Supprimer
+              </button>
+            )}
+            <button type="submit" className="btn btn-primary" style={{ flex: 1 }} disabled={saving}>
+              <i className="fa-regular fa-floppy-disk" /> Enregistrer
+            </button>
+          </div>
         </form>
       </div>
     </div>
