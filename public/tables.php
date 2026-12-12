@@ -399,6 +399,13 @@ try {
             'error' => 'Table introuvable dans cette base PostgreSQL (vérifiez PGDATABASE dans .env ou importez drizzle/init-lws.sql).',
         ]);
     }
+    if ($sqlState === '42501') {
+        sendJson(500, [
+            'code' => 'PERMISSION_DENIED',
+            'sqlstate' => '42501',
+            'error' => 'Droits PostgreSQL insuffisants pour cet utilisateur sur les tables : exécutez GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public dans phpPgAdmin.',
+        ]);
+    }
     error_log('[tables.php] Query error (' . $sqlState . '): ' . $e->getMessage());
     sendJson(500, [
         'code' => 'QUERY_ERROR',
