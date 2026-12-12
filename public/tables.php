@@ -273,12 +273,11 @@ try {
 
         $limit = isset($_GET['limit']) ? (int)$_GET['limit'] : 100;
         $limit = max(1, min(2000, $limit));
-        $stmt = $pdo->prepare(sprintf(
-            'SELECT * FROM "%s" WHERE ("deleted" = false OR "deleted" IS NULL) LIMIT :lim',
-            $table
+        $stmt = $pdo->query(sprintf(
+            'SELECT * FROM "%s" WHERE ("deleted" = false OR "deleted" IS NULL) LIMIT %d',
+            $table,
+            $limit
         ));
-        $stmt->bindValue(':lim', $limit, PDO::PARAM_INT);
-        $stmt->execute();
         $rows = $stmt->fetchAll();
         $normalized = array_map(function ($r) use ($colTypes) {
             return normalizeOutRow($r, $colTypes);
@@ -392,6 +391,18 @@ try {
     if (isset($codeMap[$codeNum])) {
         sendJson(500, $codeMap[$codeNum]);
     }
-    error_log('[tables.php] Query error: ' . $e->getMessage());
-    sendJson(500, ['code' => 'QUERY_ERROR', 'error' => 'Erreur serveur lors de la requête en base de données.']);
+    $sqlState = ($e instanceof PDOException) ? (string)$e->getCode() : '';
+    if ($sqlState === '42P01') {
+        sendJson(500, [
+            'code' => 'TABLE_NOT_FOUND',
+            'sqlstate' => '42P01',
+            'error' => 'Table introuvable dans cette base PostgreSQL (vérifiez PGDATABASE dans .env ou importez drizzle/init-lws.sql).',
+        ]);
+    }
+    error_log('[tables.php] Query error (' . $sqlState . '): ' . $e->getMessage());
+    sendJson(500, [
+        'code' => 'QUERY_ERROR',
+        'sqlstate' => $sqlState,
+        'error' => 'Erreur serveur lors de la requête en base de données.',
+    ]);
 }
