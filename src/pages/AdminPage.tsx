@@ -148,7 +148,7 @@ function PricingRow({
           className="form-input"
           type="number"
           min={0}
-          step={500}
+          step={1}
           value={fixedPrice}
           onChange={e => setFixedPrice(e.target.value)}
           style={{ width: 110, padding: '7px 10px', fontSize: '.88rem' }}
@@ -194,7 +194,7 @@ function PricingRow({
           className="form-input"
           type="number"
           min={0}
-          step={100}
+          step={1}
           value={extraFee}
           onChange={e => setExtraFee(e.target.value)}
           style={{ width: 96, padding: '7px 10px', fontSize: '.88rem' }}
@@ -282,7 +282,7 @@ function DeadlineRow({
           className="form-input"
           type="number"
           min={0}
-          step={500}
+          step={1}
           value={fixed}
           onChange={e => setFixed(e.target.value)}
           style={{ width: 110, padding: '7px 10px', fontSize: '.88rem' }}
@@ -409,6 +409,17 @@ export default function AdminPage() {
 
   const mountedRef = useRef(true);
   const lastSyncRef = useRef(0);
+  const modalOpenRef = useRef(false);
+  modalOpenRef.current = Boolean(
+    productModalOpen ||
+      categoryModalOpen ||
+      blogModalOpen ||
+      testimonialModalOpen ||
+      deliveryOrder ||
+      selectedClient ||
+      conversationMsg ||
+      confirmState
+  );
 
   // Chart refs
   const salesCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -656,6 +667,7 @@ export default function AdminPage() {
     void loadAdminData();
 
     const syncIfStale = () => {
+      if (modalOpenRef.current) return;
       if (Date.now() - lastSyncRef.current >= 3000) {
         void loadAdminData({ silent: true });
       }
@@ -666,7 +678,7 @@ export default function AdminPage() {
     window.addEventListener('focus', syncIfStale);
     document.addEventListener('visibilitychange', onVisibility);
     const timer = window.setInterval(() => {
-      if (!document.hidden) void loadAdminData({ silent: true });
+      if (!document.hidden && !modalOpenRef.current) void loadAdminData({ silent: true });
     }, 20000);
 
     return () => {

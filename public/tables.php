@@ -235,15 +235,30 @@ function encodeInValue(string $type, $val) {
         return $encoded === false ? '[]' : $encoded;
     }
     if ($type === 'bool') {
-        return filter_var($val, FILTER_VALIDATE_BOOLEAN) ? 'true' : 'false';
+        return filter_var($val, FILTER_VALIDATE_BOOLEAN);
     }
     if ($type === 'int') {
         return is_numeric($val) ? (int)$val : 0;
     }
     if ($type === 'float') {
-        return is_numeric($val) ? (float)$val : 0.0;
+        return is_numeric($val) ? (string)(float)$val : '0';
     }
     return (string)$val;
+}
+
+function bindTypedParams(PDOStatement $stmt, array $typedParams): void {
+    foreach ($typedParams as $paramName => $entry) {
+        [$val, $type] = $entry;
+        if ($val === null) {
+            $stmt->bindValue($paramName, null, PDO::PARAM_NULL);
+        } elseif ($type === 'bool') {
+            $stmt->bindValue($paramName, (bool)$val, PDO::PARAM_BOOL);
+        } elseif ($type === 'int' && is_int($val) && $val >= -2147483648 && $val <= 2147483647) {
+            $stmt->bindValue($paramName, $val, PDO::PARAM_INT);
+        } else {
+            $stmt->bindValue($paramName, (string)$val, PDO::PARAM_STR);
+        }
+    }
 }
 
 function makeId(string $table): string {
@@ -331,10 +346,10 @@ try {
             $type = $colTypes[$paramKey];
             if (isset($emailCols[$paramKey])) {
                 $whereParts[] = sprintf('LOWER("%s") = LOWER(%s)', $paramKey, $placeholder);
-                $filterParams[$placeholder] = $paramVal;
+                $filterParams[$placeholder] = [$paramVal, 'text'];
             } else {
                 $whereParts[] = sprintf('"%s" = %s', $paramKey, $placeholder);
-                $filterParams[$placeholder] = encodeInValue($type, $paramVal);
+                $filterParams[$placeholder] = [encodeInValue($type, $paramVal), $type];
             }
         }
 
@@ -346,7 +361,8 @@ try {
             $limit
         );
         $stmt = $pdo->prepare($sql);
-        $stmt->execute($filterParams);
+        bindTypedParams($stmt, $filterParams);
+        $stmt->execute();
         $rows = $stmt->fetchAll();
         $normalized = array_map(function ($r) use ($activeColTypes) {
             return normalizeOutRow($r, $activeColTypes);
@@ -373,7 +389,7 @@ try {
             if (array_key_exists($col, $payload) && $payload[$col] !== null) {
                 $cols[] = '"' . $col . '"';
                 $placeholders[] = ($type === 'jsonb') ? ('CAST(:' . $col . ' AS jsonb)') : (':' . $col);
-                $params[':' . $col] = encodeInValue($type, $payload[$col]);
+                $params[':' . $col] = [encodeInValue($type, $payload[$col]), $type];
             }
         }
 
@@ -384,7 +400,8 @@ try {
             implode(', ', $placeholders)
         );
         $stmt = $pdo->prepare($sql);
-        $stmt->execute($params);
+        bindTypedParams($stmt, $params);
+        $stmt->execute();
         $created = $stmt->fetch();
         sendJson(201, $created ? normalizeOutRow($created, $colTypes) : []);
     }
@@ -402,7 +419,7 @@ try {
         $payload['updated_at'] = $nowMs;
 
         $sets = [];
-        $params = [':__target_id' => $id];
+        $params = [':__target_id' => [$id, 'text']];
         foreach ($colTypes as $col => $type) {
             if ($col === 'id') {
                 continue;
@@ -411,7 +428,7 @@ try {
                 $sets[] = ($type === 'jsonb')
                     ? sprintf('"%s" = CAST(:%s AS jsonb)', $col, $col)
                     : sprintf('"%s" = :%s', $col, $col);
-                $params[':' . $col] = encodeInValue($type, $payload[$col]);
+                $params[':' . $col] = [encodeInValue($type, $payload[$col]), $type];
             }
         }
 
@@ -425,7 +442,8 @@ try {
             implode(', ', $sets)
         );
         $stmt = $pdo->prepare($sql);
-        $stmt->execute($params);
+        bindTypedParams($stmt, $params);
+        $stmt->execute();
         $updated = $stmt->fetch();
         if (!$updated) {
             sendJson(404, ['error' => 'Introuvable']);

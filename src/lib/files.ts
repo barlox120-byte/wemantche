@@ -31,7 +31,11 @@ export type UploadFolder =
   | 'products/thumbs'
   | 'products/gallery'
   | 'products/covers'
-  | 'products/files';
+  | 'products/files'
+  | 'blog/images'
+  | 'blog/gallery'
+  | 'testimonials/photos'
+  | 'orders/files';
 
 export interface UploadedFileResult {
   url: string;

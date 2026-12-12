@@ -20,6 +20,10 @@ $allowedFolders = [
     'products/gallery' => 'image',
     'products/covers' => 'image',
     'products/files' => 'doc',
+    'blog/images' => 'image',
+    'blog/gallery' => 'image',
+    'testimonials/photos' => 'image',
+    'orders/files' => 'doc',
 ];
 
 $imageExts = ['jpg', 'jpeg', 'png', 'webp', 'svg'];

@@ -17,6 +17,10 @@ const ALLOWED_UPLOAD_FOLDERS: Record<string, 'image' | 'doc'> = {
   'products/gallery': 'image',
   'products/covers': 'image',
   'products/files': 'doc',
+  'blog/images': 'image',
+  'blog/gallery': 'image',
+  'testimonials/photos': 'image',
+  'orders/files': 'doc',
 };
 
 const UPLOAD_IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'webp', 'svg']);

@@ -113,9 +113,17 @@ export function ProductModal({
   const galFileRef = useRef<HTMLInputElement>(null);
   const pffFileRef = useRef<HTMLInputElement>(null);
   const pffCoverRef = useRef<HTMLInputElement>(null);
+  const initializedKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      initializedKeyRef.current = null;
+      return;
+    }
+    const nextKey = product?.id || '__new__';
+    if (initializedKeyRef.current === nextKey) return;
+    initializedKeyRef.current = nextKey;
+
     setTitle(product ? product.title : '');
     setShortDesc(product ? product.short_description || '' : '');
     setType(product ? product.type : 'Exposé');
@@ -174,7 +182,16 @@ export function ProductModal({
     setPffDesc('');
     setPffFile(null);
     setPffCover(null);
+    setSaving(false);
+    setUploadingMedia(false);
+    setUploadingFile(false);
   }, [open, product, categories, productFiles]);
+
+  useEffect(() => {
+    if (open && !product && !category && categories[0]?.slug) {
+      setCategory(categories[0].slug);
+    }
+  }, [open, product, category, categories]);
 
   if (!open) return null;
 
@@ -255,51 +272,61 @@ export function ProductModal({
     }
   };
 
-  const addProductFile = async () => {
-    if (!pffTitle.trim()) {
-      toast('Le titre de la fiche est obligatoire.', 'error');
-      return;
+  const uploadProductFileDraft = async (
+    docFile: File,
+    coverFile: File | null,
+    rawTitle: string,
+    rawDesc: string,
+    sortOrder: number
+  ): Promise<EditableProductFile> => {
+    const check = FileKit.validateDoc(docFile);
+    if (!check.ok) {
+      throw new Error(check.error || 'Fichier invalide.');
     }
+    const uploadedDoc = await FileKit.uploadFile(docFile, 'products/files', docFile.name);
+    let coverUrl = '';
+    if (coverFile) {
+      const cv = FileKit.validateImage(coverFile);
+      if (cv.ok) {
+        if (cv.ext === 'svg') {
+          const upCover = await FileKit.uploadFile(coverFile, 'products/covers', coverFile.name);
+          coverUrl = upCover.url;
+        } else {
+          const coverData = await FileKit.compressImage(coverFile, { maxW: 480, maxH: 360, quality: 0.75 });
+          const upCover = await FileKit.uploadDataUrl(coverData, 'products/covers', toJpgName(coverFile.name));
+          coverUrl = upCover.url;
+        }
+      }
+    }
+    const cleanFileName = docFile.name.replace(/\.[^.]+$/, '') || 'Document';
+    return {
+      title: rawTitle.trim() || title.trim() || cleanFileName,
+      description: rawDesc.trim(),
+      file_name: docFile.name,
+      file_ext: check.ext || uploadedDoc.ext || '',
+      file_size: docFile.size,
+      file_data: uploadedDoc.url,
+      cover_image: coverUrl,
+      sort_order: sortOrder,
+      _new: true
+    };
+  };
+
+  const addProductFile = async () => {
     if (!pffFile) {
       toast('Sélectionnez le fichier de la fiche.', 'error');
       return;
     }
-    const check = FileKit.validateDoc(pffFile);
-    if (!check.ok) {
-      toast(check.error || 'Fichier invalide.', 'error');
-      return;
-    }
     setUploadingFile(true);
     try {
-      const uploadedDoc = await FileKit.uploadFile(pffFile, 'products/files', pffFile.name);
-      let coverUrl = '';
-      if (pffCover) {
-        const cv = FileKit.validateImage(pffCover);
-        if (cv.ok) {
-          if (cv.ext === 'svg') {
-            const upCover = await FileKit.uploadFile(pffCover, 'products/covers', pffCover.name);
-            coverUrl = upCover.url;
-          } else {
-            const coverData = await FileKit.compressImage(pffCover, { maxW: 480, maxH: 360, quality: 0.75 });
-            const upCover = await FileKit.uploadDataUrl(coverData, 'products/covers', toJpgName(pffCover.name));
-            coverUrl = upCover.url;
-          }
-        }
-      }
-      setFiles(prev => [
-        ...prev,
-        {
-          title: pffTitle.trim(),
-          description: pffDesc.trim(),
-          file_name: pffFile.name,
-          file_ext: check.ext || uploadedDoc.ext || '',
-          file_size: pffFile.size,
-          file_data: uploadedDoc.url,
-          cover_image: coverUrl,
-          sort_order: prev.filter(f => !f._deleted).length + 1,
-          _new: true
-        }
-      ]);
+      const draft = await uploadProductFileDraft(
+        pffFile,
+        pffCover,
+        pffTitle,
+        pffDesc,
+        files.filter(f => !f._deleted).length + 1
+      );
+      setFiles(prev => [...prev, draft]);
       setPffTitle('');
       setPffDesc('');
       setPffFile(null);
@@ -318,6 +345,10 @@ export function ProductModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!title.trim()) {
+      toast('Le nom du produit est obligatoire.', 'error');
+      return;
+    }
     const numPrice = parseInt(price, 10) || 0;
     const numPromo = parseInt(promoPrice, 10) || 0;
     if (numPromo > 0 && numPromo >= numPrice) {
@@ -325,11 +356,12 @@ export function ProductModal({
       return;
     }
 
+    const effectiveCategory = category || categories[0]?.slug || 'autres';
     const payload: Record<string, any> = {
       title: title.trim(),
       short_description: shortDesc.trim(),
       type,
-      category,
+      category: effectiveCategory,
       subcategory: subcategory.trim(),
       price: numPrice,
       promo_price: numPromo,
@@ -355,6 +387,25 @@ export function ProductModal({
 
     setSaving(true);
     try {
+      const filesToPersist = [...activeFiles];
+      if (pffFile) {
+        const pendingDraft = await uploadProductFileDraft(
+          pffFile,
+          pffCover,
+          pffTitle,
+          pffDesc,
+          filesToPersist.length + 1
+        );
+        filesToPersist.push(pendingDraft);
+        setFiles(prev => [...prev, pendingDraft]);
+        setPffTitle('');
+        setPffDesc('');
+        setPffFile(null);
+        setPffCover(null);
+        if (pffFileRef.current) pffFileRef.current.value = '';
+        if (pffCoverRef.current) pffCoverRef.current.value = '';
+      }
+
       let savedProd: Product;
       const isNew = !product?.id;
       if (product?.id) {
@@ -362,7 +413,7 @@ export function ProductModal({
         toast('Produit mis à jour.');
         logAction('Modification produit', product.id, payload.title);
       } else {
-        const cat = categories.find(c => c.slug === category);
+        const cat = categories.find(c => c.slug === effectiveCategory);
         savedProd = await API.create<Product>('products', {
           ...payload,
           language: 'Français',
@@ -379,8 +430,8 @@ export function ProductModal({
 
       // Persist product_files
       const nextAllFiles = [...productFiles];
-      for (let i = 0; i < activeFiles.length; i++) {
-        const f = activeFiles[i];
+      for (let i = 0; i < filesToPersist.length; i++) {
+        const f = filesToPersist[i];
         const order = i + 1;
         if (f._new) {
           const row = await API.create<ProductFile>('product_files', {
@@ -409,9 +460,9 @@ export function ProductModal({
 
       onSaved(savedProd, isNew, nextAllFiles);
       onClose();
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
-      toast("Erreur lors de l'enregistrement.", 'error');
+      toast(err?.message || "Erreur lors de l'enregistrement.", 'error');
     } finally {
       setSaving(false);
     }
@@ -518,7 +569,7 @@ export function ProductModal({
                 type="number"
                 id="pf-price"
                 min={0}
-                step={500}
+                step={1}
                 required
                 value={price}
                 onChange={e => setPrice(e.target.value)}
@@ -533,7 +584,7 @@ export function ProductModal({
                 type="number"
                 id="pf-promo"
                 min={0}
-                step={500}
+                step={1}
                 value={promoPrice}
                 onChange={e => setPromoPrice(e.target.value)}
               />
@@ -675,8 +726,8 @@ export function ProductModal({
             <div className="form-group" style={{ margin: '10px 0 0' }}>
               <input
                 className="form-input"
-                type="url"
-                placeholder="… ou collez une URL d'image https://"
+                type="text"
+                placeholder="… ou collez une URL d'image (https:// ou /uploads/…)"
                 value={imageUrlInput}
                 onChange={e => {
                   setImageData('');
@@ -1116,6 +1167,7 @@ export function DeliveryModal({
   logAction: (action: string, target?: string, details?: string) => void;
 }) {
   const [dragging, setDragging] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [confirmDeleteFileId, setConfirmDeleteFileId] = useState<string | null>(null);
   const replaceIdRef = useRef<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -1137,51 +1189,56 @@ export function DeliveryModal({
     let uploaded = 0;
     let nextOrderFiles = [...orderFiles];
 
-    for (const file of files) {
-      const check = FileKit.validateDoc(file);
-      if (!check.ok) {
-        toast(check.error || 'Fichier invalide.', 'error');
-        continue;
-      }
-      try {
-        const dataUrl = await FileKit.readAsDataURL(file);
-        let version = 1;
-        if (replacing) {
-          const old = nextOrderFiles.find(x => x.id === replacing);
-          if (old) {
-            version = (old.version || 1) + 1;
-            await API.update('order_files', old.id, { is_current: false });
-            nextOrderFiles = nextOrderFiles.map(x => (x.id === old.id ? { ...x, is_current: false } : x));
-          }
-        } else {
-          const same = nextOrderFiles.filter(x => x.order_id === order.id && x.is_current && x.file_name === file.name);
-          for (const s of same) {
-            version = Math.max(version, (s.version || 1) + 1);
-            await API.update('order_files', s.id, { is_current: false });
-            nextOrderFiles = nextOrderFiles.map(x => (x.id === s.id ? { ...x, is_current: false } : x));
-          }
+    setUploading(true);
+    try {
+      for (const file of files) {
+        const check = FileKit.validateDoc(file);
+        if (!check.ok) {
+          toast(check.error || 'Fichier invalide.', 'error');
+          continue;
         }
+        try {
+          const uploadedDoc = await FileKit.uploadFile(file, 'orders/files', file.name);
+          let version = 1;
+          if (replacing) {
+            const old = nextOrderFiles.find(x => x.id === replacing);
+            if (old) {
+              version = (old.version || 1) + 1;
+              await API.update('order_files', old.id, { is_current: false });
+              nextOrderFiles = nextOrderFiles.map(x => (x.id === old.id ? { ...x, is_current: false } : x));
+            }
+          } else {
+            const same = nextOrderFiles.filter(x => x.order_id === order.id && x.is_current && x.file_name === file.name);
+            for (const s of same) {
+              version = Math.max(version, (s.version || 1) + 1);
+              await API.update('order_files', s.id, { is_current: false });
+              nextOrderFiles = nextOrderFiles.map(x => (x.id === s.id ? { ...x, is_current: false } : x));
+            }
+          }
 
-        const row = await API.create<OrderFile>('order_files', {
-          order_id: order.id,
-          order_kind: 'custom',
-          file_name: file.name,
-          file_ext: check.ext || '',
-          file_size: file.size,
-          file_data: dataUrl,
-          version,
-          is_current: true,
-          downloads_used: 0,
-          uploaded_by: session?.email || 'admin',
-          uploaded_at: Date.now()
-        });
-        nextOrderFiles.push(row);
-        uploaded++;
-        if (replacing) break;
-      } catch (err) {
-        console.error(err);
-        toast(`Erreur lors du téléversement de « ${file.name} ».`, 'error');
+          const row = await API.create<OrderFile>('order_files', {
+            order_id: order.id,
+            order_kind: 'custom',
+            file_name: file.name,
+            file_ext: check.ext || uploadedDoc.ext || '',
+            file_size: file.size,
+            file_data: uploadedDoc.url,
+            version,
+            is_current: true,
+            downloads_used: 0,
+            uploaded_by: session?.email || 'admin',
+            uploaded_at: Date.now()
+          });
+          nextOrderFiles.push(row);
+          uploaded++;
+          if (replacing) break;
+        } catch (err: any) {
+          console.error(err);
+          toast(err?.message || `Erreur lors du téléversement de « ${file.name} ».`, 'error');
+        }
       }
+    } finally {
+      setUploading(false);
     }
 
     if (!uploaded) return;
@@ -1215,8 +1272,8 @@ export function DeliveryModal({
       setConfirmDeleteFileId(null);
       logAction('Suppression fichier livré', fileId, fileName || order.order_number);
       toast('Fichier supprimé.', 'info');
-    } catch {
-      toast('Erreur lors de la suppression.', 'error');
+    } catch (err: any) {
+      toast(err?.message || 'Erreur lors de la suppression.', 'error');
     }
   };
 
@@ -1251,11 +1308,12 @@ export function DeliveryModal({
           role="button"
           aria-label="Téléverser les documents finaux"
           onClick={() => {
+            if (uploading) return;
             replaceIdRef.current = null;
             fileInputRef.current?.click();
           }}
           onKeyDown={e => {
-            if (e.key === 'Enter' || e.key === ' ') {
+            if ((e.key === 'Enter' || e.key === ' ') && !uploading) {
               e.preventDefault();
               replaceIdRef.current = null;
               fileInputRef.current?.click();
@@ -1272,13 +1330,22 @@ export function DeliveryModal({
           onDrop={e => {
             e.preventDefault();
             setDragging(false);
-            if (e.dataTransfer.files.length) handleFiles(e.dataTransfer.files);
+            if (!uploading && e.dataTransfer.files.length) handleFiles(e.dataTransfer.files);
           }}
         >
-          <i className="fa-solid fa-cloud-arrow-up" style={{ fontSize: '2rem', display: 'block', marginBottom: 10 }} />
-          Glissez le ou les fichiers ici ou <b style={{ color: 'var(--primary)' }}>cliquez pour parcourir</b>
+          <i
+            className={`fa-solid ${uploading ? 'fa-spinner fa-spin' : 'fa-cloud-arrow-up'}`}
+            style={{ fontSize: '2rem', display: 'block', marginBottom: 10 }}
+          />
+          {uploading ? (
+            <b>Téléversement vers uploads en cours…</b>
+          ) : (
+            <>
+              Glissez le ou les fichiers ici ou <b style={{ color: 'var(--primary)' }}>cliquez pour parcourir</b>
+            </>
+          )}
           <br />
-          <small>PDF, Word, Excel, PowerPoint, OpenDocument, RTF, TXT, ZIP, RAR — 3 Mo max par fichier</small>
+          <small>PDF, Word, Excel, PowerPoint, OpenDocument, RTF, TXT, ZIP, RAR — 10 Mo max par fichier</small>
           <input
             ref={fileInputRef}
             type="file"
@@ -1465,15 +1532,24 @@ export function CategoryModal({
   const [color, setColor] = useState('indigo');
   const [active, setActive] = useState<'oui' | 'non'>('oui');
   const [saving, setSaving] = useState(false);
+  const initializedKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      initializedKeyRef.current = null;
+      return;
+    }
+    const nextKey = category?.id || '__new__';
+    if (initializedKeyRef.current === nextKey) return;
+    initializedKeyRef.current = nextKey;
+
     setName(category?.name || '');
     setGroup(category?.group || 'Académique');
     setIcon(category?.icon || 'fa-folder');
     setDescription(category?.description || '');
     setColor(category?.color || 'indigo');
     setActive(!category || category.active ? 'oui' : 'non');
+    setSaving(false);
   }, [open, category]);
 
   if (!open) return null;
@@ -1509,8 +1585,8 @@ export function CategoryModal({
         toast('Catégorie créée.');
       }
       onClose();
-    } catch {
-      toast("Erreur lors de l'enregistrement.", 'error');
+    } catch (err: any) {
+      toast(err?.message || "Erreur lors de l'enregistrement.", 'error');
     } finally {
       setSaving(false);
     }
@@ -1645,9 +1721,21 @@ export function BlogModal({
   const [seoDesc, setSeoDesc] = useState('');
   const [state, setState] = useState<'publie' | 'depublie' | 'brouillon'>('publie');
   const [saving, setSaving] = useState(false);
+  const [uploadingImg, setUploadingImg] = useState(false);
+  const [imgDrag, setImgDrag] = useState(false);
+  const blogImgRef = useRef<HTMLInputElement>(null);
+  const blogGalRef = useRef<HTMLInputElement>(null);
+  const initializedKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      initializedKeyRef.current = null;
+      return;
+    }
+    const nextKey = post?.id || '__new__';
+    if (initializedKeyRef.current === nextKey) return;
+    initializedKeyRef.current = nextKey;
+
     setTitle(post?.title || '');
     setSlug(post?.slug || '');
     setCategory(post?.category || '');
@@ -1661,9 +1749,72 @@ export function BlogModal({
     setSeoTitle(post?.seo_title || '');
     setSeoDesc(post?.seo_description || '');
     setState(post ? (post.is_draft ? 'brouillon' : post.published ? 'publie' : 'depublie') : 'publie');
+    setSaving(false);
+    setUploadingImg(false);
   }, [open, post]);
 
   if (!open) return null;
+
+  const toBlogJpgName = (name: string) => `${name.replace(/\.[^.]+$/, '') || 'article'}.jpg`;
+
+  const handleBlogImage = async (file: File) => {
+    const check = FileKit.validateImage(file);
+    if (!check.ok) {
+      toast(check.error || 'Image invalide.', 'error');
+      return;
+    }
+    setUploadingImg(true);
+    try {
+      let url = '';
+      if (check.ext === 'svg') {
+        const up = await FileKit.uploadFile(file, 'blog/images', file.name);
+        url = up.url;
+      } else {
+        const data = await FileKit.compressImage(file, { maxW: 1200, maxH: 900, quality: 0.82 });
+        const up = await FileKit.uploadDataUrl(data, 'blog/images', toBlogJpgName(file.name));
+        url = up.url;
+      }
+      setImgBroken(false);
+      setImage(url);
+      toast("Image de l'article enregistrée dans uploads.");
+    } catch (err: any) {
+      toast(err?.message || "Erreur d'envoi de l'image.", 'error');
+    } finally {
+      setUploadingImg(false);
+    }
+  };
+
+  const handleBlogGalleryFiles = async (fileList: FileList) => {
+    const added: string[] = [];
+    setUploadingImg(true);
+    try {
+      for (const file of Array.from(fileList)) {
+        const check = FileKit.validateImage(file);
+        if (!check.ok) {
+          toast(check.error || 'Image invalide.', 'error');
+          continue;
+        }
+        try {
+          if (check.ext === 'svg') {
+            const up = await FileKit.uploadFile(file, 'blog/gallery', file.name);
+            added.push(up.url);
+          } else {
+            const data = await FileKit.compressImage(file, { maxW: 1200, maxH: 900, quality: 0.8 });
+            const up = await FileKit.uploadDataUrl(data, 'blog/gallery', toBlogJpgName(file.name));
+            added.push(up.url);
+          }
+        } catch (err: any) {
+          toast(err?.message || `Erreur d'envoi de « ${file.name} ».`, 'error');
+        }
+      }
+      if (added.length) {
+        setGallery(prev => [prev.trim(), ...added].filter(Boolean).join('\n'));
+        toast(`${added.length} image(s) ajoutée(s) dans uploads.`);
+      }
+    } finally {
+      setUploadingImg(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1684,7 +1835,7 @@ export function BlogModal({
       gallery: gallery
         .split('\n')
         .map(u => u.trim())
-        .filter(u => /^https?:\/\//.test(u)),
+        .filter(u => /^(https?:\/\/|\/uploads\/)/.test(u)),
       excerpt: excerpt.trim(),
       content: content.trim(),
       seo_title: seoTitle.trim(),
@@ -1710,8 +1861,8 @@ export function BlogModal({
         toast('Article créé.');
       }
       onClose();
-    } catch {
-      toast("Erreur lors de l'enregistrement.", 'error');
+    } catch (err: any) {
+      toast(err?.message || "Erreur lors de l'enregistrement.", 'error');
     } finally {
       setSaving(false);
     }
@@ -1792,20 +1943,60 @@ export function BlogModal({
           </div>
           <div className="form-group">
             <label className="form-label" htmlFor="bf-image">
-              Image principale (URL)
+              Image principale
             </label>
+            <div
+              className={`upload-zone ${imgDrag ? 'dragover' : ''}`}
+              tabIndex={0}
+              role="button"
+              aria-label="Téléverser l'image principale de l'article"
+              style={{ padding: 14, marginBottom: 8 }}
+              onClick={() => blogImgRef.current?.click()}
+              onKeyDown={e => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  blogImgRef.current?.click();
+                }
+              }}
+              onDragOver={e => {
+                e.preventDefault();
+                setImgDrag(true);
+              }}
+              onDragLeave={e => {
+                e.preventDefault();
+                setImgDrag(false);
+              }}
+              onDrop={e => {
+                e.preventDefault();
+                setImgDrag(false);
+                if (e.dataTransfer.files.length) handleBlogImage(e.dataTransfer.files[0]);
+              }}
+            >
+              <i className="fa-regular fa-image" />{' '}
+              Glissez une image ici ou <b style={{ color: 'var(--primary)' }}>cliquez pour parcourir</b> (enregistrée dans uploads)
+              <input
+                ref={blogImgRef}
+                type="file"
+                hidden
+                accept=".jpg,.jpeg,.png,.webp,.svg,image/jpeg,image/png,image/webp,image/svg+xml"
+                onChange={e => {
+                  if (e.target.files?.length) handleBlogImage(e.target.files[0]);
+                  e.target.value = '';
+                }}
+              />
+            </div>
             <input
               className="form-input"
-              type="url"
+              type="text"
               id="bf-image"
-              placeholder="https://…/image.jpg"
+              placeholder="… ou collez une URL d'image (https:// ou /uploads/…)"
               value={image}
               onChange={e => {
                 setImgBroken(false);
                 setImage(e.target.value);
               }}
             />
-            {/^https?:\/\//.test(image.trim()) && !imgBroken && (
+            {/^(https?:\/\/|\/uploads\/)/.test(image.trim()) && !imgBroken && (
               <div style={{ marginTop: 10 }}>
                 <img
                   src={image.trim()}
@@ -1819,14 +2010,35 @@ export function BlogModal({
             )}
           </div>
           <div className="form-group">
-            <label className="form-label" htmlFor="bf-gallery">
-              Galerie d&apos;images (une URL par ligne)
-            </label>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+              <label className="form-label" htmlFor="bf-gallery" style={{ marginBottom: 0 }}>
+                Galerie d&apos;images (une URL par ligne)
+              </label>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => blogGalRef.current?.click()}
+                disabled={uploadingImg}
+              >
+                <i className="fa-regular fa-images" /> Ajouter depuis le PC
+              </button>
+              <input
+                ref={blogGalRef}
+                type="file"
+                hidden
+                multiple
+                accept=".jpg,.jpeg,.png,.webp,.svg,image/jpeg,image/png,image/webp,image/svg+xml"
+                onChange={e => {
+                  if (e.target.files?.length) handleBlogGalleryFiles(e.target.files);
+                  e.target.value = '';
+                }}
+              />
+            </div>
             <textarea
               className="form-textarea"
               id="bf-gallery"
               style={{ minHeight: 70 }}
-              placeholder={"https://…/photo-1.jpg\nhttps://…/photo-2.jpg"}
+              placeholder={"https://…/photo-1.jpg\n/uploads/blog/gallery/photo-2.jpg"}
               value={gallery}
               onChange={e => setGallery(e.target.value)}
             />
@@ -1900,8 +2112,8 @@ export function BlogModal({
               onChange={e => setSeoDesc(e.target.value)}
             />
           </div>
-          <button type="submit" className="btn btn-primary btn-block" disabled={saving}>
-            <i className="fa-regular fa-floppy-disk" /> Enregistrer l&apos;article
+          <button type="submit" className="btn btn-primary btn-block" disabled={saving || uploadingImg}>
+            <i className="fa-regular fa-floppy-disk" /> {uploadingImg ? 'Téléversement…' : "Enregistrer l'article"}
           </button>
         </form>
       </div>
@@ -1938,10 +2150,19 @@ export function TestimonialModal({
   const [visible, setVisible] = useState<'oui' | 'non'>('oui');
   const [drag, setDrag] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const initializedKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      initializedKeyRef.current = null;
+      return;
+    }
+    const nextKey = testimonial?.id || '__new__';
+    if (initializedKeyRef.current === nextKey) return;
+    initializedKeyRef.current = nextKey;
+
     setName(testimonial?.name || '');
     setRole(testimonial?.role || '');
     setRating(String(testimonial?.rating || 5));
@@ -1949,7 +2170,7 @@ export function TestimonialModal({
       testimonial?.date_ts ? new Date(testimonial.date_ts).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10)
     );
     const p = testimonial?.photo || '';
-    if (p.startsWith('data:')) {
+    if (p.startsWith('data:') || p.startsWith('/uploads/')) {
       setPhotoData(p);
       setPhotoUrl('');
     } else {
@@ -1959,11 +2180,14 @@ export function TestimonialModal({
     setMessage(testimonial ? String(testimonial.message || '').replace(/<[^>]+>/g, '') : '');
     setOrder(String(testimonial ? testimonial.sort_order || 1 : totalCount + 1));
     setVisible(!testimonial || testimonial.visible ? 'oui' : 'non');
+    setSaving(false);
+    setUploadingPhoto(false);
   }, [open, testimonial, totalCount]);
 
   if (!open) return null;
 
-  const previewPhoto = photoData || (/^https?:\/\//.test(photoUrl.trim()) ? photoUrl.trim() : '');
+  const previewPhoto =
+    photoData || (/^(https?:\/\/|\/uploads\/)/.test(photoUrl.trim()) ? photoUrl.trim() : '');
 
   const handlePhoto = async (file: File) => {
     const check = FileKit.validateImage(file);
@@ -1971,13 +2195,25 @@ export function TestimonialModal({
       toast(check.error || 'Photo invalide.', 'error');
       return;
     }
+    setUploadingPhoto(true);
     try {
-      const data = await FileKit.compressImage(file, { maxW: 300, maxH: 300, quality: 0.8, ratio: 1 });
-      setPhotoData(data);
+      let url = '';
+      if (check.ext === 'svg') {
+        const up = await FileKit.uploadFile(file, 'testimonials/photos', file.name);
+        url = up.url;
+      } else {
+        const data = await FileKit.compressImage(file, { maxW: 300, maxH: 300, quality: 0.8, ratio: 1 });
+        const jpgName = `${file.name.replace(/\.[^.]+$/, '') || 'photo'}.jpg`;
+        const up = await FileKit.uploadDataUrl(data, 'testimonials/photos', jpgName);
+        url = up.url;
+      }
+      setPhotoData(url);
       setPhotoUrl('');
-      toast('Photo optimisée.');
-    } catch {
-      toast('Erreur de traitement de la photo.', 'error');
+      toast('Photo optimisée et enregistrée dans uploads.');
+    } catch (err: any) {
+      toast(err?.message || 'Erreur de traitement de la photo.', 'error');
+    } finally {
+      setUploadingPhoto(false);
     }
   };
 
@@ -2007,8 +2243,8 @@ export function TestimonialModal({
         toast('Témoignage ajouté.');
       }
       onClose();
-    } catch {
-      toast("Erreur lors de l'enregistrement.", 'error');
+    } catch (err: any) {
+      toast(err?.message || "Erreur lors de l'enregistrement.", 'error');
     } finally {
       setSaving(false);
     }
@@ -2121,8 +2357,8 @@ export function TestimonialModal({
             </div>
             <input
               className="form-input"
-              type="url"
-              placeholder="… ou collez une URL de photo https://"
+              type="text"
+              placeholder="… ou collez une URL de photo (https:// ou /uploads/…)"
               style={{ marginTop: 8 }}
               value={photoUrl}
               onChange={e => {
@@ -2200,8 +2436,8 @@ export function TestimonialModal({
               </select>
             </div>
           </div>
-          <button type="submit" className="btn btn-primary btn-block" disabled={saving}>
-            <i className="fa-regular fa-floppy-disk" /> Enregistrer le témoignage
+          <button type="submit" className="btn btn-primary btn-block" disabled={saving || uploadingPhoto}>
+            <i className="fa-regular fa-floppy-disk" /> {uploadingPhoto ? 'Téléversement…' : 'Enregistrer le témoignage'}
           </button>
         </form>
       </div>
@@ -2243,9 +2479,16 @@ export function ClientModal({
   const [resetResult, setResetResult] = useState('');
   const [newPass, setNewPass] = useState('');
   const [confirmDeleteUser, setConfirmDeleteUser] = useState(false);
+  const initializedUserIdRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user) {
+      initializedUserIdRef.current = null;
+      return;
+    }
+    if (initializedUserIdRef.current === user.id) return;
+    initializedUserIdRef.current = user.id;
+
     setName(user.name || '');
     setFirstName(user.first_name || '');
     setPhone(user.phone || '');

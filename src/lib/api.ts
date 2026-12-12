@@ -208,7 +208,10 @@ export const API = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data)
     });
-    if (!res.ok) throw new Error(`Erreur création (${res.status})`);
+    if (!res.ok) {
+      const errJson = await res.json().catch(() => null);
+      throw new Error(errJson?.error || `Erreur création (${res.status})`);
+    }
     const created = await res.json();
     invalidateTable(table);
     return created;
@@ -220,7 +223,10 @@ export const API = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data)
     });
-    if (!res.ok) throw new Error(`Erreur mise à jour (${res.status})`);
+    if (!res.ok) {
+      const errJson = await res.json().catch(() => null);
+      throw new Error(errJson?.error || `Erreur mise à jour (${res.status})`);
+    }
     const updated = await res.json();
     invalidateTable(table);
     return updated;
@@ -228,7 +234,10 @@ export const API = {
 
   async remove(table: string, id: string): Promise<void> {
     const res = await fetch(`/tables/${table}/${id}`, { method: 'DELETE' });
-    if (!res.ok && res.status !== 204) throw new Error(`Erreur suppression (${res.status})`);
+    if (!res.ok && res.status !== 204) {
+      const errJson = await res.json().catch(() => null);
+      throw new Error(errJson?.error || `Erreur suppression (${res.status})`);
+    }
     invalidateTable(table);
   }
 };
