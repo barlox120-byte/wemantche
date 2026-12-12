@@ -536,6 +536,24 @@ export function createSeedData(): Record<string, any[]> {
       created_at: now - 30 * day
     },
     {
+      id: 'usr-admin-002',
+      name: 'Admin WEMANTCHE',
+      first_name: '',
+      email: 'adminwema.wemantche.com',
+      phone: '',
+      photo: '',
+      country: 'Bénin',
+      city: 'Cotonou',
+      password_hash: hashPassword('535353+!'),
+      role: 'super_admin',
+      status: 'actif',
+      reset_code: '',
+      must_reset: false,
+      last_login_ts: 0,
+      downloads_count: 0,
+      created_at: now
+    },
+    {
       id: 'usr-cli-001',
       name: 'Mensah',
       first_name: 'Koffi',

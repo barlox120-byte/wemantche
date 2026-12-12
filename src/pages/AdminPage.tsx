@@ -498,16 +498,9 @@ export default function AdminPage() {
 
   const hasDownloads = useMemo(() => products.some(p => (p.downloads || 0) > 0), [products]);
 
-  // Render Charts when on dashboard and data loaded
-  useEffect(() => {
-    if (loading || panel !== 'admin-dashboard') return;
-
-    const gridColor = 'rgba(15,23,42,.06)';
-    const textColor = '#64748b';
-    Chart.defaults.color = textColor;
-    Chart.defaults.font.family = "'Plus Jakarta Sans', system-ui, sans-serif";
-
+  const salesSeries = useMemo(() => {
     const paid = orders.filter(o => o.status === 'payée');
+    const deliveredCustom = customOrders.filter(o => o.status === 'livrée' || o.status === 'terminée');
     const numDays = chartRange === '30j' ? 14 : 7;
     const days: string[] = [];
     const sales: number[] = [];
@@ -519,19 +512,34 @@ export default function AdminPage() {
           ? d.toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' })
           : d.toLocaleDateString('fr-FR', { weekday: 'short' })
       );
-      const dayTotal = paid
+      const dayCatalog = paid
         .filter(o => o.created_at && new Date(o.created_at).toDateString() === d.toDateString())
         .reduce((s, o) => s + (o.total || 0), 0);
-      const seedVal = Math.round((25000 + ((d.getDate() * 7919) % 55000)) / 500) * 500;
-      sales.push(dayTotal || seedVal);
+      const dayCustom = deliveredCustom
+        .filter(o => o.created_at && new Date(o.created_at).toDateString() === d.toDateString())
+        .reduce((s, o) => s + (o.estimated_price || 0), 0);
+      sales.push(dayCatalog + dayCustom);
     }
+    const periodTotal = sales.reduce((a, b) => a + b, 0);
+    return { days, sales, hasSales: periodTotal > 0, periodTotal };
+  }, [orders, customOrders, chartRange]);
 
+  // Render Charts when on dashboard and data loaded
+  useEffect(() => {
+    if (loading || panel !== 'admin-dashboard') return;
+
+    const gridColor = 'rgba(15,23,42,.06)';
+    const textColor = '#64748b';
+    Chart.defaults.color = textColor;
+    Chart.defaults.font.family = "'Plus Jakarta Sans', system-ui, sans-serif";
+
+    const { days, sales, hasSales } = salesSeries;
     const maxSale = Math.max(...sales, 1);
-    const barColors = sales.map(v => (v === maxSale ? '#1d4ed8' : '#689df8'));
+    const barColors = sales.map(v => (v === maxSale && v > 0 ? '#0f172a' : '#2563eb'));
 
     const charts: Chart[] = [];
 
-    if (salesCanvasRef.current) {
+    if (hasSales && salesCanvasRef.current) {
       charts.push(
         new Chart(salesCanvasRef.current, {
           type: 'bar',
@@ -569,7 +577,7 @@ export default function AdminPage() {
       );
     }
 
-    if (revAreaCanvasRef.current) {
+    if (hasSales && revAreaCanvasRef.current) {
       const ctx = revAreaCanvasRef.current.getContext('2d');
       let areaFill: CanvasGradient | string = 'rgba(37, 99, 235, 0.22)';
       if (ctx) {
@@ -587,14 +595,14 @@ export default function AdminPage() {
               {
                 label: 'Revenus (FCFA)',
                 data: sales,
-                borderColor: '#2563eb',
+                borderColor: '#1e3a8a',
                 borderWidth: 2.5,
                 backgroundColor: areaFill,
                 fill: true,
                 tension: 0.44,
                 pointRadius: 3,
                 pointHoverRadius: 5,
-                pointBackgroundColor: '#2563eb'
+                pointBackgroundColor: '#1e3a8a'
               }
             ]
           },
@@ -603,7 +611,7 @@ export default function AdminPage() {
             maintainAspectRatio: false,
             plugins: { legend: { display: false } },
             scales: {
-              y: { display: false },
+              y: { display: false, beginAtZero: true },
               x: { display: false }
             }
           }
@@ -651,7 +659,7 @@ export default function AdminPage() {
               {
                 label: 'Téléchargements',
                 data: top.map(p => p.downloads || 0),
-                backgroundColor: '#2563eb',
+                backgroundColor: '#1e3a8a',
                 borderRadius: 999
               }
             ]
@@ -670,21 +678,32 @@ export default function AdminPage() {
     return () => {
       charts.forEach(c => c.destroy());
     };
-  }, [loading, panel, orders, products, categories, chartRange, hasDownloads]);
+  }, [loading, panel, salesSeries, products, categories, hasDownloads]);
 
   const askConfirm = (message: string, onConfirm: () => Promise<void> | void) => {
     setConfirmState({ message, onConfirm });
   };
 
-  // Derived dashboard KPIs
+  // Derived dashboard KPIs & operational queues
   const paidOrders = useMemo(() => orders.filter(o => o.status === 'payée'), [orders]);
+  const pendingOrdersCount = useMemo(() => orders.filter(o => o.status === 'en attente').length, [orders]);
   const totalRevenue = useMemo(
     () =>
       paidOrders.reduce((s, o) => s + (o.total || 0), 0) +
-      customOrders.filter(o => o.status === 'livrée').reduce((s, o) => s + (o.estimated_price || 0), 0),
+      customOrders.filter(o => o.status === 'livrée' || o.status === 'terminée').reduce((s, o) => s + (o.estimated_price || 0), 0),
     [paidOrders, customOrders]
   );
   const totalDownloads = useMemo(() => products.reduce((s, p) => s + (p.downloads || 0), 0), [products]);
+  const publishedProductsCount = useMemo(() => products.filter(p => p.status === 'publié').length, [products]);
+  const pendingReviewsCount = useMemo(() => reviews.filter(r => !r.approved).length, [reviews]);
+  const pendingCustomCount = useMemo(
+    () => customOrders.filter(o => o.status === 'reçue' || o.status === 'en analyse').length,
+    [customOrders]
+  );
+  const activeCustomCount = useMemo(
+    () => customOrders.filter(o => ['attribuée', 'en rédaction', 'en révision'].includes(o.status)).length,
+    [customOrders]
+  );
   const clientUsers = useMemo(() => users.filter(u => u.role === 'client'), [users]);
   const newUsersCount = useMemo(() => {
     const weekAgo = Date.now() - 7 * 86400000;
@@ -1161,9 +1180,9 @@ export default function AdminPage() {
 
   return (
     <>
-      <div className="dash-shell">
+      <div className="dash-shell is-admin">
         <div className="dash-container">
-          {/* Mobile / Tablet Cobalt Header */}
+          {/* Mobile / Tablet Back-Office Header */}
           <div className="dash-mobile-header">
             <div className="dash-mobile-header-left">
               <button
@@ -1179,7 +1198,10 @@ export default function AdminPage() {
                 <span className="dash-brand-mark">
                   <img src="/assets/aistudio/logo_804242b8.jpg" alt="Logo WEMANTCHE REDACTION" />
                 </span>
-                <span>WEMANTCHE</span>
+                <span className="dash-brand-text">
+                  <span>WEMANTCHE</span>
+                  <span className="dash-brand-sub">Back-office</span>
+                </span>
               </Link>
             </div>
             <button
@@ -1202,7 +1224,7 @@ export default function AdminPage() {
             >
               <aside className="dash-drawer" aria-label="Menu mobile administration">
                 <div className="dash-drawer-head">
-                  <strong>Administration</strong>
+                  <strong>Back-office Admin</strong>
                   <button
                     type="button"
                     className="dash-drawer-close"
@@ -1224,7 +1246,10 @@ export default function AdminPage() {
                   <span className="dash-brand-mark">
                     <img src="/assets/aistudio/logo_804242b8.jpg" alt="Logo WEMANTCHE REDACTION" />
                   </span>
-                  <span>WEMANTCHE</span>
+                  <span className="dash-brand-text">
+                    <span>WEMANTCHE</span>
+                    <span className="dash-brand-sub">Back-office</span>
+                  </span>
                 </Link>
               </div>
               {renderSidebarNav()}
@@ -1317,6 +1342,23 @@ export default function AdminPage() {
                 <div className="dash-page-actions">
                   <button
                     type="button"
+                    className="dash-quick-btn"
+                    onClick={() => selectPanel('admin-pricing')}
+                  >
+                    <i className="fa-solid fa-tags" /> Tarifs &amp; délais
+                  </button>
+                  <button
+                    type="button"
+                    className="dash-quick-btn"
+                    onClick={() => {
+                      setEditingBlog(null);
+                      setBlogModalOpen(true);
+                    }}
+                  >
+                    <i className="fa-regular fa-newspaper" /> Nouvel article
+                  </button>
+                  <button
+                    type="button"
                     className="dash-cta-btn"
                     onClick={() => {
                       setEditingProduct(null);
@@ -1386,17 +1428,17 @@ export default function AdminPage() {
               {/* 1. Dashboard */}
               {panel === 'admin-dashboard' && (
                 <>
-                  {/* 4 Hero-Blue + Crisp White Interactive KPI Cards */}
+                  {/* 4 Primary Back-Office KPI Cards */}
                   <div className="dash-kpi-grid-4">
                     <button type="button" className="dash-kpi-card is-hero" onClick={() => selectPanel('admin-orders')}>
                       <div className="dash-kpi-head">
-                        <span className="dash-kpi-label">Revenus totaux</span>
+                        <span className="dash-kpi-label">Revenus consolidés</span>
                         <span className="dash-kpi-ico">
                           <i className="fa-solid fa-coins" />
                         </span>
                       </div>
                       <div className="dash-kpi-val">{fmtPrice(totalRevenue)}</div>
-                      <div className="dash-kpi-sub">{paidOrders.length} commande(s) payée(s)</div>
+                      <div className="dash-kpi-sub">Catalogue &amp; sur mesure livrés</div>
                     </button>
 
                     <button type="button" className="dash-kpi-card" onClick={() => selectPanel('admin-orders')}>
@@ -1407,41 +1449,104 @@ export default function AdminPage() {
                         </span>
                       </div>
                       <div className="dash-kpi-val">{orders.length}</div>
-                      <div className="dash-kpi-sub">{totalDownloads} téléchargement(s)</div>
+                      <div className="dash-kpi-sub">
+                        {paidOrders.length} payée(s) · {pendingOrdersCount} en attente
+                      </div>
                     </button>
 
                     <button type="button" className="dash-kpi-card" onClick={() => selectPanel('admin-custom')}>
                       <div className="dash-kpi-head">
                         <span className="dash-kpi-label">Commandes sur mesure</span>
-                        <span className="dash-kpi-ico">
+                        <span className="dash-kpi-ico is-indigo">
                           <i className="fa-solid fa-wand-magic-sparkles" />
                         </span>
                       </div>
                       <div className="dash-kpi-val">{customOrders.length}</div>
                       <div className="dash-kpi-sub">
-                        {customOrders.filter(o => o.status === 'reçue' || o.status === 'en analyse').length} à traiter
+                        {pendingCustomCount} à traiter · {activeCustomCount} en cours
                       </div>
                     </button>
 
                     <button type="button" className="dash-kpi-card" onClick={() => selectPanel('admin-clients')}>
                       <div className="dash-kpi-head">
                         <span className="dash-kpi-label">Clients inscrits</span>
-                        <span className="dash-kpi-ico">
+                        <span className="dash-kpi-ico is-emerald">
                           <i className="fa-solid fa-users" />
                         </span>
                       </div>
                       <div className="dash-kpi-val">{clientUsers.length}</div>
-                      <div className="dash-kpi-sub">+{newUsersCount} sur les 7 derniers jours</div>
+                      <div className="dash-kpi-sub">
+                        +{newUsersCount} sur 7 j · {totalDownloads} téléch.
+                      </div>
                     </button>
                   </div>
 
-                  {/* 3-Column Bento Row: Pill Bar Chart + Revenue Area Sparkline + Diagnostics/Messages Stack */}
+                  {/* Admin Operational Queues Strip */}
+                  <div className="dash-ops-strip">
+                    <button type="button" className="dash-ops-tile" onClick={() => selectPanel('admin-products')}>
+                      <span className="dash-ops-ico">
+                        <i className="fa-solid fa-boxes-stacked" />
+                      </span>
+                      <span className="dash-ops-meta">
+                        <strong>Catalogue actif</strong>
+                        <span>
+                          {publishedProductsCount} publié(s) / {products.length} doc(s)
+                        </span>
+                      </span>
+                      <i className="fa-solid fa-chevron-right" style={{ fontSize: '.72rem', color: '#94a3b8' }} />
+                    </button>
+
+                    <button
+                      type="button"
+                      className={`dash-ops-tile ${pendingReviewsCount > 0 ? 'is-alert' : ''}`}
+                      onClick={() => selectPanel('admin-reviews')}
+                    >
+                      <span className="dash-ops-ico">
+                        <i className="fa-regular fa-star" />
+                      </span>
+                      <span className="dash-ops-meta">
+                        <strong>Modération des avis</strong>
+                        <span>{pendingReviewsCount} avis en attente</span>
+                      </span>
+                      <i className="fa-solid fa-chevron-right" style={{ fontSize: '.72rem', color: '#94a3b8' }} />
+                    </button>
+
+                    <button
+                      type="button"
+                      className={`dash-ops-tile ${unreadMessagesCount > 0 ? 'is-urgent' : ''}`}
+                      onClick={() => selectPanel('admin-messages')}
+                    >
+                      <span className="dash-ops-ico">
+                        <i className="fa-regular fa-envelope" />
+                      </span>
+                      <span className="dash-ops-meta">
+                        <strong>Boîte support</strong>
+                        <span>{unreadMessagesCount} message(s) non lu(s)</span>
+                      </span>
+                      <i className="fa-solid fa-chevron-right" style={{ fontSize: '.72rem', color: '#94a3b8' }} />
+                    </button>
+
+                    <button type="button" className="dash-ops-tile" onClick={() => selectPanel('admin-content')}>
+                      <span className="dash-ops-ico">
+                        <i className="fa-regular fa-newspaper" />
+                      </span>
+                      <span className="dash-ops-meta">
+                        <strong>Contenu éditorial</strong>
+                        <span>
+                          {blogPosts.length} article(s) · {testimonials.length} témoignage(s)
+                        </span>
+                      </span>
+                      <i className="fa-solid fa-chevron-right" style={{ fontSize: '.72rem', color: '#94a3b8' }} />
+                    </button>
+                  </div>
+
+                  {/* 3-Column Bento Row: Real Sales Bars + Period Revenue Area + Admin Action Queue */}
                   <div className="dash-bento-row">
                     <div className="dash-card">
                       <div className="dash-card-head">
                         <div>
-                          <h3>Activité des ventes</h3>
-                          <p className="dash-card-sub">Progression quotidienne (FCFA)</p>
+                          <h3>Activité des ventes réelles</h3>
+                          <p className="dash-card-sub">Catalogue &amp; sur mesure livré (FCFA)</p>
                         </div>
                         <div className="dash-seg" role="group" aria-label="Période du graphique">
                           <button
@@ -1461,34 +1566,56 @@ export default function AdminPage() {
                         </div>
                       </div>
                       <div className="dash-chart-box">
-                        <canvas ref={salesCanvasRef} />
+                        {salesSeries.hasSales ? (
+                          <canvas ref={salesCanvasRef} />
+                        ) : (
+                          <div className="dash-chart-empty">
+                            <div className="dash-chart-bars-ghost" aria-hidden="true">
+                              <span style={{ height: 34 }} />
+                              <span style={{ height: 56 }} />
+                              <span style={{ height: 28 }} />
+                              <span style={{ height: 48 }} />
+                              <span style={{ height: 38 }} />
+                            </div>
+                            <p>Aucune vente encaissée sur les {chartRange === '30j' ? '14' : '7'} derniers jours.</p>
+                            <button type="button" className="dash-link-btn" onClick={() => selectPanel('admin-orders')}>
+                              Voir toutes les commandes <i className="fa-solid fa-chevron-right" />
+                            </button>
+                          </div>
+                        )}
                       </div>
                     </div>
 
                     <div className="dash-card">
                       <div className="dash-card-head">
                         <div>
-                          <h3>Chiffre consolidé</h3>
+                          <h3>Chiffre sur la période</h3>
                           <p className="dash-card-sub">
-                            Catalogue &amp; sur mesure · {chartRange === '7j' ? '7 jours' : '14 jours'}
+                            {chartRange === '7j' ? '7 derniers jours' : '14 derniers jours'} · {fmtPrice(totalRevenue)} cumulé
                           </p>
                         </div>
                       </div>
                       <div className="dash-metric-big">
-                        <span>{fmtPrice(totalRevenue)}</span>
+                        <span>{fmtPrice(salesSeries.periodTotal)}</span>
                         <span className="dash-metric-note">· {products.length} docs</span>
                       </div>
                       <div className="dash-chart-box" style={{ height: 175 }}>
-                        <canvas ref={revAreaCanvasRef} />
+                        {salesSeries.hasSales ? (
+                          <canvas ref={revAreaCanvasRef} />
+                        ) : (
+                          <div className="dash-chart-empty" style={{ minHeight: 145 }}>
+                            <p>Les encaissements journaliers apparaîtront ici dès les prochains paiements validés.</p>
+                          </div>
+                        )}
                       </div>
                     </div>
 
                     <div className="dash-card">
                       <div className="dash-stack-section">
                         <div className="dash-stack-head">
-                          <strong>Sur mesure à suivre</strong>
+                          <strong>Livraisons sur mesure</strong>
                           <button type="button" className="dash-link-btn" onClick={() => selectPanel('admin-custom')}>
-                            Voir tout <i className="fa-solid fa-chevron-right" />
+                            Gérer <i className="fa-solid fa-chevron-right" />
                           </button>
                         </div>
                         {customOrders.slice(0, 2).length ? (
@@ -1506,7 +1633,9 @@ export default function AdminPage() {
                                 <strong style={{ display: 'block', fontSize: '.84rem', color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                                   {co.doc_type} · {co.customer_name || co.order_number}
                                 </strong>
-                                <span style={{ fontSize: '.74rem', color: '#64748b' }}>{co.status}</span>
+                                <span style={{ fontSize: '.74rem', color: '#64748b' }}>
+                                  {co.status} {co.assigned_to ? `· ${co.assigned_to}` : '· Non attribué'}
+                                </span>
                               </div>
                               <i className="fa-solid fa-chevron-right" style={{ fontSize: '.74rem', color: '#94a3b8' }} />
                             </button>
@@ -1518,9 +1647,9 @@ export default function AdminPage() {
 
                       <div className="dash-stack-section">
                         <div className="dash-stack-head">
-                          <strong>Messages récents</strong>
+                          <strong>Messages support récents</strong>
                           <button type="button" className="dash-link-btn" onClick={() => selectPanel('admin-messages')}>
-                            Voir tout <i className="fa-solid fa-chevron-right" />
+                            Boîte <i className="fa-solid fa-chevron-right" />
                           </button>
                         </div>
                         {recentMessagesList.slice(0, 2).length ? (
@@ -1539,7 +1668,7 @@ export default function AdminPage() {
                                   {m.name || m.email || 'Client'}
                                 </strong>
                                 <span style={{ fontSize: '.73rem', color: '#64748b' }}>
-                                  {(m.subject || m.message || '').slice(0, 38)} · {fmtDate(m.created_at)}
+                                  {(m.subject || m.message || '').slice(0, 36)} · {fmtDate(m.created_at)}
                                 </span>
                               </div>
                               <span className={`dash-status ${m.status === 'nouveau' ? 'is-danger' : 'is-success'}`}>
@@ -1554,12 +1683,12 @@ export default function AdminPage() {
                     </div>
                   </div>
 
-                  {/* Bottom Orders Row Card (matching Appointments card in reference) */}
+                  {/* Recent Orders Management Row with Inline Status Update */}
                   <div className="dash-card">
                     <div className="dash-card-head">
                       <div>
-                        <h3>Commandes récentes</h3>
-                        <p className="dash-card-sub">Consultez et mettez à jour vos dernières ventes catalogue</p>
+                        <h3>Commandes récentes &amp; validation</h3>
+                        <p className="dash-card-sub">Mettez à jour les statuts de paiement directement depuis l&apos;accueil admin</p>
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                         <select
@@ -1594,7 +1723,7 @@ export default function AdminPage() {
                                   {o.customer_name || o.order_number}
                                 </strong>
                                 <small style={{ color: '#64748b', fontSize: '.78rem' }}>
-                                  {o.order_number} · {o.customer_email || '—'}
+                                  {o.order_number} · {o.customer_email || '—'} · {o.payment_method || 'Paiement'}
                                 </small>
                               </div>
                             </div>
@@ -1605,26 +1734,18 @@ export default function AdminPage() {
                                 {fmtDate(o.created_at)}
                               </span>
                               <strong style={{ color: '#0f172a' }}>{fmtPrice(o.total || 0)}</strong>
-                              <span
-                                className={`dash-status ${
-                                  o.status === 'payée'
-                                    ? 'is-success'
-                                    : o.status === 'en attente'
-                                    ? 'is-warning'
-                                    : o.status === 'annulée'
-                                    ? 'is-danger'
-                                    : 'is-info'
-                                }`}
+                              <select
+                                className="dash-inline-select"
+                                aria-label={`Statut de la commande ${o.order_number}`}
+                                value={o.status || 'en attente'}
+                                onChange={e => handleOrderStatusChange(o.id, e.target.value)}
                               >
-                                {o.status || 'en attente'}
-                              </span>
-                              <button
-                                type="button"
-                                className="btn btn-outline btn-sm"
-                                onClick={() => selectPanel('admin-orders')}
-                              >
-                                Détails
-                              </button>
+                                {ORDER_STATUSES.map(s => (
+                                  <option key={s} value={s}>
+                                    {s}
+                                  </option>
+                                ))}
+                              </select>
                             </div>
                           </div>
                         ))}
@@ -1639,7 +1760,7 @@ export default function AdminPage() {
                     )}
                   </div>
 
-                  {/* Secondary Analytics & Activity Feeds */}
+                  {/* Secondary Analytics, Clients & Admin Audit Trail */}
                   <div className="dash-split-2">
                     <div className="dash-card">
                       <div className="dash-card-head">
@@ -1692,23 +1813,37 @@ export default function AdminPage() {
                     <div className="dash-card">
                       <div className="dash-card-head">
                         <h3>
-                          <i className="fa-solid fa-user-plus" /> Nouveaux inscrits
+                          <i className="fa-solid fa-user-plus" /> Derniers clients inscrits
                         </h3>
                         <button type="button" className="dash-link-btn" onClick={() => selectPanel('admin-clients')}>
-                          Clients <i className="fa-solid fa-chevron-right" />
+                          Répertoire <i className="fa-solid fa-chevron-right" />
                         </button>
                       </div>
                       <div>
                         {recentClientsList.length ? (
-                          recentClientsList.map(u =>
-                            renderDashRow(
-                              u.id,
-                              'fa-solid fa-user-plus',
-                              `${u.first_name || ''} ${u.name || ''}`.trim() || u.email,
-                              `${u.email || ''}${u.city ? ` · ${u.city}` : ''}`,
-                              fmtDate(u.created_at)
-                            )
-                          )
+                          recentClientsList.map(u => (
+                            <button
+                              key={u.id}
+                              type="button"
+                              className="dash-diag-item"
+                              onClick={() => setSelectedClient(u)}
+                            >
+                              <span className="dash-diag-ico">
+                                <i className="fa-solid fa-user-plus" />
+                              </span>
+                              <div style={{ flex: 1, minWidth: 0 }}>
+                                <strong style={{ display: 'block', fontSize: '.86rem', color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                  {`${u.first_name || ''} ${u.name || ''}`.trim() || u.email}
+                                </strong>
+                                <span style={{ fontSize: '.76rem', color: '#64748b' }}>
+                                  {u.email || ''}{u.city ? ` · ${u.city}` : ''}
+                                </span>
+                              </div>
+                              <span style={{ fontSize: '.74rem', color: '#64748b', flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
+                                {fmtDate(u.created_at)}
+                              </span>
+                            </button>
+                          ))
                         ) : (
                           <p style={{ color: '#64748b', fontSize: '.85rem', margin: '8px 0' }}>
                             Aucun client inscrit.
@@ -1720,14 +1855,24 @@ export default function AdminPage() {
                     <div className="dash-card">
                       <div className="dash-card-head">
                         <h3>
-                          <i className="fa-solid fa-download" /> Derniers téléchargements livrés
+                          <i className="fa-solid fa-shield-halved" /> Journal &amp; livrables admin
                         </h3>
-                        <button type="button" className="dash-link-btn" onClick={() => selectPanel('admin-custom')}>
-                          Sur mesure <i className="fa-solid fa-chevron-right" />
+                        <button type="button" className="dash-link-btn" onClick={() => selectPanel('admin-notifs')}>
+                          Historique <i className="fa-solid fa-chevron-right" />
                         </button>
                       </div>
                       <div>
-                        {recentDownloadsList.length ? (
+                        {logs.length ? (
+                          logs.slice(0, 5).map(l =>
+                            renderDashRow(
+                              l.id,
+                              'fa-solid fa-clipboard-check',
+                              l.action,
+                              `${l.admin_email || 'admin'}${l.details ? ` · ${String(l.details).slice(0, 38)}` : ''}`,
+                              fmtDate(l.created_ts)
+                            )
+                          )
+                        ) : recentDownloadsList.length ? (
                           recentDownloadsList.map(f => {
                             const ord =
                               f.order_kind === 'catalog'
@@ -1743,7 +1888,7 @@ export default function AdminPage() {
                           })
                         ) : (
                           <p style={{ color: '#64748b', fontSize: '.85rem', margin: '8px 0' }}>
-                            Aucun téléchargement enregistré.
+                            Aucune action administrateur récente.
                           </p>
                         )}
                       </div>

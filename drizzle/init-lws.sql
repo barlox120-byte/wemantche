@@ -432,6 +432,7 @@ INSERT INTO "message_replies" ("id", "message_id", "sender", "sender_name", "bod
 ON CONFLICT ("id") DO NOTHING;
 INSERT INTO "users" ("id", "name", "first_name", "email", "phone", "photo", "country", "city", "password_hash", "role", "status", "reset_code", "must_reset", "last_login_ts", "downloads_count", "created_at", "updated_at", "deleted") VALUES
   ('usr-admin-001', 'Administrateur WEMANTCHE REDACTION', '', 'admin@wemantche.com', '+229 01 97 00 00 00', '', 'Bénin', 'Cotonou', '', 'super_admin', 'actif', '', false, 1796995550781, 0, 1794410750781, 1797002750786, false),
+  ('usr-admin-002', 'Admin WEMANTCHE', '', 'adminwema.wemantche.com', '', '', 'Bénin', 'Cotonou', '747dfb1cd27b4d2423bf6484f965337a39bde62f37bf52bb581f87d7f49548aa', 'super_admin', 'actif', '', false, 0, 0, 1797002750786, 1797002750786, false),
   ('usr-cli-001', 'Mensah', 'Koffi', 'koffi.mensah@exemple.com', '+229 97 11 22 33', '', 'Bénin', 'Cotonou', 'dff10576d9541100fa4fdf3c8b546cbd68d1ab9619bd6416e9e6565ae44209f6', 'client', 'actif', '', false, 1796916350781, 2, 1795965950781, 1797002750786, false),
   ('usr-cli-002', 'Diallo', 'Amina', 'amina.diallo@exemple.com', '+221 77 456 78 90', '', 'Sénégal', 'Dakar', 'dff10576d9541100fa4fdf3c8b546cbd68d1ab9619bd6416e9e6565ae44209f6', 'client', 'actif', '', false, 1796743550781, 1, 1796657150781, 1797002750786, false)
 ON CONFLICT ("id") DO NOTHING;
