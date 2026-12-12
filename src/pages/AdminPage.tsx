@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   ArcElement,
   BarController,
@@ -324,6 +325,7 @@ function DeadlineRow({
 
 export default function AdminPage() {
   const navigate = useNavigate();
+  const prefersReducedMotion = useReducedMotion();
   const { toast } = useApp();
   const session = Auth.session();
 
@@ -494,6 +496,8 @@ export default function AdminPage() {
     };
   }, [toast]);
 
+  const hasDownloads = useMemo(() => products.some(p => (p.downloads || 0) > 0), [products]);
+
   // Render Charts when on dashboard and data loaded
   useEffect(() => {
     if (loading || panel !== 'admin-dashboard') return;
@@ -614,7 +618,7 @@ export default function AdminPage() {
       catCounts[name] = (catCounts[name] || 0) + (p.downloads || 0);
     });
 
-    if (catCanvasRef.current) {
+    if (hasDownloads && catCanvasRef.current) {
       charts.push(
         new Chart(catCanvasRef.current, {
           type: 'doughnut',
@@ -637,7 +641,7 @@ export default function AdminPage() {
     }
 
     const top = [...products].sort((a, b) => (b.downloads || 0) - (a.downloads || 0)).slice(0, 6);
-    if (topCanvasRef.current) {
+    if (hasDownloads && topCanvasRef.current) {
       charts.push(
         new Chart(topCanvasRef.current, {
           type: 'bar',
@@ -666,7 +670,7 @@ export default function AdminPage() {
     return () => {
       charts.forEach(c => c.destroy());
     };
-  }, [loading, panel, orders, products, categories, chartRange]);
+  }, [loading, panel, orders, products, categories, chartRange, hasDownloads]);
 
   const askConfirm = (message: string, onConfirm: () => Promise<void> | void) => {
     setConfirmState({ message, onConfirm });
@@ -745,12 +749,50 @@ export default function AdminPage() {
     return list;
   }, [users, clientSearch, clientRoleFilter, clientStatusFilter]);
 
+  const qGlobal = globalQuery.trim().toLowerCase();
+
+  const filteredAdminOrders = useMemo(
+    () =>
+      qGlobal
+        ? orders.filter(
+            o =>
+              (o.order_number || '').toLowerCase().includes(qGlobal) ||
+              (o.customer_name || '').toLowerCase().includes(qGlobal) ||
+              (o.customer_email || '').toLowerCase().includes(qGlobal) ||
+              (o.status || '').toLowerCase().includes(qGlobal)
+          )
+        : orders,
+    [orders, qGlobal]
+  );
+
+  const filteredAdminCustom = useMemo(
+    () =>
+      qGlobal
+        ? customOrders.filter(
+            o =>
+              (o.order_number || '').toLowerCase().includes(qGlobal) ||
+              (o.customer_name || '').toLowerCase().includes(qGlobal) ||
+              (o.customer_email || '').toLowerCase().includes(qGlobal) ||
+              (o.doc_type || '').toLowerCase().includes(qGlobal) ||
+              (o.subject || '').toLowerCase().includes(qGlobal)
+          )
+        : customOrders,
+    [customOrders, qGlobal]
+  );
+
   // Messages filtered
   const filteredMessages = useMemo(() => {
     const sorted = [...messages].sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
-    if (msgFilter) return sorted.filter(m => m.status === msgFilter);
-    return sorted.filter(m => m.status !== 'archivé');
-  }, [messages, msgFilter]);
+    const base = msgFilter ? sorted.filter(m => m.status === msgFilter) : sorted.filter(m => m.status !== 'archivé');
+    if (!qGlobal) return base;
+    return base.filter(
+      m =>
+        (m.name || '').toLowerCase().includes(qGlobal) ||
+        (m.email || '').toLowerCase().includes(qGlobal) ||
+        (m.subject || '').toLowerCase().includes(qGlobal) ||
+        (m.message || '').toLowerCase().includes(qGlobal)
+    );
+  }, [messages, msgFilter, qGlobal]);
 
   const clientOrdersOf = (email: string) => {
     const e = (email || '').toLowerCase();
@@ -1201,10 +1243,28 @@ export default function AdminPage() {
                     onChange={e => {
                       const v = e.target.value;
                       setGlobalQuery(v);
-                      if (panel === 'admin-products') setProdSearch(v);
+                      if (panel === 'admin-products') {
+                        setProdSearch(v);
+                        setProdPage(1);
+                      }
                       if (panel === 'admin-clients') setClientSearchInput(v);
                     }}
                   />
+                  {globalQuery && (
+                    <button
+                      type="button"
+                      className="dash-search-clear"
+                      aria-label="Effacer la recherche"
+                      onClick={() => {
+                        setGlobalQuery('');
+                        setProdSearch('');
+                        setClientSearchInput('');
+                        setProdPage(1);
+                      }}
+                    >
+                      <i className="fa-solid fa-xmark" />
+                    </button>
+                  )}
                 </div>
 
                 <div className="dash-canvas-actions">
@@ -1286,12 +1346,49 @@ export default function AdminPage() {
                 ))}
               </div>
 
+              {loading ? (
+                <>
+                  <div className="dash-kpi-grid-4">
+                    {[0, 1, 2, 3].map(i => (
+                      <div key={i} className={`dash-kpi-card ${i === 0 ? 'is-hero' : ''}`}>
+                        <div className="dash-skeleton" style={{ width: '55%', height: 14, opacity: i === 0 ? 0.25 : 1 }} />
+                        <div className="dash-skeleton" style={{ width: '42%', height: 28, opacity: i === 0 ? 0.25 : 1 }} />
+                        <div className="dash-skeleton" style={{ width: '70%', height: 12, opacity: i === 0 ? 0.2 : 1 }} />
+                      </div>
+                    ))}
+                  </div>
+                  <div className="dash-bento-row">
+                    <div className="dash-card" style={{ minHeight: 260 }}>
+                      <div className="dash-skeleton" style={{ width: '45%', height: 18, marginBottom: 16 }} />
+                      <div className="dash-skeleton" style={{ width: '100%', height: 190 }} />
+                    </div>
+                    <div className="dash-card" style={{ minHeight: 260 }}>
+                      <div className="dash-skeleton" style={{ width: '55%', height: 18, marginBottom: 16 }} />
+                      <div className="dash-skeleton" style={{ width: '100%', height: 190 }} />
+                    </div>
+                    <div className="dash-card" style={{ minHeight: 260 }}>
+                      <div className="dash-skeleton" style={{ width: '60%', height: 18, marginBottom: 16 }} />
+                      <div className="dash-skeleton" style={{ width: '100%', height: 80, marginBottom: 12 }} />
+                      <div className="dash-skeleton" style={{ width: '100%', height: 80 }} />
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <AnimatePresence mode="wait">
+                  <motion.div
+                    key={panel}
+                    initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={prefersReducedMotion ? undefined : { opacity: 0, y: -4 }}
+                    transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+                    style={{ display: 'flex', flexDirection: 'column', gap: 18 }}
+                  >
               {/* 1. Dashboard */}
               {panel === 'admin-dashboard' && (
                 <>
-                  {/* 4 Hero-Blue + Crisp White KPI Cards */}
+                  {/* 4 Hero-Blue + Crisp White Interactive KPI Cards */}
                   <div className="dash-kpi-grid-4">
-                    <div className="dash-kpi-card is-hero">
+                    <button type="button" className="dash-kpi-card is-hero" onClick={() => selectPanel('admin-orders')}>
                       <div className="dash-kpi-head">
                         <span className="dash-kpi-label">Revenus totaux</span>
                         <span className="dash-kpi-ico">
@@ -1300,9 +1397,9 @@ export default function AdminPage() {
                       </div>
                       <div className="dash-kpi-val">{fmtPrice(totalRevenue)}</div>
                       <div className="dash-kpi-sub">{paidOrders.length} commande(s) payée(s)</div>
-                    </div>
+                    </button>
 
-                    <div className="dash-kpi-card">
+                    <button type="button" className="dash-kpi-card" onClick={() => selectPanel('admin-orders')}>
                       <div className="dash-kpi-head">
                         <span className="dash-kpi-label">Commandes catalogue</span>
                         <span className="dash-kpi-ico">
@@ -1311,9 +1408,9 @@ export default function AdminPage() {
                       </div>
                       <div className="dash-kpi-val">{orders.length}</div>
                       <div className="dash-kpi-sub">{totalDownloads} téléchargement(s)</div>
-                    </div>
+                    </button>
 
-                    <div className="dash-kpi-card">
+                    <button type="button" className="dash-kpi-card" onClick={() => selectPanel('admin-custom')}>
                       <div className="dash-kpi-head">
                         <span className="dash-kpi-label">Commandes sur mesure</span>
                         <span className="dash-kpi-ico">
@@ -1324,9 +1421,9 @@ export default function AdminPage() {
                       <div className="dash-kpi-sub">
                         {customOrders.filter(o => o.status === 'reçue' || o.status === 'en analyse').length} à traiter
                       </div>
-                    </div>
+                    </button>
 
-                    <div className="dash-kpi-card">
+                    <button type="button" className="dash-kpi-card" onClick={() => selectPanel('admin-clients')}>
                       <div className="dash-kpi-head">
                         <span className="dash-kpi-label">Clients inscrits</span>
                         <span className="dash-kpi-ico">
@@ -1335,7 +1432,7 @@ export default function AdminPage() {
                       </div>
                       <div className="dash-kpi-val">{clientUsers.length}</div>
                       <div className="dash-kpi-sub">+{newUsersCount} sur les 7 derniers jours</div>
-                    </div>
+                    </button>
                   </div>
 
                   {/* 3-Column Bento Row: Pill Bar Chart + Revenue Area Sparkline + Diagnostics/Messages Stack */}
@@ -1372,13 +1469,14 @@ export default function AdminPage() {
                       <div className="dash-card-head">
                         <div>
                           <h3>Chiffre consolidé</h3>
-                          <p className="dash-card-sub">Catalogue &amp; sur mesure</p>
+                          <p className="dash-card-sub">
+                            Catalogue &amp; sur mesure · {chartRange === '7j' ? '7 jours' : '14 jours'}
+                          </p>
                         </div>
-                        <span className="dash-status is-info">{chartRange === '7j' ? '7 j' : '14 j'}</span>
                       </div>
                       <div className="dash-metric-big">
                         <span>{fmtPrice(totalRevenue)}</span>
-                        <span className="dash-metric-delta">{products.length} docs</span>
+                        <span className="dash-metric-note">· {products.length} docs</span>
                       </div>
                       <div className="dash-chart-box" style={{ height: 175 }}>
                         <canvas ref={revAreaCanvasRef} />
@@ -1532,9 +1630,11 @@ export default function AdminPage() {
                         ))}
                       </div>
                     ) : (
-                      <div className="empty-state">
-                        <i className="fa-regular fa-folder-open" />
-                        Aucune commande ne correspond à votre filtre.
+                      <div className="dash-empty">
+                        <span className="dash-empty-ico">
+                          <i className="fa-regular fa-folder-open" />
+                        </span>
+                        <p>Aucune commande ne correspond à votre filtre.</p>
                       </div>
                     )}
                   </div>
@@ -1549,7 +1649,19 @@ export default function AdminPage() {
                         </div>
                       </div>
                       <div className="dash-chart-box" style={{ height: 240 }}>
-                        <canvas ref={catCanvasRef} />
+                        {hasDownloads ? (
+                          <canvas ref={catCanvasRef} />
+                        ) : (
+                          <div className="dash-chart-empty">
+                            <div className="dash-chart-bars-ghost" aria-hidden="true">
+                              <span style={{ height: 32 }} />
+                              <span style={{ height: 54 }} />
+                              <span style={{ height: 42 }} />
+                              <span style={{ height: 26 }} />
+                            </div>
+                            <p>Les téléchargements par catégorie apparaîtront ici dès les premières ventes.</p>
+                          </div>
+                        )}
                       </div>
                     </div>
 
@@ -1561,7 +1673,19 @@ export default function AdminPage() {
                         </div>
                       </div>
                       <div className="dash-chart-box" style={{ height: 240 }}>
-                        <canvas ref={topCanvasRef} />
+                        {hasDownloads ? (
+                          <canvas ref={topCanvasRef} />
+                        ) : (
+                          <div className="dash-chart-empty">
+                            <div className="dash-chart-bars-ghost" aria-hidden="true">
+                              <span style={{ height: 48 }} />
+                              <span style={{ height: 36 }} />
+                              <span style={{ height: 28 }} />
+                              <span style={{ height: 20 }} />
+                            </div>
+                            <p>Aucun téléchargement enregistré sur le catalogue pour le moment.</p>
+                          </div>
+                        )}
                       </div>
                     </div>
 
@@ -1832,9 +1956,11 @@ export default function AdminPage() {
                         </tbody>
                       </table>
                     ) : (
-                      <div className="empty-state">
-                        <i className="fa-solid fa-magnifying-glass" />
-                        Aucun produit ne correspond à ces critères.
+                      <div className="dash-empty">
+                        <span className="dash-empty-ico">
+                          <i className="fa-solid fa-magnifying-glass" />
+                        </span>
+                        <p>Aucun produit ne correspond à ces critères.</p>
                       </div>
                     )}
                   </div>
@@ -1988,9 +2114,11 @@ export default function AdminPage() {
                         </tbody>
                       </table>
                     ) : (
-                      <div className="empty-state">
-                        <i className="fa-solid fa-folder-tree" />
-                        Aucune catégorie.
+                      <div className="dash-empty">
+                        <span className="dash-empty-ico">
+                          <i className="fa-solid fa-folder-tree" />
+                        </span>
+                        <p>Aucune catégorie.</p>
                       </div>
                     )}
                   </div>
@@ -2033,9 +2161,11 @@ export default function AdminPage() {
                           </tbody>
                         </table>
                       ) : (
-                        <div className="empty-state">
-                          <i className="fa-solid fa-tags" />
-                          Aucun type de document configuré.
+                        <div className="dash-empty">
+                          <span className="dash-empty-ico">
+                            <i className="fa-solid fa-tags" />
+                          </span>
+                          <p>Aucun type de document configuré.</p>
                         </div>
                       )}
                     </div>
@@ -2114,9 +2244,11 @@ export default function AdminPage() {
                           </tbody>
                         </table>
                       ) : (
-                        <div className="empty-state">
-                          <i className="fa-regular fa-clock" />
-                          Aucun délai configuré. Ajoutez-en un !
+                        <div className="dash-empty">
+                          <span className="dash-empty-ico">
+                            <i className="fa-regular fa-clock" />
+                          </span>
+                          <p>Aucun délai configuré. Ajoutez-en un !</p>
                         </div>
                       )}
                     </div>
@@ -2160,11 +2292,15 @@ export default function AdminPage() {
                       <h3>
                         <i className="fa-solid fa-bag-shopping" /> Commandes catalogue
                       </h3>
-                      <p className="dash-card-sub">{orders.length} commande(s) enregistrée(s)</p>
+                      <p className="dash-card-sub">
+                        {qGlobal
+                          ? `${filteredAdminOrders.length} résultat(s) sur ${orders.length}`
+                          : `${orders.length} commande(s) enregistrée(s)`}
+                      </p>
                     </div>
                   </div>
                   <div className="dash-table-wrap">
-                    {orders.length ? (
+                    {filteredAdminOrders.length ? (
                       <table className="data-table">
                         <thead>
                           <tr>
@@ -2177,7 +2313,7 @@ export default function AdminPage() {
                           </tr>
                         </thead>
                         <tbody>
-                          {orders.map(o => (
+                          {filteredAdminOrders.map(o => (
                             <tr key={o.id}>
                               <td>
                                 <b>{o.order_number}</b>
@@ -2207,9 +2343,11 @@ export default function AdminPage() {
                         </tbody>
                       </table>
                     ) : (
-                      <div className="empty-state">
-                        <i className="fa-regular fa-folder-open" />
-                        Aucune commande.
+                      <div className="dash-empty">
+                        <span className="dash-empty-ico">
+                          <i className="fa-regular fa-folder-open" />
+                        </span>
+                        <p>Aucune commande ne correspond à cette recherche.</p>
                       </div>
                     )}
                   </div>
@@ -2230,7 +2368,7 @@ export default function AdminPage() {
                     </div>
                   </div>
                   <div className="dash-table-wrap">
-                    {customOrders.length ? (
+                    {filteredAdminCustom.length ? (
                       <table className="data-table">
                         <thead>
                           <tr>
@@ -2244,7 +2382,7 @@ export default function AdminPage() {
                           </tr>
                         </thead>
                         <tbody>
-                          {customOrders.map(o => {
+                          {filteredAdminCustom.map(o => {
                             const nbFiles = orderFiles.filter(f => f.order_id === o.id && f.is_current).length;
                             return (
                               <tr key={o.id}>
@@ -2306,9 +2444,11 @@ export default function AdminPage() {
                         </tbody>
                       </table>
                     ) : (
-                      <div className="empty-state">
-                        <i className="fa-solid fa-wand-magic-sparkles" />
-                        Aucune commande sur mesure.
+                      <div className="dash-empty">
+                        <span className="dash-empty-ico">
+                          <i className="fa-solid fa-wand-magic-sparkles" />
+                        </span>
+                        <p>Aucune commande sur mesure trouvée.</p>
                       </div>
                     )}
                   </div>
@@ -2482,9 +2622,11 @@ export default function AdminPage() {
                         </tbody>
                       </table>
                     ) : (
-                      <div className="empty-state">
-                        <i className="fa-solid fa-users" />
-                        Aucun client ne correspond à ces critères.
+                      <div className="dash-empty">
+                        <span className="dash-empty-ico">
+                          <i className="fa-solid fa-users" />
+                        </span>
+                        <p>Aucun client ne correspond à ces critères.</p>
                       </div>
                     )}
                   </div>
@@ -2552,9 +2694,11 @@ export default function AdminPage() {
                           </div>
                         ))
                       ) : (
-                        <div className="empty-state">
-                          <i className="fa-regular fa-bell" />
-                          Aucune notification.
+                        <div className="dash-empty">
+                          <span className="dash-empty-ico">
+                            <i className="fa-regular fa-bell" />
+                          </span>
+                          <p>Aucune notification.</p>
                         </div>
                       )}
                     </div>
@@ -2662,9 +2806,11 @@ export default function AdminPage() {
                       );
                     })
                   ) : (
-                    <div className="empty-state">
-                      <i className="fa-regular fa-star" />
-                      Aucun avis.
+                    <div className="dash-empty">
+                      <span className="dash-empty-ico">
+                        <i className="fa-regular fa-star" />
+                      </span>
+                      <p>Aucun avis.</p>
                     </div>
                   )}
                 </div>
@@ -2820,9 +2966,11 @@ export default function AdminPage() {
                       );
                     })
                   ) : (
-                    <div className="empty-state">
-                      <i className="fa-regular fa-envelope" />
-                      Aucun message dans cette vue.
+                    <div className="dash-empty">
+                      <span className="dash-empty-ico">
+                        <i className="fa-regular fa-envelope" />
+                      </span>
+                      <p>Aucun message dans cette vue.</p>
                     </div>
                   )}
                 </div>
@@ -2950,9 +3098,11 @@ export default function AdminPage() {
                           </tbody>
                         </table>
                       ) : (
-                        <div className="empty-state">
-                          <i className="fa-regular fa-newspaper" />
-                          Aucun article. Créez le premier !
+                        <div className="dash-empty">
+                          <span className="dash-empty-ico">
+                            <i className="fa-regular fa-newspaper" />
+                          </span>
+                          <p>Aucun article. Créez le premier !</p>
                         </div>
                       )}
                     </div>
@@ -3068,14 +3218,19 @@ export default function AdminPage() {
                           </tbody>
                         </table>
                       ) : (
-                        <div className="empty-state">
-                          <i className="fa-regular fa-comment" />
-                          Aucun témoignage. Ajoutez le premier !
+                        <div className="dash-empty">
+                          <span className="dash-empty-ico">
+                            <i className="fa-regular fa-comment" />
+                          </span>
+                          <p>Aucun témoignage. Ajoutez le premier !</p>
                         </div>
                       )}
                     </div>
                   </div>
                 </>
+              )}
+                  </motion.div>
+                </AnimatePresence>
               )}
             </section>
           </main>

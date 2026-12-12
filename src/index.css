@@ -75,6 +75,9 @@
 #site-header.menu-open {
   border-radius: 22px;
   overflow-y: auto;
+  background: #ffffff;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .floating-header-spacer {
@@ -154,6 +157,8 @@
 /* Mobile nav */
 #mobile-nav {
   display: none; flex-direction: column; padding: 10px 18px 18px; gap: 4px;
+  background: #ffffff;
+  opacity: 1;
   border-top: 1px solid var(--border);
   border-radius: 0 0 22px 22px;
 }
@@ -3220,7 +3225,9 @@ a.contact-channel-value:hover {
    ============================================ */
 .dash-shell {
   min-height: 100vh;
-  background: linear-gradient(155deg, #2563eb 0%, #1d4ed8 58%, #1e40af 100%);
+  background:
+    radial-gradient(circle at 12% 10%, rgba(96, 165, 250, 0.28), transparent 44%),
+    linear-gradient(155deg, #2563eb 0%, #1d4ed8 58%, #1e40af 100%);
   padding: 14px;
   display: flex;
   flex-direction: column;
@@ -3245,16 +3252,24 @@ a.contact-channel-value:hover {
   display: grid;
   grid-template-columns: 236px minmax(0, 1fr);
   gap: 0;
-  align-items: stretch;
+  align-items: start;
 }
 
-/* Desktop Cobalt Sidebar */
+/* Desktop Cobalt Sidebar (pinned within viewport height for effortless nav) */
 .dash-sidebar-desktop {
-  padding: 18px 0 18px 8px;
+  position: sticky;
+  top: 14px;
+  height: calc(100vh - 28px);
+  overflow-y: auto;
+  scrollbar-width: none;
+  padding: 16px 0 16px 8px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
   color: #ffffff;
+}
+.dash-sidebar-desktop::-webkit-scrollbar {
+  display: none;
 }
 .dash-brand-row {
   display: flex;
@@ -3382,6 +3397,7 @@ a.contact-channel-value:hover {
 /* Inset Rounded Light Canvas */
 .dash-content {
   min-width: 0;
+  min-height: calc(100vh - 28px);
   background: #f5f7fb;
   border-radius: 26px;
   padding: 20px 26px 28px;
@@ -3407,7 +3423,7 @@ a.contact-channel-value:hover {
   max-width: 440px;
   min-width: 180px;
 }
-.dash-canvas-search i {
+.dash-canvas-search > i {
   position: absolute;
   left: 14px;
   top: 50%;
@@ -3419,7 +3435,7 @@ a.contact-channel-value:hover {
 .dash-canvas-search input {
   width: 100%;
   height: 40px;
-  padding: 8px 14px 8px 38px;
+  padding: 8px 34px 8px 38px;
   border-radius: 12px;
   border: 1px solid #e2e8f0;
   background: #ffffff;
@@ -3431,6 +3447,25 @@ a.contact-channel-value:hover {
 .dash-canvas-search input:focus {
   border-color: #2563eb;
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+.dash-search-clear {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  border: none;
+  background: #f1f5f9;
+  color: #64748b;
+  display: grid;
+  place-items: center;
+  font-size: .75rem;
+}
+.dash-search-clear:hover {
+  background: #e2e8f0;
+  color: #0f172a;
 }
 .dash-canvas-actions {
   display: flex;
@@ -3608,12 +3643,26 @@ a.contact-channel-value:hover {
   flex-direction: column;
   gap: 8px;
   min-width: 0;
+  text-align: left;
+  transition: transform .18s cubic-bezier(0.16, 1, 0.3, 1), border-color .18s ease, box-shadow .18s ease;
+}
+button.dash-kpi-card {
+  cursor: pointer;
+}
+button.dash-kpi-card:hover {
+  transform: translateY(-2px);
+  border-color: #bfdbfe;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.06);
 }
 .dash-kpi-card.is-hero {
   background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
   border-color: #1d4ed8;
   color: #ffffff;
   box-shadow: 0 14px 28px rgba(37, 99, 235, 0.22);
+}
+button.dash-kpi-card.is-hero:hover {
+  border-color: #1e40af;
+  box-shadow: 0 18px 32px rgba(37, 99, 235, 0.28);
 }
 .dash-kpi-head {
   display: flex;
@@ -3766,18 +3815,77 @@ a.contact-channel-value:hover {
   gap: 8px;
   flex-wrap: wrap;
 }
-.dash-metric-delta {
-  font-size: .72rem;
-  font-weight: 700;
-  padding: 3px 8px;
-  border-radius: 999px;
-  background: #eff6ff;
-  color: #1d4ed8;
+.dash-metric-note {
+  font-size: .78rem;
+  font-weight: 600;
+  color: #64748b;
 }
 .dash-chart-box {
-  height: 225px;
+  height: 215px;
   position: relative;
   flex: 1;
+}
+.dash-chart-empty {
+  height: 100%;
+  min-height: 170px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 10px;
+  padding: 12px;
+}
+.dash-chart-bars-ghost {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  height: 68px;
+}
+.dash-chart-bars-ghost span {
+  width: 18px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #dbeafe 0%, #eff6ff 100%);
+}
+.dash-chart-empty p {
+  margin: 0;
+  font-size: .82rem;
+  color: #64748b;
+  max-width: 240px;
+}
+.dash-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 10px;
+  padding: 24px 16px;
+  color: #64748b;
+  font-size: .88rem;
+}
+.dash-empty-ico {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: #eff6ff;
+  color: #2563eb;
+  display: grid;
+  place-items: center;
+  font-size: 1.1rem;
+}
+.dash-empty p {
+  margin: 0;
+}
+@keyframes dashShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+.dash-skeleton {
+  border-radius: 10px;
+  background: linear-gradient(90deg, #eef2f7 25%, #f8fafc 50%, #eef2f7 75%);
+  background-size: 200% 100%;
+  animation: dashShimmer 1.4s ease-in-out infinite;
 }
 
 /* Stacked Diagnostics / Activity Items (Right Bento Column) */
