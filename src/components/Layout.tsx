@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { Send } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { fmtPrice } from '../lib/api';
+import { Auth } from '../lib/auth';
 import type { Product } from '../types';
 
 const NAV_LINKS = [
@@ -64,7 +65,13 @@ export function SiteHeader() {
           ))}
         </nav>
         <div className="header-actions">
-          <Link to="/espace-client" className="icon-btn" aria-label="Espace client" title="Espace client" id="account-link">
+          <Link
+            to={Auth.isAdmin() ? '/admin' : '/espace-client'}
+            className="icon-btn"
+            aria-label={Auth.isAdmin() ? 'Administration' : 'Espace client'}
+            title={Auth.isAdmin() ? 'Administration' : 'Espace client'}
+            id="account-link"
+          >
             <i className="fa-regular fa-user" />
           </Link>
           <Link to="/panier" className="icon-btn" aria-label="Panier" title="Panier">
@@ -92,8 +99,8 @@ export function SiteHeader() {
             {l.label}
           </Link>
         ))}
-        <Link to="/espace-client" onClick={() => setMobileOpen(false)}>
-          Espace client
+        <Link to={Auth.isAdmin() ? '/admin' : '/espace-client'} onClick={() => setMobileOpen(false)}>
+          {Auth.isAdmin() ? 'Administration' : 'Espace client'}
         </Link>
       </nav>
     </header>

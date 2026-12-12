@@ -403,7 +403,7 @@ export default function AdminPage() {
   useEffect(() => {
     document.title = 'Administration — WEMANTCHE REDACTION';
     if (!Auth.isAdmin()) {
-      navigate('/admin-login', { replace: true });
+      navigate('/connexion', { replace: true });
     }
   }, [navigate]);
 
@@ -843,7 +843,7 @@ export default function AdminPage() {
   const handleLogout = () => {
     Auth.logout();
     toast('Déconnexion administrateur.', 'info');
-    setTimeout(() => navigate('/admin-login', { replace: true }), 400);
+    setTimeout(() => navigate('/connexion', { replace: true }), 400);
   };
 
   const handleDuplicateProduct = async (src: Product) => {

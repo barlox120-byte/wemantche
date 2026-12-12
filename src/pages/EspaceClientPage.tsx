@@ -100,6 +100,10 @@ export default function EspaceClientPage() {
 
   useEffect(() => {
     document.title = 'Espace client — WEMANTCHE REDACTION';
+    if (Auth.isAdmin()) {
+      navigate('/admin', { replace: true });
+      return;
+    }
     if (!profile) {
       setLoading(false);
       return;

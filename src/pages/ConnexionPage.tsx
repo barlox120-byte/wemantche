@@ -4,7 +4,8 @@ import { ArrowLeft, Eye, EyeOff, LogIn, UserCheck, UserPlus } from 'lucide-react
 import { Layout } from '../components/Layout';
 import { AuthDeskIllustration } from '../components/AuthDeskIllustration';
 import { useApp } from '../context/AppContext';
-import { Auth } from '../lib/auth';
+import { API } from '../lib/api';
+import { ADMIN_ROLES, Auth } from '../lib/auth';
 
 type AuthView = 'login' | 'register' | 'forgot' | 'reset';
 
@@ -40,16 +41,44 @@ export default function ConnexionPage() {
 
   useEffect(() => {
     document.title = 'Connexion & Inscription — WEMANTCHE REDACTION';
-    if (Auth.session()) navigate('/espace-client', { replace: true });
+    if (Auth.isAdmin()) {
+      navigate('/admin', { replace: true });
+    } else if (Auth.session()) {
+      navigate('/espace-client', { replace: true });
+    }
   }, [navigate]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanEmail = liEmail.trim();
+    if (!cleanEmail || !liPassword) {
+      toast('Renseignez votre identifiant et votre mot de passe.', 'error');
+      return;
+    }
     setBusy(true);
     try {
-      await Auth.login(liEmail.trim(), liPassword);
-      toast('Connexion réussie ! Redirection…');
-      setTimeout(() => navigate('/espace-client'), 600);
+      const candidate = await Auth.findByEmail(cleanEmail);
+      if (candidate && ADMIN_ROLES.includes(candidate.role) && !candidate.password_hash) {
+        if (candidate.status === 'suspendu') throw new Error('Ce compte est suspendu.');
+        if (candidate.status === 'désactivé') throw new Error('Ce compte est désactivé.');
+        if (liPassword.length < 6) {
+          throw new Error('Le mot de passe doit contenir au moins 6 caractères.');
+        }
+        await API.update('users', candidate.id, { password_hash: await Auth.hash(liPassword) });
+        Auth.saveSession(candidate);
+        toast('Mot de passe administrateur initialisé ! Redirection…');
+        setTimeout(() => navigate('/admin', { replace: true }), 550);
+        return;
+      }
+
+      const user = await Auth.login(cleanEmail, liPassword);
+      if (ADMIN_ROLES.includes(user.role)) {
+        toast('Connexion administrateur réussie ! Redirection…');
+        setTimeout(() => navigate('/admin', { replace: true }), 550);
+      } else {
+        toast('Connexion réussie ! Redirection…');
+        setTimeout(() => navigate('/espace-client', { replace: true }), 550);
+      }
     } catch (err: any) {
       toast(err.message || 'Erreur de connexion', 'error');
       setBusy(false);
@@ -125,7 +154,7 @@ export default function ConnexionPage() {
   const panelCopy = {
     login: {
       title: 'Bon retour',
-      sub: 'Connectez-vous à votre espace client',
+      sub: 'Connectez-vous à votre espace personnel ou d’administration',
       sideTitle: 'Pilotez vos commandes et documents',
       sideSub: 'Suivez vos rédactions sur mesure, téléchargez vos fichiers et demandez vos révisions en un clic.'
     },
@@ -209,14 +238,15 @@ export default function ConnexionPage() {
                   <form onSubmit={handleLogin} className="auth-clean-form" noValidate>
                     <div className="auth-input-wrap">
                       <label htmlFor="li-email" className="sr-only">
-                        Adresse email
+                        Adresse email ou identifiant
                       </label>
                       <input
                         id="li-email"
-                        type="email"
+                        type="text"
+                        inputMode="email"
                         required
-                        autoComplete="email"
-                        placeholder="Adresse email"
+                        autoComplete="username"
+                        placeholder="Adresse email ou identifiant"
                         value={liEmail}
                         onChange={e => setLiEmail(e.target.value)}
                       />
