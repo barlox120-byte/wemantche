@@ -13,7 +13,24 @@ function getFedaPaySecretKey(): string {
 }
 
 function getFedaPayWebhookSecret(): string {
-  return String(process.env.FEDAPAY_WEBHOOK_SECRET || '').trim();
+  const val = String(process.env.FEDAPAY_WEBHOOK_SECRET || '').trim();
+  // A FedaPay webhook signing secret starts with wh_...; ignore if a URL was pasted by mistake.
+  if (!val || /^https?:\/\//i.test(val)) {
+    return '';
+  }
+  return val;
+}
+
+function detectFedaPayEnvMismatch(secretKey = getFedaPaySecretKey()): string | null {
+  if (!secretKey) return null;
+  const envMode = String(process.env.FEDAPAY_ENV || '').trim().toLowerCase();
+  if ((envMode === 'sandbox' || envMode === 'test') && secretKey.startsWith('sk_live_')) {
+    return 'Configuration FedaPay incohérente : FEDAPAY_ENV=sandbox alors que FEDAPAY_SECRET_KEY commence par sk_live_ (production). Utilisez une clé sk_sandbox_... pour tester, ou mettez FEDAPAY_ENV=live.';
+  }
+  if ((envMode === 'live' || envMode === 'production') && secretKey.startsWith('sk_sandbox_')) {
+    return 'Configuration FedaPay incohérente : FEDAPAY_ENV=live alors que FEDAPAY_SECRET_KEY commence par sk_sandbox_ (test). Utilisez une clé sk_live_... en production, ou mettez FEDAPAY_ENV=sandbox.';
+  }
+  return null;
 }
 
 export function resolveFedaPayMode(secretKey = getFedaPaySecretKey()): FedaPayMode {
@@ -423,10 +440,12 @@ export function registerFedaPayRoutes(app: Express): void {
   app.get('/api/fedapay/config', (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const secretKey = getFedaPaySecretKey();
+    const mismatch = detectFedaPayEnvMismatch(secretKey);
     const mode = resolveFedaPayMode(secretKey);
     return res.json({
-      configured: Boolean(secretKey),
-      mode
+      configured: Boolean(secretKey) && !mismatch,
+      mode,
+      ...(mismatch ? { code: 'FEDAPAY_ENV_MISMATCH', warning: mismatch } : {})
     });
   });
 
@@ -491,6 +510,13 @@ export function registerFedaPayRoutes(app: Express): void {
         return res.status(503).json({
           code: 'FEDAPAY_NOT_CONFIGURED',
           error: 'Le paiement en ligne FedaPay n’est pas encore configuré sur le serveur (clé FEDAPAY_SECRET_KEY manquante).'
+        });
+      }
+      const envMismatch = detectFedaPayEnvMismatch(secretKey);
+      if (envMismatch) {
+        return res.status(503).json({
+          code: 'FEDAPAY_ENV_MISMATCH',
+          error: envMismatch
         });
       }
 
@@ -611,6 +637,13 @@ export function registerFedaPayRoutes(app: Express): void {
         return res.status(503).json({
           code: 'FEDAPAY_NOT_CONFIGURED',
           error: 'Le paiement en ligne FedaPay n’est pas encore configuré sur le serveur (clé FEDAPAY_SECRET_KEY manquante).'
+        });
+      }
+      const envMismatch = detectFedaPayEnvMismatch(secretKey);
+      if (envMismatch) {
+        return res.status(503).json({
+          code: 'FEDAPAY_ENV_MISMATCH',
+          error: envMismatch
         });
       }
 
@@ -833,6 +866,13 @@ export function registerFedaPayRoutes(app: Express): void {
         return res.status(503).json({
           code: 'FEDAPAY_NOT_CONFIGURED',
           error: 'Le paiement FedaPay n’est pas configuré sur le serveur.'
+        });
+      }
+      const envMismatch = detectFedaPayEnvMismatch(secretKey);
+      if (envMismatch) {
+        return res.status(503).json({
+          code: 'FEDAPAY_ENV_MISMATCH',
+          error: envMismatch
         });
       }
 

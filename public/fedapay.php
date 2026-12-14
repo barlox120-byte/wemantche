@@ -62,7 +62,26 @@ function getFedaPaySecretKey(): string {
 }
 
 function getFedaPayWebhookSecret(): string {
-    return getEnvStr('FEDAPAY_WEBHOOK_SECRET');
+    $val = getEnvStr('FEDAPAY_WEBHOOK_SECRET');
+    // A FedaPay webhook signing secret starts with wh_...; ignore if a URL was pasted by mistake.
+    if ($val === '' || preg_match('/^https?:\/\//i', $val)) {
+        return '';
+    }
+    return $val;
+}
+
+function detectFedaPayEnvMismatch(string $secretKey): ?string {
+    if ($secretKey === '') {
+        return null;
+    }
+    $envMode = strtolower(getEnvStr('FEDAPAY_ENV'));
+    if (($envMode === 'sandbox' || $envMode === 'test') && strpos($secretKey, 'sk_live_') === 0) {
+        return 'Configuration FedaPay incohérente : FEDAPAY_ENV=sandbox alors que FEDAPAY_SECRET_KEY commence par sk_live_ (production). Utilisez une clé sk_sandbox_... pour tester, ou mettez FEDAPAY_ENV=live.';
+    }
+    if (($envMode === 'live' || $envMode === 'production') && strpos($secretKey, 'sk_sandbox_') === 0) {
+        return 'Configuration FedaPay incohérente : FEDAPAY_ENV=live alors que FEDAPAY_SECRET_KEY commence par sk_sandbox_ (test). Utilisez une clé sk_live_... en production, ou mettez FEDAPAY_ENV=sandbox.';
+    }
+    return null;
 }
 
 function resolveFedaPayMode(string $secretKey): string {
@@ -1025,10 +1044,16 @@ $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
 
 if ($action === 'config' && $method === 'GET') {
     $secretKey = getFedaPaySecretKey();
-    sendJson(200, [
-        'configured' => $secretKey !== '',
+    $mismatch = detectFedaPayEnvMismatch($secretKey);
+    $payload = [
+        'configured' => $secretKey !== '' && $mismatch === null,
         'mode' => resolveFedaPayMode($secretKey),
-    ]);
+    ];
+    if ($mismatch !== null) {
+        $payload['code'] = 'FEDAPAY_ENV_MISMATCH';
+        $payload['warning'] = $mismatch;
+    }
+    sendJson(200, $payload);
 }
 
 try {
@@ -1111,6 +1136,13 @@ try {
             sendJson(503, [
                 'code' => 'FEDAPAY_NOT_CONFIGURED',
                 'error' => 'Le paiement en ligne FedaPay n’est pas encore configuré sur le serveur (clé FEDAPAY_SECRET_KEY manquante).',
+            ]);
+        }
+        $envMismatch = detectFedaPayEnvMismatch($secretKey);
+        if ($envMismatch !== null) {
+            sendJson(503, [
+                'code' => 'FEDAPAY_ENV_MISMATCH',
+                'error' => $envMismatch,
             ]);
         }
 
@@ -1251,6 +1283,13 @@ try {
             sendJson(503, [
                 'code' => 'FEDAPAY_NOT_CONFIGURED',
                 'error' => 'Le paiement en ligne FedaPay n’est pas encore configuré sur le serveur (clé FEDAPAY_SECRET_KEY manquante).',
+            ]);
+        }
+        $envMismatch = detectFedaPayEnvMismatch($secretKey);
+        if ($envMismatch !== null) {
+            sendJson(503, [
+                'code' => 'FEDAPAY_ENV_MISMATCH',
+                'error' => $envMismatch,
             ]);
         }
 
@@ -1509,6 +1548,13 @@ try {
             sendJson(503, [
                 'code' => 'FEDAPAY_NOT_CONFIGURED',
                 'error' => 'Le paiement FedaPay n’est pas configuré sur le serveur.',
+            ]);
+        }
+        $envMismatch = detectFedaPayEnvMismatch($secretKey);
+        if ($envMismatch !== null) {
+            sendJson(503, [
+                'code' => 'FEDAPAY_ENV_MISMATCH',
+                'error' => $envMismatch,
             ]);
         }
 
