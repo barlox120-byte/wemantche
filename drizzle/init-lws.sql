@@ -70,6 +70,9 @@ CREATE TABLE IF NOT EXISTS "custom_orders" (
 	"instructions" text DEFAULT '' NOT NULL,
 	"estimated_price" integer DEFAULT 0 NOT NULL,
 	"status" text DEFAULT 'reçue' NOT NULL,
+	"payment_status" text DEFAULT '',
+	"payment_method" text DEFAULT '',
+	"payment_ref" text DEFAULT '',
 	"assigned_to" text DEFAULT '',
 	"max_downloads" integer DEFAULT 0,
 	"created_at" bigint,
@@ -464,3 +467,6 @@ CREATE INDEX IF NOT EXISTS "idx_site_visits_country" ON "site_visits" USING btre
 CREATE INDEX IF NOT EXISTS "idx_site_visits_path" ON "site_visits" USING btree ("path");
 ALTER TABLE "orders" ADD COLUMN IF NOT EXISTS "customer_phone" text DEFAULT '';
 ALTER TABLE "orders" ADD COLUMN IF NOT EXISTS "payment_ref" text DEFAULT '';
+ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "payment_status" text DEFAULT '';
+ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "payment_method" text DEFAULT '';
+ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "payment_ref" text DEFAULT '';

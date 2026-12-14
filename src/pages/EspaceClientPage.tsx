@@ -30,6 +30,7 @@ function statusIndicator(status: string) {
   const map: Record<string, string> = {
     payée: 'is-success',
     'en attente': 'is-warning',
+    'en attente de paiement': 'is-warning',
     remboursée: 'is-info',
     annulée: 'is-danger',
     reçue: 'is-info',
@@ -1322,9 +1323,46 @@ export default function EspaceClientPage() {
                                 ))}
                               </div>
                               <div className="summary-line" style={{ paddingTop: 10, borderTop: '1px solid #f1f5f9', margin: 0 }}>
-                                <span>Tarif estimé</span>
+                                <span>
+                                  {o.payment_status === 'payée' ? 'Tarif payé' : 'Tarif sur mesure'}
+                                  {o.payment_status ? (
+                                    <small style={{ marginLeft: 8, color: o.payment_status === 'payée' ? '#059669' : '#d97706', fontWeight: 700 }}>
+                                      ({o.payment_status === 'payée' ? 'Payée via FedaPay' : `Paiement : ${o.payment_status}`})
+                                    </small>
+                                  ) : null}
+                                </span>
                                 <strong style={{ fontVariantNumeric: 'tabular-nums' }}>{fmtPrice(o.estimated_price || 0)}</strong>
                               </div>
+                              {(o.status === 'en attente de paiement' || (o.payment_status && o.payment_status !== 'payée')) && (
+                                <div style={{ marginTop: 10, display: 'flex', justifyContent: 'flex-end' }}>
+                                  <button
+                                    type="button"
+                                    className="btn btn-accent btn-sm"
+                                    onClick={async () => {
+                                      try {
+                                        const resp = await fetch('/api/fedapay/create-custom-transaction', {
+                                          method: 'POST',
+                                          headers: { 'Content-Type': 'application/json' },
+                                          body: JSON.stringify({
+                                            existing_order_id: o.id,
+                                            payment_method: o.payment_method || 'FedaPay'
+                                          })
+                                        });
+                                        const data = await resp.json().catch(() => null);
+                                        if (resp.ok && data?.payment_url) {
+                                          window.location.href = data.payment_url;
+                                        } else {
+                                          toast(data?.error || 'Impossible de lancer le paiement FedaPay.', 'error');
+                                        }
+                                      } catch {
+                                        toast('Erreur réseau lors du lancement du paiement.', 'error');
+                                      }
+                                    }}
+                                  >
+                                    <i className="fa-solid fa-lock" /> Régler avec FedaPay
+                                  </button>
+                                </div>
+                              )}
                               {renderDeliveredFiles(o)}
                             </div>
                           );

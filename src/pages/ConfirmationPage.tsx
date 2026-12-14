@@ -18,7 +18,7 @@ export default function ConfirmationPage() {
   const isFree = searchParams.get('free') === '1';
 
   const isCustom = type === 'custom';
-  const needsVerify = !isCustom && !isFree && Boolean(orderId || txId);
+  const needsVerify = !isFree && Boolean(orderId || txId);
 
   const [phase, setPhase] = useState<VerifyPhase>(needsVerify ? 'verifying' : 'paid');
   const [orderNum, setOrderNum] = useState(initialNum);
@@ -34,7 +34,11 @@ export default function ConfirmationPage() {
       const res = await fetch('/api/fedapay/verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ order_id: orderId, tx_id: txId })
+        body: JSON.stringify({
+          order_id: orderId,
+          tx_id: txId,
+          order_kind: isCustom ? 'custom' : 'catalog'
+        })
       });
       const data = await res.json().catch(() => null);
 
@@ -43,17 +47,29 @@ export default function ConfirmationPage() {
       if (data?.tx_id) setVerifiedTxId(String(data.tx_id));
 
       if (res.ok && (data?.order_status === 'payée' || data?.verified === true)) {
-        API.invalidate('orders');
-        clearCart();
+        if (isCustom) {
+          API.invalidate('custom_orders');
+          try {
+            sessionStorage.removeItem('wm_custom_draft');
+          } catch {
+            // ignore
+          }
+        } else {
+          API.invalidate('orders');
+          clearCart();
+        }
         setPhase('paid');
         return;
       }
 
       if (data?.order_status === 'annulée' || data?.status === 'canceled' || data?.status === 'declined') {
-        API.invalidate('orders');
+        API.invalidate(isCustom ? 'custom_orders' : 'orders');
         setPhase('failed');
         setStatusMessage(
-          data?.error || 'Le paiement a été annulé ou refusé par FedaPay. Votre panier a été conservé.'
+          data?.error ||
+            (isCustom
+              ? 'Le paiement a été annulé ou refusé par FedaPay. Votre configuration sur mesure a été conservée.'
+              : 'Le paiement a été annulé ou refusé par FedaPay. Votre panier a été conservé.')
         );
         return;
       }
@@ -72,7 +88,7 @@ export default function ConfirmationPage() {
       setPhase('error');
       setStatusMessage('Erreur réseau lors de la vérification du paiement auprès de FedaPay.');
     }
-  }, [orderId, txId, clearCart]);
+  }, [orderId, txId, isCustom, clearCart]);
 
   useEffect(() => {
     document.title = 'Confirmation — WEMANTCHE REDACTION';
@@ -91,9 +107,9 @@ export default function ConfirmationPage() {
     paid: {
       bg: 'linear-gradient(135deg,#059669,#10b981)',
       icon: 'fa-solid fa-check',
-      title: isCustom ? 'Demande envoyée avec succès !' : 'Paiement confirmé !',
+      title: isCustom ? 'Commande sur mesure confirmée !' : 'Paiement confirmé !',
       subtitle: isCustom
-        ? 'Notre équipe analyse votre commande sur mesure et vous confirmera le devis définitif sous 24 h par email et WhatsApp.'
+        ? 'Merci pour votre paiement ! Votre commande sur mesure a bien été transmise à notre équipe de rédaction.'
         : 'Merci pour votre achat ! Votre paiement a bien été vérifié et vos documents sont débloqués.'
     },
     pending: {
@@ -106,7 +122,11 @@ export default function ConfirmationPage() {
       bg: 'linear-gradient(135deg,#dc2626,#ef4444)',
       icon: 'fa-solid fa-xmark',
       title: 'Paiement non abouti',
-      subtitle: statusMessage || 'Le paiement a été annulé ou refusé. Vous pouvez réessayer depuis votre panier.'
+      subtitle:
+        statusMessage ||
+        (isCustom
+          ? 'Le paiement a été annulé ou refusé. Vous pouvez réessayer depuis le configurateur.'
+          : 'Le paiement a été annulé ou refusé. Vous pouvez réessayer depuis votre panier.')
     },
     error: {
       bg: 'linear-gradient(135deg,#475569,#64748b)',
@@ -150,9 +170,9 @@ export default function ConfirmationPage() {
             </div>
             <div className="summary-line">
               <span>Montant</span>
-              <b>{fmtPrice(orderTotal) + (isCustom ? ' (estimé)' : '')}</b>
+              <b>{fmtPrice(orderTotal)}</b>
             </div>
-            {verifiedTxId && !isCustom && (
+            {verifiedTxId && (
               <div className="summary-line">
                 <span>Référence FedaPay</span>
                 <b>#{verifiedTxId}</b>
@@ -164,13 +184,16 @@ export default function ConfirmationPage() {
             </div>
           </div>
 
-          {!isCustom && phase === 'paid' && (
+          {phase === 'paid' && (
             <div style={{ marginBottom: 26 }}>
               <h3 style={{ fontSize: '1.05rem', fontWeight: 700 }}>
-                <i className="fa-solid fa-download" style={{ color: 'var(--primary)' }} /> Vos téléchargements
+                <i className={`fa-solid ${isCustom ? 'fa-list-check' : 'fa-download'}`} style={{ color: 'var(--primary)' }} />{' '}
+                {isCustom ? 'Suivi de votre commande' : 'Vos téléchargements'}
               </h3>
               <p style={{ fontSize: '.88rem', color: 'var(--text-muted)' }}>
-                Votre commande est confirmée. Vous pouvez télécharger vos documents directement depuis votre espace client.
+                {isCustom
+                  ? 'Suivez chaque étape de rédaction et téléchargez votre document final depuis votre espace client.'
+                  : 'Votre commande est confirmée. Vous pouvez télécharger vos documents directement depuis votre espace client.'}
               </p>
             </div>
           )}
@@ -182,8 +205,9 @@ export default function ConfirmationPage() {
               </button>
             )}
             {(phase === 'failed' || phase === 'pending') && (
-              <Link to="/panier" className="btn btn-accent">
-                <i className="fa-solid fa-cart-shopping" /> Retourner au panier
+              <Link to={isCustom ? '/commande-sur-mesure' : '/panier'} className="btn btn-accent">
+                <i className={`fa-solid ${isCustom ? 'fa-wand-magic-sparkles' : 'fa-cart-shopping'}`} />{' '}
+                {isCustom ? 'Retourner au configurateur' : 'Retourner au panier'}
               </Link>
             )}
             <Link to="/espace-client" className={phase === 'paid' ? 'btn btn-primary' : 'btn btn-outline'}>

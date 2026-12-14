@@ -1,7 +1,9 @@
 import crypto from 'node:crypto';
 import express, { type Express, type Request, type Response } from 'express';
+import { CUSTOM_EXTRAS_CATALOG, SITE_DEADLINES, SITE_DOC_TYPES } from '../src/data/configuratorData.ts';
+import { calculateConfiguratorQuote } from '../src/lib/metrics.ts';
 import { computeOrderQuote, type RequestedOrderItem } from '../src/lib/pricing.ts';
-import type { Category, Product } from '../src/types.ts';
+import type { Category, Deadline, DocType, Product } from '../src/types.ts';
 import { Db } from './db.ts';
 
 type FedaPayMode = 'sandbox' | 'live';
@@ -121,6 +123,39 @@ async function notifyAdminOrderPaid(order: Record<string, any>, isFree = false):
         message: isFree
           ? `Commande gratuite ${orderNum} validée pour ${order.customer_name} (${order.customer_email}) — ${itemsArr.length} article(s).`
           : `Paiement FedaPay de ${totalLabel} confirmé pour ${order.customer_name} (${order.customer_email}) via ${order.payment_method || 'FedaPay'}.`,
+        link: '/admin',
+        read: false,
+        created_ts: nowTs
+      })
+    ]);
+  } catch {
+    // Non-blocking notification
+  }
+}
+
+async function notifyAdminCustomOrderPaid(order: Record<string, any>): Promise<void> {
+  try {
+    const existing = await Db.list('notifications', {
+      filters: { user_email: 'admin@wemantche.com' },
+      limit: 100
+    });
+    const orderNum = String(order.order_number || order.id || '');
+    const alreadyNotified = existing.some(
+      n =>
+        !n.deleted &&
+        typeof n.title === 'string' &&
+        n.title.includes(orderNum) &&
+        n.title.toLowerCase().includes('sur mesure')
+    );
+    if (alreadyNotified) return;
+
+    const nowTs = Math.floor(Date.now() / 1000);
+    const totalLabel = formatXof(Number(order.estimated_price) || 0);
+    await Promise.allSettled([
+      Db.create('notifications', {
+        user_email: 'admin@wemantche.com',
+        title: `Commande sur mesure payée — ${orderNum}`,
+        message: `${order.customer_name} (${order.customer_email}) — ${order.doc_type} (${order.pages} p.) · ${totalLabel} payé via ${order.payment_method || 'FedaPay'}.`,
         link: '/admin',
         read: false,
         created_ts: nowTs
@@ -251,6 +286,53 @@ async function applyVerifiedTransactionToOrder(
   return { txStatus, orderStatus: nextOrderStatus, amountMismatch };
 }
 
+async function applyVerifiedTransactionToCustomOrder(
+  order: Record<string, any>,
+  tx: Record<string, any>,
+  txId: string
+): Promise<{ txStatus: string; orderStatus: string; customStatus: string; amountMismatch: boolean }> {
+  const txStatus = String(tx.status || '').toLowerCase();
+  const txAmount = Number(tx.amount ?? 0);
+  const expectedTotal = Math.max(0, Number(order.estimated_price || 0));
+  const amountMismatch = expectedTotal > 0 && txAmount < expectedTotal;
+
+  let nextPaymentStatus = String(order.payment_status || 'en attente');
+  let nextCustomStatus = String(order.status || 'en attente de paiement');
+  const wasPaid = order.payment_status === 'payée';
+
+  if (!amountMismatch && (txStatus === 'approved' || txStatus === 'transferred')) {
+    nextPaymentStatus = 'payée';
+    if (!order.status || order.status === 'en attente de paiement' || order.status === 'annulée') {
+      nextCustomStatus = 'reçue';
+    }
+  } else if (txStatus === 'canceled' || txStatus === 'declined' || txStatus === 'refunded') {
+    if (!wasPaid) {
+      nextPaymentStatus = txStatus === 'refunded' ? 'remboursée' : 'annulée';
+      nextCustomStatus = 'annulée';
+    }
+  }
+
+  const patch: Record<string, any> = {};
+  if (txId && order.payment_ref !== txId) patch.payment_ref = txId;
+  if (nextPaymentStatus !== order.payment_status) patch.payment_status = nextPaymentStatus;
+  if (nextCustomStatus !== order.status) patch.status = nextCustomStatus;
+
+  if (Object.keys(patch).length > 0) {
+    await Db.update('custom_orders', order.id, patch);
+  }
+
+  if (nextPaymentStatus === 'payée' && !wasPaid) {
+    await notifyAdminCustomOrderPaid({ ...order, ...patch });
+  }
+
+  return {
+    txStatus,
+    orderStatus: nextPaymentStatus,
+    customStatus: nextCustomStatus,
+    amountMismatch
+  };
+}
+
 export function registerFedaPayWebhookRoute(app: Express): void {
   // Registered BEFORE express.json() so raw request payload is preserved for HMAC signature verification
   app.post('/api/fedapay/webhook', express.raw({ type: '*/*', limit: '2mb' }), async (req: Request, res: Response) => {
@@ -293,21 +375,43 @@ export function registerFedaPayWebhookRoute(app: Express): void {
       }
 
       const resolvedOrderId = String(verifiedTx?.custom_metadata?.order_id || metaOrderId || '').trim();
+      const metaKind = String(verifiedTx?.custom_metadata?.order_kind || eventEntity?.custom_metadata?.order_kind || '').trim();
+
+      let targetKind: 'catalog' | 'custom' = metaKind === 'custom' ? 'custom' : 'catalog';
       let order: Record<string, any> | null = null;
-      if (resolvedOrderId) {
-        order = await Db.get('orders', resolvedOrderId);
-      }
-      if (!order && txId) {
-        const matches = await Db.list('orders', { filters: { payment_ref: txId }, limit: 5 });
-        order = matches[0] || null;
+
+      if (targetKind === 'custom') {
+        if (resolvedOrderId) order = await Db.get('custom_orders', resolvedOrderId);
+        if (!order && txId) {
+          const matches = await Db.list('custom_orders', { filters: { payment_ref: txId }, limit: 5 });
+          order = matches[0] || null;
+        }
+      } else {
+        if (resolvedOrderId) order = await Db.get('orders', resolvedOrderId);
+        if (!order && txId) {
+          const matches = await Db.list('orders', { filters: { payment_ref: txId }, limit: 5 });
+          order = matches[0] || null;
+        }
+        if (!order) {
+          if (resolvedOrderId) order = await Db.get('custom_orders', resolvedOrderId);
+          if (!order && txId) {
+            const matches = await Db.list('custom_orders', { filters: { payment_ref: txId }, limit: 5 });
+            order = matches[0] || null;
+          }
+          if (order) targetKind = 'custom';
+        }
       }
 
       if (!order) {
         return res.status(200).json({ received: true, matched: false });
       }
 
-      await applyVerifiedTransactionToOrder(order, verifiedTx, txId || String(order.payment_ref || ''));
-      return res.status(200).json({ received: true, matched: true });
+      if (targetKind === 'custom') {
+        await applyVerifiedTransactionToCustomOrder(order, verifiedTx, txId || String(order.payment_ref || ''));
+      } else {
+        await applyVerifiedTransactionToOrder(order, verifiedTx, txId || String(order.payment_ref || ''));
+      }
+      return res.status(200).json({ received: true, matched: true, order_kind: targetKind });
     } catch (err) {
       console.error('[FedaPay webhook] Error:', err);
       return res.status(500).json({ error: 'Erreur lors du traitement du webhook FedaPay.' });
@@ -480,29 +584,236 @@ export function registerFedaPayRoutes(app: Express): void {
     }
   });
 
+  app.post('/api/fedapay/create-custom-transaction', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      const existingOrderId = String(body.existing_order_id || '').trim();
+      const customerName = String(body.customer_name || '').trim().slice(0, 120);
+      const customerEmail = String(body.customer_email || '').trim().slice(0, 160);
+      const phone = String(body.phone || '').trim().slice(0, 40);
+      const docTypeId = String(body.doc_type_id || '').trim();
+      const deadlineId = String(body.deadline_id || '').trim();
+      const subject = String(body.subject || '').trim().slice(0, 300);
+      const level = String(body.level || 'Licence').trim().slice(0, 80);
+      const language = String(body.language || 'Français').trim().slice(0, 40);
+      const format = String(body.format || 'PDF + Word').trim().slice(0, 80);
+      const instructions = String(body.instructions || '').trim().slice(0, 8000);
+      const extras = Array.isArray(body.extras)
+        ? body.extras.map((x: unknown) => String(x || '').trim()).filter(Boolean)
+        : [];
+      const paymentMethodRaw = String(body.payment_method || 'FedaPay').trim().slice(0, 60);
+      const allowedMethods = new Set(['Mobile Money', 'Fedapay', 'FedaPay', 'Carte bancaire']);
+      const paymentMethod = allowedMethods.has(paymentMethodRaw) ? paymentMethodRaw : 'FedaPay';
+
+      const secretKey = getFedaPaySecretKey();
+      if (!secretKey) {
+        return res.status(503).json({
+          code: 'FEDAPAY_NOT_CONFIGURED',
+          error: 'Le paiement en ligne FedaPay n’est pas encore configuré sur le serveur (clé FEDAPAY_SECRET_KEY manquante).'
+        });
+      }
+
+      let order: Record<string, any> | null = null;
+      let totalAmount = 0;
+
+      if (existingOrderId) {
+        const existing = await Db.get('custom_orders', existingOrderId);
+        if (!existing) {
+          return res.status(404).json({ error: 'Commande sur mesure introuvable.' });
+        }
+        if (existing.payment_status === 'payée') {
+          return res.status(400).json({ error: 'Cette commande sur mesure a déjà été payée.' });
+        }
+        order = existing;
+        totalAmount = Math.max(0, Number(existing.estimated_price || 0));
+        await Db.update('custom_orders', existing.id, {
+          payment_method: paymentMethod,
+          payment_status: 'en attente',
+          status: 'en attente de paiement'
+        });
+      } else {
+        if (!customerName || !customerEmail || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(customerEmail) || !phone) {
+          return res.status(400).json({ error: 'Veuillez renseigner votre nom, email et téléphone.' });
+        }
+        if (!subject || !instructions || !docTypeId) {
+          return res.status(400).json({ error: 'Veuillez compléter les informations du document sur mesure.' });
+        }
+
+        const [dbDocTypes, dbDeadlines] = await Promise.all([
+          Db.list('doc_types', { limit: 500 }) as Promise<DocType[]>,
+          Db.list('deadlines', { limit: 500 }) as Promise<Deadline[]>
+        ]);
+        const docTypesPool = dbDocTypes.length ? dbDocTypes : SITE_DOC_TYPES;
+        const deadlinesPool = dbDeadlines.length ? dbDeadlines : SITE_DEADLINES;
+
+        const docType = docTypesPool.find(d => !d.deleted && d.active !== false && d.id === docTypeId);
+        if (!docType) {
+          return res.status(400).json({ error: 'Type de document invalide.' });
+        }
+
+        const deadline =
+          deadlinesPool.find(d => !d.deleted && d.active !== false && d.id === deadlineId) ||
+          deadlinesPool.find(d => !d.deleted && d.active !== false) ||
+          { label: 'Standard', fee_percent: 0, fee_fixed: 0 };
+
+        const minPages = Math.max(1, Number(docType.min_pages) || 1);
+        const maxPages = Math.max(minPages, Number(docType.max_pages) || 150);
+        const requestedPages = Number(body.pages) || minPages;
+        const clampedPages = Math.min(maxPages, Math.max(minPages, Math.round(requestedPages)));
+
+        const quote = calculateConfiguratorQuote(docType, clampedPages, deadline, extras, CUSTOM_EXTRAS_CATALOG);
+        if (!quote || quote.total <= 0) {
+          return res.status(400).json({ error: 'Montant de commande sur mesure invalide.' });
+        }
+
+        totalAmount = quote.total;
+        const orderNumber = `WM-SM-${new Date().getFullYear()}-${crypto.randomInt(1000, 10000)}`;
+        order = await Db.create('custom_orders', {
+          order_number: orderNumber,
+          customer_name: customerName,
+          customer_email: customerEmail,
+          phone,
+          doc_type: docType.name,
+          subject,
+          level,
+          language,
+          pages: clampedPages,
+          deadline: deadline.label,
+          format,
+          options: extras,
+          instructions,
+          estimated_price: totalAmount,
+          status: 'en attente de paiement',
+          payment_status: 'en attente',
+          payment_method: paymentMethod,
+          payment_ref: '',
+          assigned_to: ''
+        });
+      }
+
+      if (!order) {
+        return res.status(500).json({ error: 'Impossible de créer la commande sur mesure.' });
+      }
+
+      const mode = resolveFedaPayMode(secretKey);
+      const origin = resolveSafeOrigin(req);
+      const callbackUrl = `${origin}/confirmation?type=custom&order_id=${encodeURIComponent(order.id)}&num=${encodeURIComponent(order.order_number)}&total=${totalAmount}`;
+      const { firstname, lastname } = splitCustomerName(String(order.customer_name || customerName));
+      const phoneObj = normalizePhoneNumber(String(order.phone || phone));
+
+      const customerPayload: Record<string, any> = {
+        firstname,
+        lastname,
+        email: String(order.customer_email || customerEmail)
+      };
+      if (phoneObj) {
+        customerPayload.phone_number = phoneObj;
+      }
+
+      try {
+        const txResp = await fedaPayRequest('POST', '/transactions', secretKey, mode, {
+          description: `Commande sur mesure ${order.order_number} — ${order.doc_type} (${order.pages} p.)`,
+          amount: totalAmount,
+          currency: { iso: 'XOF' },
+          callback_url: callbackUrl,
+          custom_metadata: {
+            order_id: order.id,
+            order_number: order.order_number,
+            order_kind: 'custom'
+          },
+          customer: customerPayload
+        });
+
+        const txObj = extractTxObject(txResp);
+        const txId = String(txObj?.id || '').trim();
+        if (!txId) {
+          throw new Error('Identifiant de transaction FedaPay manquant.');
+        }
+
+        const tokenResp = await fedaPayRequest(
+          'POST',
+          `/transactions/${encodeURIComponent(txId)}/token`,
+          secretKey,
+          mode,
+          {}
+        );
+        const paymentUrl = String(tokenResp?.url || txObj?.payment_url || '').trim();
+        if (!paymentUrl || !/^https?:\/\//i.test(paymentUrl)) {
+          throw new Error('Lien de paiement FedaPay indisponible.');
+        }
+
+        await Db.update('custom_orders', order.id, { payment_ref: txId });
+
+        return res.status(201).json({
+          ok: true,
+          free: false,
+          mode,
+          order_kind: 'custom',
+          order_id: order.id,
+          order_number: order.order_number,
+          total: totalAmount,
+          tx_id: txId,
+          payment_url: paymentUrl
+        });
+      } catch (apiErr: any) {
+        await Db.update('custom_orders', order.id, { status: 'annulée', payment_status: 'annulée' }).catch(() => undefined);
+        console.error('[FedaPay create-custom-transaction] API error:', apiErr?.message || apiErr);
+        return res.status(502).json({
+          error: apiErr?.message || 'Impossible d’initialiser le paiement auprès de FedaPay.'
+        });
+      }
+    } catch (err) {
+      console.error('[FedaPay create-custom-transaction] Server error:', err);
+      return res.status(500).json({ error: 'Erreur serveur lors de la création du paiement sur mesure.' });
+    }
+  });
+
   app.post('/api/fedapay/verify', async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     try {
       const body = req.body && typeof req.body === 'object' ? req.body : {};
       const orderId = String(body.order_id || '').trim();
       const requestedTxId = String(body.tx_id || '').trim();
+      const requestedKind = body.order_kind === 'custom' ? 'custom' : body.order_kind === 'catalog' ? 'catalog' : '';
 
+      let targetKind: 'catalog' | 'custom' = requestedKind === 'custom' ? 'custom' : 'catalog';
       let order: Record<string, any> | null = null;
-      if (orderId) {
-        order = await Db.get('orders', orderId);
-      } else if (requestedTxId) {
-        const matches = await Db.list('orders', { filters: { payment_ref: requestedTxId }, limit: 5 });
-        order = matches[0] || null;
+
+      if (requestedKind === 'custom') {
+        if (orderId) order = await Db.get('custom_orders', orderId);
+        else if (requestedTxId) {
+          const matches = await Db.list('custom_orders', { filters: { payment_ref: requestedTxId }, limit: 5 });
+          order = matches[0] || null;
+        }
+      } else {
+        if (orderId) order = await Db.get('orders', orderId);
+        else if (requestedTxId) {
+          const matches = await Db.list('orders', { filters: { payment_ref: requestedTxId }, limit: 5 });
+          order = matches[0] || null;
+        }
+        if (!order && requestedKind === '') {
+          if (orderId) order = await Db.get('custom_orders', orderId);
+          else if (requestedTxId) {
+            const matches = await Db.list('custom_orders', { filters: { payment_ref: requestedTxId }, limit: 5 });
+            order = matches[0] || null;
+          }
+          if (order) targetKind = 'custom';
+        }
       }
 
       if (!order) {
         return res.status(404).json({ error: 'Commande introuvable.' });
       }
 
-      if (Number(order.total || 0) <= 0 && order.status === 'payée') {
+      const expectedTotal = targetKind === 'custom' ? Number(order.estimated_price || 0) : Number(order.total || 0);
+      const isAlreadyFreePaid =
+        targetKind === 'catalog' && expectedTotal <= 0 && order.status === 'payée';
+      if (isAlreadyFreePaid) {
         return res.json({
           ok: true,
           verified: true,
+          order_kind: 'catalog',
           status: 'approved',
           order_status: 'payée',
           order_id: order.id,
@@ -540,16 +851,47 @@ export function registerFedaPayRoutes(app: Express): void {
         return res.status(403).json({ error: 'Référence de transaction non vérifiable pour cette commande.' });
       }
 
+      if (targetKind === 'custom') {
+        const applied = await applyVerifiedTransactionToCustomOrder(order, txObj, txId);
+        if (applied.amountMismatch) {
+          return res.status(400).json({
+            ok: false,
+            verified: false,
+            order_kind: 'custom',
+            status: applied.txStatus,
+            order_status: applied.orderStatus,
+            custom_status: applied.customStatus,
+            order_id: order.id,
+            order_number: order.order_number,
+            total: expectedTotal,
+            error: 'Le montant payé ne correspond pas au total de la commande.'
+          });
+        }
+        return res.json({
+          ok: true,
+          verified: applied.orderStatus === 'payée',
+          order_kind: 'custom',
+          status: applied.txStatus,
+          order_status: applied.orderStatus,
+          custom_status: applied.customStatus,
+          order_id: order.id,
+          order_number: order.order_number,
+          total: expectedTotal,
+          tx_id: txId
+        });
+      }
+
       const applied = await applyVerifiedTransactionToOrder(order, txObj, txId);
       if (applied.amountMismatch) {
         return res.status(400).json({
           ok: false,
           verified: false,
+          order_kind: 'catalog',
           status: applied.txStatus,
           order_status: applied.orderStatus,
           order_id: order.id,
           order_number: order.order_number,
-          total: Number(order.total || 0),
+          total: expectedTotal,
           error: 'Le montant payé ne correspond pas au total de la commande.'
         });
       }
@@ -557,11 +899,12 @@ export function registerFedaPayRoutes(app: Express): void {
       return res.json({
         ok: true,
         verified: applied.orderStatus === 'payée',
+        order_kind: 'catalog',
         status: applied.txStatus,
         order_status: applied.orderStatus,
         order_id: order.id,
         order_number: order.order_number,
-        total: Number(order.total || 0),
+        total: expectedTotal,
         tx_id: txId
       });
     } catch (err: any) {

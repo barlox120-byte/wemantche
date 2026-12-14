@@ -4,36 +4,36 @@ import { Layout } from '../components/Layout';
 import { useApp } from '../context/AppContext';
 import { API, fmtPrice, Store } from '../lib/api';
 import { Auth } from '../lib/auth';
-import { Notify } from '../lib/files';
 import { calculateConfiguratorQuote } from '../lib/metrics';
-import { SITE_DEADLINES, SITE_DOC_TYPES } from '../data/configuratorData';
+import { CUSTOM_EXTRAS_CATALOG, SITE_DEADLINES, SITE_DOC_TYPES } from '../data/configuratorData';
 import type { Deadline, DocType } from '../types';
 
-const EXTRAS_LIST = [
-  { key: 'stats', label: 'Analyse statistique', price: 15000, icon: 'fa-chart-column' },
-  { key: 'ppt', label: 'Présentation PowerPoint', price: 8000, icon: 'fa-display' },
-  { key: 'plagiat', label: 'Rapport anti-plagiat', price: 5000, icon: 'fa-shield-halved' },
-  { key: 'design', label: 'Mise en page premium', price: 7000, icon: 'fa-palette' }
+const CUSTOM_DRAFT_KEY = 'wm_custom_draft';
+
+const PAY_METHODS = [
+  { id: 'Mobile Money', sub: 'MTN, Moov, Celtiis, Wave', icon: 'fa-solid fa-mobile-screen', bg: 'linear-gradient(135deg,#f59e0b,#f97316)' },
+  { id: 'Fedapay', sub: 'Portefeuille & paiement local', icon: 'fa-solid fa-wallet', bg: 'linear-gradient(135deg,#059669,#10b981)' },
+  { id: 'Carte bancaire', sub: 'Visa, Mastercard', icon: 'fa-regular fa-credit-card', bg: 'linear-gradient(135deg,#1b64b0,#0e1743)' }
 ];
 
 const STEPS_META = [
   { n: 1, short: 'Document', label: 'Type de document', sub: 'Sélectionnez le format de votre projet académique ou professionnel.' },
   { n: 2, short: 'Détails', label: 'Détails & options', sub: 'Précisez le sujet, la volumétrie, le délai et les options souhaitées.' },
   { n: 3, short: 'Consignes', label: 'Fichiers & consignes', sub: 'Ajoutez vos documents de référence et décrivez vos attentes.' },
-  { n: 4, short: 'Envoi', label: 'Coordonnées & envoi', sub: 'Vérifiez le récapitulatif et transmettez votre demande.' }
+  { n: 4, short: 'Paiement', label: 'Paiement & envoi', sub: 'Vérifiez le récapitulatif et réglez via FedaPay pour transmettre votre commande.' }
 ];
 
 const PROCESS_STEPS = [
   {
     n: '01',
-    title: 'Commande reçue',
-    desc: 'Votre demande est enregistrée et un email de confirmation vous est envoyé.',
+    title: 'Commande & paiement confirmés',
+    desc: 'Votre paiement FedaPay valide automatiquement votre demande sur mesure.',
     state: 'done'
   },
   {
     n: '02',
-    title: 'Analyse & devis confirmé',
-    desc: 'Notre équipe valide vos consignes et confirme le tarif définitif sous 24 h.',
+    title: 'Analyse & attribution',
+    desc: 'Notre équipe valide vos consignes et confie le projet au rédacteur adapté.',
     state: 'done'
   },
   {
@@ -61,6 +61,32 @@ const DEFAULT_DEADLINE_IDX = Math.max(
   SITE_DEADLINES.findIndex(d => !(d.fee_percent > 0) && !(d.fee_fixed > 0))
 );
 
+interface CustomDraft {
+  docTypeId?: string;
+  subject?: string;
+  level?: string;
+  schoolClass?: string;
+  language?: string;
+  pages?: number;
+  deadlineId?: string;
+  format?: string;
+  extras?: string[];
+  instructions?: string;
+  name?: string;
+  email?: string;
+  phone?: string;
+  paymentMethod?: string;
+}
+
+function readCustomDraft(): CustomDraft | null {
+  try {
+    const raw = sessionStorage.getItem(CUSTOM_DRAFT_KEY);
+    return raw ? (JSON.parse(raw) as CustomDraft) : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function ConfigurateurPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -68,38 +94,53 @@ export default function ConfigurateurPage() {
   const { toast } = useApp();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const initialDraft = useMemo(() => (requestedTypeId ? null : readCustomDraft()), [requestedTypeId]);
+
   const [docTypes, setDocTypes] = useState<DocType[]>(SITE_DOC_TYPES);
   const [deadlines, setDeadlines] = useState<Deadline[]>(SITE_DEADLINES);
-  const [step, setStep] = useState(1);
-  const [selectedDocType, setSelectedDocType] = useState<DocType | null>(() =>
-    requestedTypeId ? docTypes.find(d => d.id === requestedTypeId) || null : null
+  const [step, setStep] = useState(() =>
+    initialDraft?.docTypeId && initialDraft?.subject && initialDraft?.instructions ? 4 : 1
   );
+  const [selectedDocType, setSelectedDocType] = useState<DocType | null>(() => {
+    const targetId = requestedTypeId || initialDraft?.docTypeId || '';
+    return targetId ? SITE_DOC_TYPES.find(d => d.id === targetId) || null : null;
+  });
 
-  const [subject, setSubject] = useState('');
-  const [level, setLevel] = useState('Licence');
-  const [schoolClass, setSchoolClass] = useState('6ème');
-  const [language, setLanguage] = useState('Français');
+  const [subject, setSubject] = useState(initialDraft?.subject || '');
+  const [level, setLevel] = useState(initialDraft?.level || 'Licence');
+  const [schoolClass, setSchoolClass] = useState(initialDraft?.schoolClass || '6ème');
+  const [language, setLanguage] = useState(initialDraft?.language || 'Français');
   const [pages, setPages] = useState(() => {
-    const matched = requestedTypeId ? docTypes.find(d => d.id === requestedTypeId) : null;
+    if (initialDraft?.pages && initialDraft.pages > 0) return initialDraft.pages;
+    const matched = requestedTypeId ? SITE_DOC_TYPES.find(d => d.id === requestedTypeId) : null;
     if (!matched) return 30;
     const min = Math.max(1, matched.min_pages || 1);
     const max = Math.max(min, matched.max_pages || 150);
     return Math.min(max, Math.max(min, matched.page_threshold || min));
   });
-  const [deadlineIdx, setDeadlineIdx] = useState(DEFAULT_DEADLINE_IDX);
-  const [format, setFormat] = useState('PDF + Word');
-  const [extras, setExtras] = useState<string[]>([]);
+  const [deadlineIdx, setDeadlineIdx] = useState(() => {
+    if (initialDraft?.deadlineId) {
+      const idx = SITE_DEADLINES.findIndex(d => d.id === initialDraft.deadlineId);
+      if (idx >= 0) return idx;
+    }
+    return DEFAULT_DEADLINE_IDX;
+  });
+  const [format, setFormat] = useState(initialDraft?.format || 'PDF + Word');
+  const [extras, setExtras] = useState<string[]>(Array.isArray(initialDraft?.extras) ? initialDraft.extras : []);
 
   const [files, setFiles] = useState<{ name: string; size: number }[]>([]);
   const [dragging, setDragging] = useState(false);
-  const [instructions, setInstructions] = useState('');
+  const [instructions, setInstructions] = useState(initialDraft?.instructions || '');
 
   const session = Auth.session();
   const profile = Store.get<{ name?: string; email?: string; phone?: string }>('profile', {});
-  const [name, setName] = useState(session?.name || profile.name || '');
-  const [email, setEmail] = useState(session?.email || profile.email || '');
-  const [phone, setPhone] = useState(profile.phone || '');
+  const [name, setName] = useState(initialDraft?.name || session?.name || profile.name || '');
+  const [email, setEmail] = useState(initialDraft?.email || session?.email || profile.email || '');
+  const [phone, setPhone] = useState(initialDraft?.phone || profile.phone || '');
+  const [selectedPM, setSelectedPM] = useState(initialDraft?.paymentMethod || 'Mobile Money');
   const [submitting, setSubmitting] = useState(false);
+  const [payError, setPayError] = useState('');
+  const [fedaConfig, setFedaConfig] = useState<{ configured: boolean; mode: 'sandbox' | 'live' } | null>(null);
   const [mobileBreakdownOpen, setMobileBreakdownOpen] = useState(false);
 
   useEffect(() => {
@@ -122,6 +163,13 @@ export default function ConfigurateurPage() {
         .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
       if (activeDeadlines.length) {
         setDeadlines(activeDeadlines);
+        if (initialDraft?.deadlineId) {
+          const draftIdx = activeDeadlines.findIndex(d => d.id === initialDraft.deadlineId);
+          if (draftIdx >= 0) {
+            setDeadlineIdx(draftIdx);
+            return;
+          }
+        }
         const stdIdx = activeDeadlines.findIndex(d => !(d.fee_percent > 0) && !(d.fee_fixed > 0));
         setDeadlineIdx(stdIdx >= 0 ? stdIdx : activeDeadlines.length - 1);
       }
@@ -136,10 +184,20 @@ export default function ConfigurateurPage() {
         applyDeadlines(dlRes);
       })
       .catch(() => {});
+
+    fetch('/api/fedapay/config')
+      .then(r => (r.ok ? r.json() : null))
+      .then(cfg => {
+        if (!cancelled && cfg && typeof cfg.configured === 'boolean') {
+          setFedaConfig(cfg);
+        }
+      })
+      .catch(() => {});
+
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [initialDraft]);
 
   useEffect(() => {
     if (!requestedTypeId) return;
@@ -159,14 +217,15 @@ export default function ConfigurateurPage() {
     setPages(p => Math.min(max, Math.max(min, p || min)));
   };
 
-  const activeDeadline = deadlines[deadlineIdx] || { label: '—', fee_percent: 0, fee_fixed: 0 };
+  const activeDeadline = deadlines[deadlineIdx] || { id: '', label: '—', fee_percent: 0, fee_fixed: 0 };
 
   const pricing = useMemo(
-    () => calculateConfiguratorQuote(selectedDocType, pages, activeDeadline, extras, EXTRAS_LIST),
+    () => calculateConfiguratorQuote(selectedDocType, pages, activeDeadline, extras, CUSTOM_EXTRAS_CATALOG),
     [selectedDocType, pages, activeDeadline, extras]
   );
 
   const goStep = (n: number) => {
+    setPayError('');
     setStep(Math.min(4, Math.max(1, n)));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -216,38 +275,81 @@ export default function ConfigurateurPage() {
       toast('Adresse email invalide.', 'error');
       return;
     }
+
+    setPayError('');
     setSubmitting(true);
-    const orderNumber = `WM-SM-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+
     try {
-      await API.create('custom_orders', {
-        order_number: orderNumber,
-        customer_name: name.trim(),
-        customer_email: email.trim(),
-        phone: phone.trim(),
-        doc_type: selectedDocType.name,
-        subject: subject.trim(),
-        level: level + (level === 'Scolaire' ? ` (${schoolClass})` : ''),
-        language,
-        pages,
-        deadline: activeDeadline.label,
-        format,
-        options: extras,
-        instructions:
-          instructions.trim() + (files.length ? `\n\n[Fichiers joints : ${files.map(f => f.name).join(', ')}]` : ''),
-        estimated_price: pricing.total,
-        status: 'reçue',
-        assigned_to: ''
-      });
-      await Notify.send(
-        'admin@wemantche.com',
-        `Nouvelle commande sur mesure ${orderNumber}`,
-        `${name.trim()} (${email.trim()}) — ${selectedDocType.name} (${pages} p.) · ${fmtPrice(pricing.total)}`,
-        '/admin'
+      sessionStorage.setItem(
+        CUSTOM_DRAFT_KEY,
+        JSON.stringify({
+          docTypeId: selectedDocType.id,
+          subject: subject.trim(),
+          level,
+          schoolClass,
+          language,
+          pages,
+          deadlineId: activeDeadline.id || '',
+          format,
+          extras,
+          instructions: instructions.trim(),
+          name: name.trim(),
+          email: email.trim(),
+          phone: phone.trim(),
+          paymentMethod: selectedPM
+        })
       );
-      Store.set('profile', { ...profile, name: name.trim(), email: email.trim(), phone: phone.trim() });
-      navigate(`/confirmation?type=custom&num=${encodeURIComponent(orderNumber)}&total=${pricing.total}`);
     } catch {
-      toast("Erreur lors de l'envoi. Veuillez réessayer.", 'error');
+      // ignore storage errors
+    }
+
+    const fullInstructions =
+      instructions.trim() + (files.length ? `\n\n[Fichiers joints : ${files.map(f => f.name).join(', ')}]` : '');
+
+    try {
+      const res = await fetch('/api/fedapay/create-custom-transaction', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          customer_name: name.trim(),
+          customer_email: email.trim(),
+          phone: phone.trim(),
+          doc_type_id: selectedDocType.id,
+          deadline_id: activeDeadline.id || '',
+          pages,
+          level: level + (level === 'Scolaire' ? ` (${schoolClass})` : ''),
+          language,
+          format,
+          subject: subject.trim(),
+          instructions: fullInstructions,
+          extras,
+          payment_method: selectedPM
+        })
+      });
+
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok) {
+        const msg = data?.error || 'Impossible de démarrer le paiement FedaPay. Veuillez réessayer.';
+        setPayError(msg);
+        toast(msg, 'error');
+        setSubmitting(false);
+        return;
+      }
+
+      Store.set('profile', { ...profile, name: name.trim(), email: email.trim(), phone: phone.trim() });
+      API.invalidate('custom_orders');
+
+      if (data.payment_url) {
+        window.location.href = data.payment_url;
+        return;
+      }
+
+      setPayError('Lien de paiement FedaPay introuvable.');
+      setSubmitting(false);
+    } catch {
+      const msg = 'Erreur réseau lors de l’initialisation du paiement FedaPay.';
+      setPayError(msg);
+      toast(msg, 'error');
       setSubmitting(false);
     }
   };
@@ -260,7 +362,7 @@ export default function ConfigurateurPage() {
     if (!selectedDocType || !pricing) {
       return (
         <p style={{ fontSize: '.88rem', color: 'var(--text-muted)', margin: '8px 0' }}>
-          Sélectionnez un type de document à l&apos;étape 1 pour calculer votre estimation.
+          Sélectionnez un type de document à l&apos;étape 1 pour calculer votre tarif.
         </p>
       );
     }
@@ -324,7 +426,7 @@ export default function ConfigurateurPage() {
           </div>
           <span className="contact-eyebrow">Rédaction personnalisée</span>
           <h1>Configurateur de document sur mesure</h1>
-          <p>Configurez votre projet en 4 étapes et obtenez une estimation immédiate, transparente et sans engagement.</p>
+          <p>Configurez votre projet en 4 étapes, obtenez le tarif exact et réglez via FedaPay pour lancer la rédaction.</p>
           <div className="cfg-trust-row">
             <span className="cfg-trust-item">
               <i className="fa-solid fa-bolt" /> Calcul instantané
@@ -335,7 +437,7 @@ export default function ConfigurateurPage() {
             </span>
             <span className="cfg-trust-sep" aria-hidden="true">·</span>
             <span className="cfg-trust-item">
-              <i className="fa-solid fa-shield-halved" /> Contrôle anti-plagiat inclus
+              <i className="fa-solid fa-shield-halved" /> Paiement sécurisé FedaPay
             </span>
           </div>
         </div>
@@ -354,7 +456,7 @@ export default function ConfigurateurPage() {
               Connexion requise pour commander
             </h2>
             <p style={{ color: '#64748b', fontSize: '.92rem', margin: '0 0 20px' }}>
-              Connectez-vous ou créez un compte client pour configurer et commander votre document sur mesure.
+              Connectez-vous ou créez un compte client pour configurer, payer et suivre votre document sur mesure.
             </p>
             <Link
               to={`/connexion?redirect=${encodeURIComponent(
@@ -401,7 +503,24 @@ export default function ConfigurateurPage() {
         <div className="cfg-grid">
           <form className="cfg-form-card" onSubmit={handleSubmit} noValidate>
             <div className="cfg-form-head">
-              <div className="cfg-form-step-tag">Étape {currentStepMeta.n} sur 4</div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <div className="cfg-form-step-tag">Étape {currentStepMeta.n} sur 4</div>
+                {step === 4 && fedaConfig?.configured && (
+                  <span
+                    style={{
+                      fontSize: '.75rem',
+                      fontWeight: 700,
+                      padding: '4px 10px',
+                      borderRadius: 999,
+                      background: fedaConfig.mode === 'live' ? '#ecfdf5' : '#eff6ff',
+                      color: fedaConfig.mode === 'live' ? '#047857' : '#1d4ed8',
+                      border: `1px solid ${fedaConfig.mode === 'live' ? '#a7f3d0' : '#bfdbfe'}`
+                    }}
+                  >
+                    {fedaConfig.mode === 'live' ? 'FedaPay Actif' : 'FedaPay Sandbox'}
+                  </span>
+                )}
+              </div>
               <h2>{currentStepMeta.label}</h2>
               <p>{currentStepMeta.sub}</p>
             </div>
@@ -607,7 +726,7 @@ export default function ConfigurateurPage() {
                 <div className="form-group" style={{ marginBottom: 0 }}>
                   <label className="form-label">Options complémentaires</label>
                   <div className="cfg-choice-grid">
-                    {EXTRAS_LIST.map(ex => {
+                    {CUSTOM_EXTRAS_CATALOG.map(ex => {
                       const active = extras.includes(ex.label);
                       return (
                         <button
@@ -723,6 +842,40 @@ export default function ConfigurateurPage() {
             {/* ÉTAPE 4 */}
             {step === 4 && selectedDocType && pricing && (
               <fieldset style={{ border: 'none', padding: 0, margin: 0 }}>
+                {fedaConfig && !fedaConfig.configured && (
+                  <div
+                    role="alert"
+                    style={{
+                      background: '#fffbeb',
+                      border: '1px solid #fde68a',
+                      color: '#92400e',
+                      borderRadius: 10,
+                      padding: '12px 14px',
+                      fontSize: '.86rem',
+                      marginBottom: 18
+                    }}
+                  >
+                    <i className="fa-solid fa-triangle-exclamation" /> La passerelle FedaPay attend la configuration de la clé secrète serveur (<code>FEDAPAY_SECRET_KEY</code> dans <code>.env</code>) pour ouvrir le paiement.
+                  </div>
+                )}
+
+                {payError && (
+                  <div
+                    role="alert"
+                    style={{
+                      background: '#fef2f2',
+                      border: '1px solid #fecaca',
+                      color: '#b91c1c',
+                      borderRadius: 10,
+                      padding: '12px 14px',
+                      fontSize: '.86rem',
+                      marginBottom: 18
+                    }}
+                  >
+                    <i className="fa-solid fa-circle-exclamation" /> {payError}
+                  </div>
+                )}
+
                 <div className="form-row">
                   <div className="form-group">
                     <label className="form-label" htmlFor="cfg-name">
@@ -739,7 +892,7 @@ export default function ConfigurateurPage() {
                 </div>
                 <div className="form-group">
                   <label className="form-label" htmlFor="cfg-phone">
-                    Téléphone / WhatsApp *
+                    Téléphone / WhatsApp (Mobile Money) *
                   </label>
                   <input
                     className="form-input"
@@ -750,6 +903,36 @@ export default function ConfigurateurPage() {
                     value={phone}
                     onChange={e => setPhone(e.target.value)}
                   />
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label">Moyen de paiement FedaPay *</label>
+                  <div className="pay-methods">
+                    {PAY_METHODS.map(pm => (
+                      <div
+                        key={pm.id}
+                        className={`pay-method ${selectedPM === pm.id ? 'selected' : ''}`}
+                        onClick={() => setSelectedPM(pm.id)}
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setSelectedPM(pm.id);
+                          }
+                        }}
+                      >
+                        <span className="pm-icon" style={{ background: pm.bg }}>
+                          <i className={pm.icon} />
+                        </span>
+                        <span>
+                          <b>{pm.id}</b>
+                          <br />
+                          <small style={{ color: 'var(--text-muted)' }}>{pm.sub}</small>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
 
                 <div className="cfg-recap-well">
@@ -765,7 +948,7 @@ export default function ConfigurateurPage() {
                     <b style={{ textAlign: 'right', maxWidth: '62%' }}>{subject}</b>
                   </div>
                   <div className="summary-line">
-                    <span>Pages (indicatif)</span>
+                    <span>Pages</span>
                     <b>{pages}</b>
                   </div>
                   <div className="summary-line">
@@ -796,16 +979,20 @@ export default function ConfigurateurPage() {
                     </div>
                   )}
                   <div className="summary-total">
-                    <span>Total estimé</span>
+                    <span>Montant à payer</span>
                     <span>{fmtPrice(pricing.total)}</span>
                   </div>
                 </div>
+
+                <p style={{ fontSize: '.82rem', color: 'var(--text-muted)', marginTop: 14, marginBottom: 0 }}>
+                  <i className="fa-solid fa-shield-halved" style={{ color: '#10b981' }} /> Le règlement via FedaPay est requis pour valider et transmettre immédiatement votre commande sur mesure à nos rédacteurs.
+                </p>
               </fieldset>
             )}
 
             <div className="cfg-form-nav">
               {step > 1 ? (
-                <button type="button" className="btn btn-outline" onClick={() => goStep(step - 1)}>
+                <button type="button" className="btn btn-outline" disabled={submitting} onClick={() => goStep(step - 1)}>
                   <i className="fa-solid fa-arrow-left" /> Précédent
                 </button>
               ) : (
@@ -817,7 +1004,15 @@ export default function ConfigurateurPage() {
                 </button>
               ) : (
                 <button key="cfg-submit" type="submit" className="btn btn-accent" disabled={submitting}>
-                  <i className="fa-solid fa-paper-plane" /> {submitting ? 'Envoi en cours…' : 'Envoyer ma commande'}
+                  {submitting ? (
+                    <>
+                      <i className="fa-solid fa-spinner fa-spin" /> Connexion à FedaPay…
+                    </>
+                  ) : (
+                    <>
+                      <i className="fa-solid fa-lock" /> Payer {pricing ? fmtPrice(pricing.total) : ''} et envoyer
+                    </>
+                  )}
                 </button>
               )}
             </div>
@@ -828,19 +1023,19 @@ export default function ConfigurateurPage() {
             <div className="cfg-summary-head">
               <div>
                 <h3>
-                  <i className="fa-solid fa-calculator" style={{ color: 'var(--primary)' }} /> Devis instantané
+                  <i className="fa-solid fa-calculator" style={{ color: 'var(--primary)' }} /> Tarif sur mesure
                 </h3>
                 <p>Calcul automatique en temps réel.</p>
               </div>
             </div>
             <div>{renderSummaryLines()}</div>
             <div className="cfg-summary-total-box">
-              <span>Total estimé</span>
+              <span>Total à régler</span>
               <strong>{pricing ? fmtPrice(pricing.total) : '—'}</strong>
             </div>
             <p className="cfg-summary-note">
-              <i className="fa-solid fa-circle-info" style={{ color: 'var(--primary)', marginTop: 2 }} />
-              <span>Estimation indicative. Un devis définitif vous est confirmé sous 24 h après analyse de vos consignes.</span>
+              <i className="fa-solid fa-shield-halved" style={{ color: '#10b981', marginTop: 2 }} />
+              <span>Le paiement sécurisé FedaPay déclenche immédiatement la prise en charge de votre document.</span>
             </p>
           </aside>
         </div>
@@ -850,7 +1045,7 @@ export default function ConfigurateurPage() {
           <div className="section-head" style={{ marginBottom: 30 }}>
             <span className="kicker">Transparence</span>
             <h2>Suivez votre commande étape par étape</h2>
-            <p>Une fois votre demande transmise, suivez son avancement en direct depuis votre espace client.</p>
+            <p>Une fois votre paiement confirmé, suivez l&apos;avancement de la rédaction en direct depuis votre espace client.</p>
           </div>
           <div className="cfg-process-grid">
             {PROCESS_STEPS.map(item => (
@@ -875,7 +1070,7 @@ export default function ConfigurateurPage() {
         {mobileBreakdownOpen && (
           <div className="cfg-mobile-sheet">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-              <strong style={{ fontSize: '.9rem', color: 'var(--primary-dark)' }}>Détail du devis estimatif</strong>
+              <strong style={{ fontSize: '.9rem', color: 'var(--primary-dark)' }}>Détail du tarif sur mesure</strong>
               <button
                 type="button"
                 className="icon-btn"
@@ -904,7 +1099,7 @@ export default function ConfigurateurPage() {
             }}
           >
             <div className="cfg-mobile-bar-price">
-              <small>Total estimé · Étape {step}/4</small>
+              <small>Total · Étape {step}/4</small>
               <strong>{pricing ? fmtPrice(pricing.total) : 'Choisir un type'}</strong>
             </div>
             <i
@@ -924,7 +1119,7 @@ export default function ConfigurateurPage() {
               disabled={submitting}
               onClick={e => handleSubmit(e as unknown as React.FormEvent)}
             >
-              <i className="fa-solid fa-paper-plane" /> Envoyer
+              <i className="fa-solid fa-lock" /> {submitting ? 'FedaPay…' : `Payer ${pricing ? fmtPrice(pricing.total) : ''}`}
             </button>
           )}
         </div>

@@ -104,6 +104,7 @@ function getSchema(): array {
             'phone' => 'text', 'doc_type' => 'text', 'subject' => 'text', 'level' => 'text',
             'language' => 'text', 'pages' => 'int', 'deadline' => 'text', 'format' => 'text',
             'options' => 'jsonb', 'instructions' => 'text', 'estimated_price' => 'int', 'status' => 'text',
+            'payment_status' => 'text', 'payment_method' => 'text', 'payment_ref' => 'text',
             'assigned_to' => 'text', 'max_downloads' => 'int',
             'created_at' => 'int', 'updated_at' => 'int', 'deleted' => 'bool',
         ],
@@ -311,6 +312,12 @@ function executeWithCategorySchemaRetry(PDO $pdo, string $table, callable $op) {
         if ($table === 'orders' && $sqlState === '42703') {
             $pdo->exec('ALTER TABLE "orders" ADD COLUMN IF NOT EXISTS "customer_phone" text DEFAULT \'\'');
             $pdo->exec('ALTER TABLE "orders" ADD COLUMN IF NOT EXISTS "payment_ref" text DEFAULT \'\'');
+            return $op();
+        }
+        if ($table === 'custom_orders' && $sqlState === '42703') {
+            $pdo->exec('ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "payment_status" text DEFAULT \'\'');
+            $pdo->exec('ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "payment_method" text DEFAULT \'\'');
+            $pdo->exec('ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "payment_ref" text DEFAULT \'\'');
             return $op();
         }
         if ($table === 'site_visits' && ($sqlState === '42P01' || $sqlState === '42703')) {

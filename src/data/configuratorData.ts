@@ -28,3 +28,10 @@ export const SITE_DEADLINES: Deadline[] = [
   { id: 'dl-10j', label: '10 jours', icon: 'fa-regular fa-calendar', fee_percent: 0, fee_fixed: 0, sort_order: 8, active: true },
   { id: 'dl-15j', label: '15 jours', icon: 'fa-regular fa-calendar-check', fee_percent: 0, fee_fixed: 0, sort_order: 9, active: true }
 ];
+
+export const CUSTOM_EXTRAS_CATALOG = [
+  { key: 'stats', label: 'Analyse statistique', price: 15000, icon: 'fa-chart-column' },
+  { key: 'ppt', label: 'Présentation PowerPoint', price: 8000, icon: 'fa-display' },
+  { key: 'plagiat', label: 'Rapport anti-plagiat', price: 5000, icon: 'fa-shield-halved' },
+  { key: 'design', label: 'Mise en page premium', price: 7000, icon: 'fa-palette' }
+] as const;

@@ -113,6 +113,9 @@ function getPdo(): PDO {
 function ensureOrderPaymentColumns(PDO $pdo): void {
     $pdo->exec('ALTER TABLE "orders" ADD COLUMN IF NOT EXISTS "customer_phone" text DEFAULT \'\'');
     $pdo->exec('ALTER TABLE "orders" ADD COLUMN IF NOT EXISTS "payment_ref" text DEFAULT \'\'');
+    $pdo->exec('ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "payment_status" text DEFAULT \'\'');
+    $pdo->exec('ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "payment_method" text DEFAULT \'\'');
+    $pdo->exec('ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "payment_ref" text DEFAULT \'\'');
 }
 
 function makeId(string $table): string {
@@ -482,6 +485,128 @@ function applyVerifiedTransactionToOrder(PDO $pdo, array $order, array $tx, stri
     ];
 }
 
+function notifyAdminCustomOrderPaid(PDO $pdo, array $order): void {
+    try {
+        $orderNum = (string)($order['order_number'] ?? $order['id'] ?? '');
+        if ($orderNum === '') {
+            return;
+        }
+        $checkStmt = $pdo->prepare('SELECT "id", "title" FROM "notifications" WHERE LOWER("user_email") = \'admin@wemantche.com\' AND ("deleted" = false OR "deleted" IS NULL) LIMIT 100');
+        $checkStmt->execute();
+        foreach ($checkStmt->fetchAll() as $n) {
+            $title = (string)($n['title'] ?? '');
+            if (strpos($title, $orderNum) !== false && stripos($title, 'sur mesure') !== false) {
+                return;
+            }
+        }
+
+        $nowMs = (int)round(microtime(true) * 1000);
+        $nowTs = time();
+        $totalFormatted = number_format((float)($order['estimated_price'] ?? 0), 0, ',', ' ') . ' FCFA';
+        $message = sprintf(
+            '%s (%s) — %s (%d p.) · %s payé via %s.',
+            (string)$order['customer_name'],
+            (string)$order['customer_email'],
+            (string)$order['doc_type'],
+            (int)($order['pages'] ?? 0),
+            $totalFormatted,
+            (string)($order['payment_method'] ?: 'FedaPay')
+        );
+
+        $ins = $pdo->prepare('
+            INSERT INTO "notifications" ("id", "user_email", "title", "message", "link", "read", "created_ts", "created_at", "updated_at", "deleted")
+            VALUES (:id, :user_email, :title, :message, :link, false, :created_ts, :created_at, :updated_at, false)
+        ');
+        $ins->execute([
+            ':id' => makeId('notifications'),
+            ':user_email' => 'admin@wemantche.com',
+            ':title' => 'Commande sur mesure payée — ' . $orderNum,
+            ':message' => $message,
+            ':link' => '/admin',
+            ':created_ts' => $nowTs,
+            ':created_at' => $nowMs,
+            ':updated_at' => $nowMs,
+        ]);
+    } catch (Throwable $e) {
+        // Non-blocking notification
+    }
+}
+
+function applyVerifiedTransactionToCustomOrder(PDO $pdo, array $order, array $tx, string $txId): array {
+    $txStatus = strtolower((string)($tx['status'] ?? ''));
+    $txAmount = isset($tx['amount']) ? (float)$tx['amount'] : 0.0;
+    $expectedTotal = max(0, (int)($order['estimated_price'] ?? 0));
+    $amountMismatch = $expectedTotal > 0 && $txAmount < $expectedTotal;
+
+    $wasPaid = ($order['payment_status'] ?? '') === 'payée';
+    $nextPaymentStatus = (string)($order['payment_status'] ?: 'en attente');
+    $nextCustomStatus = (string)($order['status'] ?: 'en attente de paiement');
+
+    if (!$amountMismatch && ($txStatus === 'approved' || $txStatus === 'transferred')) {
+        $nextPaymentStatus = 'payée';
+        if ($nextCustomStatus === '' || $nextCustomStatus === 'en attente de paiement' || $nextCustomStatus === 'annulée') {
+            $nextCustomStatus = 'reçue';
+        }
+    } elseif ($txStatus === 'canceled' || $txStatus === 'declined' || $txStatus === 'refunded') {
+        if (!$wasPaid) {
+            $nextPaymentStatus = ($txStatus === 'refunded') ? 'remboursée' : 'annulée';
+            $nextCustomStatus = 'annulée';
+        }
+    }
+
+    $nowMs = (int)round(microtime(true) * 1000);
+    $upd = $pdo->prepare('
+        UPDATE "custom_orders"
+        SET "status" = :status, "payment_status" = :payment_status, "payment_ref" = :payment_ref, "updated_at" = :updated_at
+        WHERE "id" = :id
+    ');
+    $upd->execute([
+        ':status' => $nextCustomStatus,
+        ':payment_status' => $nextPaymentStatus,
+        ':payment_ref' => $txId !== '' ? $txId : (string)($order['payment_ref'] ?? ''),
+        ':updated_at' => $nowMs,
+        ':id' => (string)$order['id'],
+    ]);
+
+    if ($nextPaymentStatus === 'payée' && !$wasPaid) {
+        notifyAdminCustomOrderPaid($pdo, $order);
+    }
+
+    return [
+        'tx_status' => $txStatus,
+        'order_status' => $nextPaymentStatus,
+        'custom_status' => $nextCustomStatus,
+        'amount_mismatch' => $amountMismatch,
+    ];
+}
+
+function computeCustomQuote(array $docType, int $pages, array $deadline, array $extras): int {
+    $base = max(0, (int)($docType['fixed_price'] ?? 0));
+    $threshold = (int)($docType['page_threshold'] ?? 0);
+    $extraPageFee = (int)($docType['extra_page_fee'] ?? 0);
+    $pagesFee = ($threshold > 0 && $pages > $threshold) ? (($pages - $threshold) * $extraPageFee) : 0;
+    $pct = (int)($deadline['fee_percent'] ?? 0);
+    $fixed = (int)($deadline['fee_fixed'] ?? 0);
+    $deadlineFee = (int)round(($base + $pagesFee) * ($pct / 100.0)) + $fixed;
+
+    $extrasCatalog = [
+        'Analyse statistique' => 15000,
+        'Présentation PowerPoint' => 8000,
+        'Rapport anti-plagiat' => 5000,
+        'Mise en page premium' => 7000,
+    ];
+    $extrasFee = 0;
+    $seen = [];
+    foreach ($extras as $label) {
+        $lbl = (string)$label;
+        if (isset($extrasCatalog[$lbl]) && !isset($seen[$lbl])) {
+            $seen[$lbl] = true;
+            $extrasFee += $extrasCatalog[$lbl];
+        }
+    }
+    return (int)(round(($base + $pagesFee + $deadlineFee + $extrasFee) / 500.0) * 500);
+}
+
 $action = isset($_GET['__action']) ? trim((string)$_GET['__action']) : '';
 $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
 
@@ -497,6 +622,7 @@ try {
     $pdo = getPdo();
     try {
         $pdo->query('SELECT "customer_phone", "payment_ref" FROM "orders" LIMIT 1');
+        $pdo->query('SELECT "payment_status", "payment_method", "payment_ref" FROM "custom_orders" LIMIT 1');
     } catch (PDOException $colErr) {
         if ((string)$colErr->getCode() === '42703') {
             ensureOrderPaymentColumns($pdo);
@@ -694,6 +820,228 @@ try {
         }
     }
 
+    if ($action === 'create-custom-transaction' && $method === 'POST') {
+        $rawBody = file_get_contents('php://input');
+        $body = ($rawBody !== false && $rawBody !== '') ? json_decode($rawBody, true) : [];
+        if (!is_array($body)) {
+            sendJson(400, ['error' => 'Requête JSON invalide.']);
+        }
+
+        $existingOrderId = trim((string)($body['existing_order_id'] ?? ''));
+        $customerName = substr(trim((string)($body['customer_name'] ?? '')), 0, 120);
+        $customerEmail = substr(trim((string)($body['customer_email'] ?? '')), 0, 160);
+        $phone = substr(trim((string)($body['phone'] ?? '')), 0, 40);
+        $docTypeId = trim((string)($body['doc_type_id'] ?? ''));
+        $deadlineId = trim((string)($body['deadline_id'] ?? ''));
+        $subject = substr(trim((string)($body['subject'] ?? '')), 0, 300);
+        $level = substr(trim((string)($body['level'] ?? 'Licence')), 0, 80);
+        $language = substr(trim((string)($body['language'] ?? 'Français')), 0, 40);
+        $format = substr(trim((string)($body['format'] ?? 'PDF + Word')), 0, 80);
+        $instructions = substr(trim((string)($body['instructions'] ?? '')), 0, 8000);
+        $extras = [];
+        if (!empty($body['extras']) && is_array($body['extras'])) {
+            foreach ($body['extras'] as $ex) {
+                $lbl = trim((string)$ex);
+                if ($lbl !== '') {
+                    $extras[] = $lbl;
+                }
+            }
+        }
+        $paymentMethodRaw = substr(trim((string)($body['payment_method'] ?? 'FedaPay')), 0, 60);
+        $allowedMethods = ['Mobile Money', 'Fedapay', 'FedaPay', 'Carte bancaire'];
+        $paymentMethod = in_array($paymentMethodRaw, $allowedMethods, true) ? $paymentMethodRaw : 'FedaPay';
+
+        $secretKey = getFedaPaySecretKey();
+        if ($secretKey === '') {
+            sendJson(503, [
+                'code' => 'FEDAPAY_NOT_CONFIGURED',
+                'error' => 'Le paiement en ligne FedaPay n’est pas encore configuré sur le serveur (clé FEDAPAY_SECRET_KEY manquante).',
+            ]);
+        }
+
+        $nowMs = (int)round(microtime(true) * 1000);
+        $order = null;
+        $totalAmount = 0;
+
+        if ($existingOrderId !== '') {
+            $stmt = $pdo->prepare('SELECT * FROM "custom_orders" WHERE "id" = :id AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1');
+            $stmt->execute([':id' => $existingOrderId]);
+            $order = $stmt->fetch() ?: null;
+            if ($order === null) {
+                sendJson(404, ['error' => 'Commande sur mesure introuvable.']);
+            }
+            if (($order['payment_status'] ?? '') === 'payée') {
+                sendJson(400, ['error' => 'Cette commande sur mesure a déjà été payée.']);
+            }
+            $totalAmount = max(0, (int)($order['estimated_price'] ?? 0));
+            $upd = $pdo->prepare('UPDATE "custom_orders" SET "payment_method" = :pm, "payment_status" = \'en attente\', "status" = \'en attente de paiement\', "updated_at" = :updated_at WHERE "id" = :id');
+            $upd->execute([
+                ':pm' => $paymentMethod,
+                ':updated_at' => $nowMs,
+                ':id' => (string)$order['id'],
+            ]);
+        } else {
+            if ($customerName === '' || $customerEmail === '' || !filter_var($customerEmail, FILTER_VALIDATE_EMAIL) || $phone === '') {
+                sendJson(400, ['error' => 'Veuillez renseigner votre nom, email et téléphone.']);
+            }
+            if ($subject === '' || $instructions === '' || $docTypeId === '') {
+                sendJson(400, ['error' => 'Veuillez compléter les informations du document sur mesure.']);
+            }
+
+            $dtStmt = $pdo->prepare('SELECT * FROM "doc_types" WHERE "id" = :id AND "active" = true AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1');
+            $dtStmt->execute([':id' => $docTypeId]);
+            $docType = $dtStmt->fetch() ?: null;
+            if ($docType === null) {
+                sendJson(400, ['error' => 'Type de document invalide.']);
+            }
+
+            $deadline = null;
+            if ($deadlineId !== '') {
+                $dlStmt = $pdo->prepare('SELECT * FROM "deadlines" WHERE "id" = :id AND "active" = true AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1');
+                $dlStmt->execute([':id' => $deadlineId]);
+                $deadline = $dlStmt->fetch() ?: null;
+            }
+            if ($deadline === null) {
+                $dlStmt = $pdo->query('SELECT * FROM "deadlines" WHERE "active" = true AND ("deleted" = false OR "deleted" IS NULL) ORDER BY "sort_order" ASC LIMIT 1');
+                $deadline = $dlStmt->fetch() ?: ['label' => 'Standard', 'fee_percent' => 0, 'fee_fixed' => 0];
+            }
+
+            $minPages = max(1, (int)($docType['min_pages'] ?? 1));
+            $maxPages = max($minPages, (int)($docType['max_pages'] ?? 150));
+            $reqPages = isset($body['pages']) && is_numeric($body['pages']) ? (int)round((float)$body['pages']) : $minPages;
+            $clampedPages = max($minPages, min($maxPages, $reqPages));
+
+            $totalAmount = computeCustomQuote($docType, $clampedPages, $deadline, $extras);
+            if ($totalAmount <= 0) {
+                sendJson(400, ['error' => 'Montant de commande sur mesure invalide.']);
+            }
+
+            $orderId = makeId('custom_orders');
+            $orderNumber = sprintf('WM-SM-%s-%d', date('Y'), random_int(1000, 9999));
+            $ins = $pdo->prepare('
+                INSERT INTO "custom_orders" (
+                    "id", "order_number", "customer_name", "customer_email", "phone",
+                    "doc_type", "subject", "level", "language", "pages", "deadline", "format",
+                    "options", "instructions", "estimated_price", "status",
+                    "payment_status", "payment_method", "payment_ref", "assigned_to",
+                    "created_at", "updated_at", "deleted"
+                ) VALUES (
+                    :id, :order_number, :customer_name, :customer_email, :phone,
+                    :doc_type, :subject, :level, :language, :pages, :deadline, :format,
+                    CAST(:options AS jsonb), :instructions, :estimated_price, \'en attente de paiement\',
+                    \'en attente\', :payment_method, \'\', \'\',
+                    :created_at, :updated_at, false
+                )
+            ');
+            $ins->execute([
+                ':id' => $orderId,
+                ':order_number' => $orderNumber,
+                ':customer_name' => $customerName,
+                ':customer_email' => $customerEmail,
+                ':phone' => $phone,
+                ':doc_type' => (string)$docType['name'],
+                ':subject' => $subject,
+                ':level' => $level,
+                ':language' => $language,
+                ':pages' => $clampedPages,
+                ':deadline' => (string)($deadline['label'] ?? 'Standard'),
+                ':format' => $format,
+                ':options' => json_encode($extras, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                ':instructions' => $instructions,
+                ':estimated_price' => $totalAmount,
+                ':payment_method' => $paymentMethod,
+                ':created_at' => $nowMs,
+                ':updated_at' => $nowMs,
+            ]);
+            $order = [
+                'id' => $orderId,
+                'order_number' => $orderNumber,
+                'customer_name' => $customerName,
+                'customer_email' => $customerEmail,
+                'phone' => $phone,
+                'doc_type' => (string)$docType['name'],
+                'pages' => $clampedPages,
+                'estimated_price' => $totalAmount,
+            ];
+        }
+
+        $mode = resolveFedaPayMode($secretKey);
+        $origin = resolveSafeOrigin();
+        $callbackUrl = sprintf(
+            '%s/confirmation?type=custom&order_id=%s&num=%s&total=%d',
+            $origin,
+            rawurlencode((string)$order['id']),
+            rawurlencode((string)$order['order_number']),
+            $totalAmount
+        );
+        $nameParts = splitCustomerName((string)($order['customer_name'] ?? $customerName));
+        $customerPayload = [
+            'firstname' => $nameParts['firstname'],
+            'lastname' => $nameParts['lastname'],
+            'email' => (string)($order['customer_email'] ?? $customerEmail),
+        ];
+        $phoneObj = normalizePhoneNumber((string)($order['phone'] ?? $phone));
+        if ($phoneObj !== null) {
+            $customerPayload['phone_number'] = $phoneObj;
+        }
+
+        try {
+            $txResp = fedaPayRequest('POST', '/transactions', $secretKey, $mode, [
+                'description' => sprintf('Commande sur mesure %s — %s (%d p.)', (string)$order['order_number'], (string)$order['doc_type'], (int)$order['pages']),
+                'amount' => $totalAmount,
+                'currency' => ['iso' => 'XOF'],
+                'callback_url' => $callbackUrl,
+                'custom_metadata' => [
+                    'order_id' => (string)$order['id'],
+                    'order_number' => (string)$order['order_number'],
+                    'order_kind' => 'custom',
+                ],
+                'customer' => $customerPayload,
+            ]);
+
+            $txObj = extractTxObject($txResp);
+            $txId = trim((string)($txObj['id'] ?? ''));
+            if ($txId === '') {
+                throw new RuntimeException('Identifiant de transaction FedaPay manquant.');
+            }
+
+            $tokenResp = fedaPayRequest('POST', '/transactions/' . rawurlencode($txId) . '/token', $secretKey, $mode, []);
+            $paymentUrl = trim((string)($tokenResp['url'] ?? ($txObj['payment_url'] ?? '')));
+            if ($paymentUrl === '' || !preg_match('/^https?:\/\//i', $paymentUrl)) {
+                throw new RuntimeException('Lien de paiement FedaPay indisponible.');
+            }
+
+            $upd = $pdo->prepare('UPDATE "custom_orders" SET "payment_ref" = :ref, "updated_at" = :updated_at WHERE "id" = :id');
+            $upd->execute([
+                ':ref' => $txId,
+                ':updated_at' => (int)round(microtime(true) * 1000),
+                ':id' => (string)$order['id'],
+            ]);
+
+            sendJson(201, [
+                'ok' => true,
+                'free' => false,
+                'mode' => $mode,
+                'order_kind' => 'custom',
+                'order_id' => (string)$order['id'],
+                'order_number' => (string)$order['order_number'],
+                'total' => $totalAmount,
+                'tx_id' => $txId,
+                'payment_url' => $paymentUrl,
+            ]);
+        } catch (Throwable $apiErr) {
+            $cancelStmt = $pdo->prepare('UPDATE "custom_orders" SET "status" = \'annulée\', "payment_status" = \'annulée\', "updated_at" = :updated_at WHERE "id" = :id');
+            $cancelStmt->execute([
+                ':updated_at' => (int)round(microtime(true) * 1000),
+                ':id' => (string)$order['id'],
+            ]);
+            error_log('[fedapay.php create-custom-transaction] API error: ' . $apiErr->getMessage());
+            sendJson(502, [
+                'error' => $apiErr->getMessage() ?: 'Impossible d’initialiser le paiement auprès de FedaPay.',
+            ]);
+        }
+    }
+
     if ($action === 'verify' && $method === 'POST') {
         $rawBody = file_get_contents('php://input');
         $body = ($rawBody !== false && $rawBody !== '') ? json_decode($rawBody, true) : [];
@@ -703,26 +1051,57 @@ try {
 
         $orderId = trim((string)($body['order_id'] ?? ''));
         $requestedTxId = trim((string)($body['tx_id'] ?? ''));
+        $requestedKind = trim((string)($body['order_kind'] ?? ''));
 
+        $targetKind = ($requestedKind === 'custom') ? 'custom' : 'catalog';
         $order = null;
-        if ($orderId !== '') {
-            $stmt = $pdo->prepare('SELECT * FROM "orders" WHERE "id" = :id AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1');
-            $stmt->execute([':id' => $orderId]);
-            $order = $stmt->fetch() ?: null;
-        } elseif ($requestedTxId !== '') {
-            $stmt = $pdo->prepare('SELECT * FROM "orders" WHERE "payment_ref" = :ref AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1');
-            $stmt->execute([':ref' => $requestedTxId]);
-            $order = $stmt->fetch() ?: null;
+
+        if ($requestedKind === 'custom') {
+            if ($orderId !== '') {
+                $stmt = $pdo->prepare('SELECT * FROM "custom_orders" WHERE "id" = :id AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1');
+                $stmt->execute([':id' => $orderId]);
+                $order = $stmt->fetch() ?: null;
+            } elseif ($requestedTxId !== '') {
+                $stmt = $pdo->prepare('SELECT * FROM "custom_orders" WHERE "payment_ref" = :ref AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1');
+                $stmt->execute([':ref' => $requestedTxId]);
+                $order = $stmt->fetch() ?: null;
+            }
+        } else {
+            if ($orderId !== '') {
+                $stmt = $pdo->prepare('SELECT * FROM "orders" WHERE "id" = :id AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1');
+                $stmt->execute([':id' => $orderId]);
+                $order = $stmt->fetch() ?: null;
+            } elseif ($requestedTxId !== '') {
+                $stmt = $pdo->prepare('SELECT * FROM "orders" WHERE "payment_ref" = :ref AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1');
+                $stmt->execute([':ref' => $requestedTxId]);
+                $order = $stmt->fetch() ?: null;
+            }
+            if ($order === null && $requestedKind === '') {
+                if ($orderId !== '') {
+                    $stmt = $pdo->prepare('SELECT * FROM "custom_orders" WHERE "id" = :id AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1');
+                    $stmt->execute([':id' => $orderId]);
+                    $order = $stmt->fetch() ?: null;
+                } elseif ($requestedTxId !== '') {
+                    $stmt = $pdo->prepare('SELECT * FROM "custom_orders" WHERE "payment_ref" = :ref AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1');
+                    $stmt->execute([':ref' => $requestedTxId]);
+                    $order = $stmt->fetch() ?: null;
+                }
+                if ($order !== null) {
+                    $targetKind = 'custom';
+                }
+            }
         }
 
         if ($order === null) {
             sendJson(404, ['error' => 'Commande introuvable.']);
         }
 
-        if ((int)($order['total'] ?? 0) <= 0 && ($order['status'] ?? '') === 'payée') {
+        $expectedTotal = $targetKind === 'custom' ? (int)($order['estimated_price'] ?? 0) : (int)($order['total'] ?? 0);
+        if ($targetKind === 'catalog' && $expectedTotal <= 0 && ($order['status'] ?? '') === 'payée') {
             sendJson(200, [
                 'ok' => true,
                 'verified' => true,
+                'order_kind' => 'catalog',
                 'status' => 'approved',
                 'order_status' => 'payée',
                 'order_id' => $order['id'],
@@ -759,16 +1138,47 @@ try {
             sendJson(403, ['error' => 'Référence de transaction non vérifiable pour cette commande.']);
         }
 
+        if ($targetKind === 'custom') {
+            $applied = applyVerifiedTransactionToCustomOrder($pdo, $order, $txObj, $txId);
+            if ($applied['amount_mismatch']) {
+                sendJson(400, [
+                    'ok' => false,
+                    'verified' => false,
+                    'order_kind' => 'custom',
+                    'status' => $applied['tx_status'],
+                    'order_status' => $applied['order_status'],
+                    'custom_status' => $applied['custom_status'],
+                    'order_id' => $order['id'],
+                    'order_number' => $order['order_number'],
+                    'total' => $expectedTotal,
+                    'error' => 'Le montant payé ne correspond pas au total de la commande.',
+                ]);
+            }
+            sendJson(200, [
+                'ok' => true,
+                'verified' => $applied['order_status'] === 'payée',
+                'order_kind' => 'custom',
+                'status' => $applied['tx_status'],
+                'order_status' => $applied['order_status'],
+                'custom_status' => $applied['custom_status'],
+                'order_id' => $order['id'],
+                'order_number' => $order['order_number'],
+                'total' => $expectedTotal,
+                'tx_id' => $txId,
+            ]);
+        }
+
         $applied = applyVerifiedTransactionToOrder($pdo, $order, $txObj, $txId);
         if ($applied['amount_mismatch']) {
             sendJson(400, [
                 'ok' => false,
                 'verified' => false,
+                'order_kind' => 'catalog',
                 'status' => $applied['tx_status'],
                 'order_status' => $applied['order_status'],
                 'order_id' => $order['id'],
                 'order_number' => $order['order_number'],
-                'total' => (int)($order['total'] ?? 0),
+                'total' => $expectedTotal,
                 'error' => 'Le montant payé ne correspond pas au total de la commande.',
             ]);
         }
@@ -776,11 +1186,12 @@ try {
         sendJson(200, [
             'ok' => true,
             'verified' => $applied['order_status'] === 'payée',
+            'order_kind' => 'catalog',
             'status' => $applied['tx_status'],
             'order_status' => $applied['order_status'],
             'order_id' => $order['id'],
             'order_number' => $order['order_number'],
-            'total' => (int)($order['total'] ?? 0),
+            'total' => $expectedTotal,
             'tx_id' => $txId,
         ]);
     }
@@ -822,24 +1233,60 @@ try {
         }
 
         $resolvedOrderId = trim((string)($verifiedTx['custom_metadata']['order_id'] ?? $metaOrderId));
+        $metaKind = trim((string)($verifiedTx['custom_metadata']['order_kind'] ?? ($eventEntity['custom_metadata']['order_kind'] ?? '')));
+        $targetKind = ($metaKind === 'custom') ? 'custom' : 'catalog';
         $order = null;
-        if ($resolvedOrderId !== '') {
-            $stmt = $pdo->prepare('SELECT * FROM "orders" WHERE "id" = :id AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1');
-            $stmt->execute([':id' => $resolvedOrderId]);
-            $order = $stmt->fetch() ?: null;
-        }
-        if ($order === null && $txId !== '') {
-            $stmt = $pdo->prepare('SELECT * FROM "orders" WHERE "payment_ref" = :ref AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1');
-            $stmt->execute([':ref' => $txId]);
-            $order = $stmt->fetch() ?: null;
+
+        if ($targetKind === 'custom') {
+            if ($resolvedOrderId !== '') {
+                $stmt = $pdo->prepare('SELECT * FROM "custom_orders" WHERE "id" = :id AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1');
+                $stmt->execute([':id' => $resolvedOrderId]);
+                $order = $stmt->fetch() ?: null;
+            }
+            if ($order === null && $txId !== '') {
+                $stmt = $pdo->prepare('SELECT * FROM "custom_orders" WHERE "payment_ref" = :ref AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1');
+                $stmt->execute([':ref' => $txId]);
+                $order = $stmt->fetch() ?: null;
+            }
+        } else {
+            if ($resolvedOrderId !== '') {
+                $stmt = $pdo->prepare('SELECT * FROM "orders" WHERE "id" = :id AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1');
+                $stmt->execute([':id' => $resolvedOrderId]);
+                $order = $stmt->fetch() ?: null;
+            }
+            if ($order === null && $txId !== '') {
+                $stmt = $pdo->prepare('SELECT * FROM "orders" WHERE "payment_ref" = :ref AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1');
+                $stmt->execute([':ref' => $txId]);
+                $order = $stmt->fetch() ?: null;
+            }
+            if ($order === null) {
+                if ($resolvedOrderId !== '') {
+                    $stmt = $pdo->prepare('SELECT * FROM "custom_orders" WHERE "id" = :id AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1');
+                    $stmt->execute([':id' => $resolvedOrderId]);
+                    $order = $stmt->fetch() ?: null;
+                }
+                if ($order === null && $txId !== '') {
+                    $stmt = $pdo->prepare('SELECT * FROM "custom_orders" WHERE "payment_ref" = :ref AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1');
+                    $stmt->execute([':ref' => $txId]);
+                    $order = $stmt->fetch() ?: null;
+                }
+                if ($order !== null) {
+                    $targetKind = 'custom';
+                }
+            }
         }
 
         if ($order === null) {
             sendJson(200, ['received' => true, 'matched' => false]);
         }
 
-        applyVerifiedTransactionToOrder($pdo, $order, $verifiedTx, $txId !== '' ? $txId : (string)($order['payment_ref'] ?? ''));
-        sendJson(200, ['received' => true, 'matched' => true]);
+        $ref = $txId !== '' ? $txId : (string)($order['payment_ref'] ?? '');
+        if ($targetKind === 'custom') {
+            applyVerifiedTransactionToCustomOrder($pdo, $order, $verifiedTx, $ref);
+        } else {
+            applyVerifiedTransactionToOrder($pdo, $order, $verifiedTx, $ref);
+        }
+        sendJson(200, ['received' => true, 'matched' => true, 'order_kind' => $targetKind]);
     }
 
     sendJson(404, ['error' => 'Action FedaPay inconnue.']);

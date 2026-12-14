@@ -79,6 +79,7 @@ Chart.register(
 
 const ORDER_STATUSES = ['en attente', 'payée', 'remboursée', 'annulée'];
 const CUSTOM_STATUSES = [
+  'en attente de paiement',
   'reçue',
   'en analyse',
   'attribuée',
@@ -3229,6 +3230,18 @@ export default function AdminPage() {
                                 </td>
                                 <td style={{ textAlign: 'right', whiteSpace: 'nowrap', fontWeight: 700 }}>
                                   {fmtPrice(o.estimated_price || 0)}
+                                  {o.payment_status ? (
+                                    <small
+                                      style={{
+                                        display: 'block',
+                                        fontWeight: 600,
+                                        color: o.payment_status === 'payée' ? '#059669' : '#d97706'
+                                      }}
+                                    >
+                                      {o.payment_status}
+                                      {o.payment_ref ? ` · #${o.payment_ref}` : ''}
+                                    </small>
+                                  ) : null}
                                 </td>
                                 <td>
                                   <input

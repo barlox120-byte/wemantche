@@ -109,6 +109,9 @@ export interface CustomOrder {
   instructions: string;
   estimated_price: number;
   status: string;
+  payment_status?: string;
+  payment_method?: string;
+  payment_ref?: string;
   assigned_to?: string;
   max_downloads?: number;
   created_at?: number;
