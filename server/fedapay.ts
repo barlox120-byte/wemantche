@@ -211,16 +211,43 @@ async function fedaPayRequest(
   }
 
   if (!resp.ok) {
+    const flattenErrors = (node: unknown): string[] => {
+      if (Array.isArray(node)) return node.flatMap(flattenErrors);
+      if (node && typeof node === 'object') return Object.values(node).flatMap(flattenErrors);
+      const s = String(node || '').trim();
+      return s ? [s] : [];
+    };
+    const baseMsg = String(json?.message || '').trim();
+    const errParts = json?.errors ? Array.from(new Set(flattenErrors(json.errors))) : [];
     const msg =
-      json?.message ||
-      (Array.isArray(json?.errors) ? json.errors.join(', ') : '') ||
+      (baseMsg && errParts.length ? `${baseMsg} — ${errParts.join(', ')}` : baseMsg || errParts.join(', ')) ||
       `Erreur API FedaPay (${resp.status})`;
-    const err = new Error(String(msg));
+    const err = new Error(msg);
     (err as any).statusCode = resp.status;
     throw err;
   }
 
   return json;
+}
+
+async function createFedaPayTransactionWithFallback(
+  secretKey: string,
+  mode: FedaPayMode,
+  txBody: Record<string, any>
+): Promise<any> {
+  try {
+    return await fedaPayRequest('POST', '/transactions', secretKey, mode, txBody);
+  } catch (err: any) {
+    const code = Number(err?.statusCode || 0);
+    if (txBody?.customer?.phone_number && code >= 400 && code < 500 && code !== 401 && code !== 403) {
+      const { phone_number: _omitted, ...restCustomer } = txBody.customer;
+      return await fedaPayRequest('POST', '/transactions', secretKey, mode, {
+        ...txBody,
+        customer: restCustomer
+      });
+    }
+    throw err;
+  }
 }
 
 function extractTxObject(payload: any): Record<string, any> | null {
@@ -555,7 +582,7 @@ export function registerFedaPayRoutes(app: Express): void {
       }
 
       try {
-        const txResp = await fedaPayRequest('POST', '/transactions', secretKey, mode, {
+        const txResp = await createFedaPayTransactionWithFallback(secretKey, mode, {
           description: `Commande ${order.order_number} — WEMANTCHE REDACTION (${quote.items.length} article${quote.items.length > 1 ? 's' : ''})`,
           amount: quote.total,
           currency: { iso: 'XOF' },
@@ -745,7 +772,7 @@ export function registerFedaPayRoutes(app: Express): void {
       }
 
       try {
-        const txResp = await fedaPayRequest('POST', '/transactions', secretKey, mode, {
+        const txResp = await createFedaPayTransactionWithFallback(secretKey, mode, {
           description: `Commande sur mesure ${order.order_number} — ${order.doc_type} (${order.pages} p.)`,
           amount: totalAmount,
           currency: { iso: 'XOF' },

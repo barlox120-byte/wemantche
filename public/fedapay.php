@@ -762,14 +762,46 @@ function fedaPayRequest(string $method, string $endpoint, string $secretKey, str
     }
 
     if ($httpCode < 200 || $httpCode >= 300) {
-        $msg = $decoded['message'] ?? ('Erreur API FedaPay (' . $httpCode . ')');
-        if (empty($decoded['message']) && !empty($decoded['errors']) && is_array($decoded['errors'])) {
-            $msg = implode(', ', array_map('strval', $decoded['errors']));
+        $flattenErrors = static function ($node) use (&$flattenErrors): array {
+            if (is_array($node)) {
+                $out = [];
+                foreach ($node as $v) {
+                    foreach ($flattenErrors($v) as $s) {
+                        $out[] = $s;
+                    }
+                }
+                return $out;
+            }
+            $s = trim((string)$node);
+            return $s !== '' ? [$s] : [];
+        };
+        $msg = trim((string)($decoded['message'] ?? ''));
+        $errParts = !empty($decoded['errors']) ? $flattenErrors($decoded['errors']) : [];
+        if (!empty($errParts)) {
+            $errText = implode(', ', array_unique($errParts));
+            $msg = $msg !== '' ? ($msg . ' — ' . $errText) : $errText;
         }
-        throw new RuntimeException((string)$msg, $httpCode);
+        if ($msg === '') {
+            $msg = 'Erreur API FedaPay (' . $httpCode . ')';
+        }
+        throw new RuntimeException($msg, $httpCode);
     }
 
     return $decoded;
+}
+
+function createFedaPayTransactionWithFallback(string $secretKey, string $mode, array $txBody): array {
+    try {
+        return fedaPayRequest('POST', '/transactions', $secretKey, $mode, $txBody);
+    } catch (Throwable $err) {
+        $code = (int)$err->getCode();
+        $hasPhone = isset($txBody['customer']) && is_array($txBody['customer']) && isset($txBody['customer']['phone_number']);
+        if ($hasPhone && $code >= 400 && $code < 500 && $code !== 401 && $code !== 403) {
+            unset($txBody['customer']['phone_number']);
+            return fedaPayRequest('POST', '/transactions', $secretKey, $mode, $txBody);
+        }
+        throw $err;
+    }
 }
 
 function extractTxObject(array $payload): ?array {
@@ -1192,7 +1224,7 @@ try {
 
         try {
             $count = count($quote['items']);
-            $txResp = fedaPayRequest('POST', '/transactions', $secretKey, $mode, [
+            $txResp = createFedaPayTransactionWithFallback($secretKey, $mode, [
                 'description' => sprintf('Commande %s — WEMANTCHE REDACTION (%d article%s)', $orderNumber, $count, $count > 1 ? 's' : ''),
                 'amount' => $quote['total'],
                 'currency' => ['iso' => 'XOF'],
@@ -1427,7 +1459,7 @@ try {
         }
 
         try {
-            $txResp = fedaPayRequest('POST', '/transactions', $secretKey, $mode, [
+            $txResp = createFedaPayTransactionWithFallback($secretKey, $mode, [
                 'description' => sprintf('Commande sur mesure %s — %s (%d p.)', (string)$order['order_number'], (string)$order['doc_type'], (int)$order['pages']),
                 'amount' => $totalAmount,
                 'currency' => ['iso' => 'XOF'],
