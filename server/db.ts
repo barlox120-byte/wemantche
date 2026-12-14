@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { and, eq, getTableColumns, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, isNull, or, sql } from 'drizzle-orm';
 import { getDb, getPool, isPostgresConfigured } from '../src/db/index.ts';
 import { TABLE_REGISTRY, type TableName } from '../src/db/schema.ts';
 import { seedPostgresIfEmpty } from '../src/db/seed.ts';
@@ -30,6 +30,28 @@ const getCache = new Map<string, { epoch: number; expiresAt: number; data: any |
 const PG_SCHEMA_UPDATES = [
   'ALTER TABLE "categories" ADD COLUMN IF NOT EXISTS "promo_enabled" boolean DEFAULT false',
   'ALTER TABLE "categories" ADD COLUMN IF NOT EXISTS "promo_price" integer DEFAULT 0',
+  `CREATE TABLE IF NOT EXISTS "site_visits" (
+    "id" text PRIMARY KEY NOT NULL,
+    "session_id" text NOT NULL,
+    "visitor_id" text DEFAULT '',
+    "path" text NOT NULL,
+    "page_title" text DEFAULT '',
+    "referrer" text DEFAULT 'direct',
+    "country" text DEFAULT '',
+    "country_code" text DEFAULT '',
+    "region" text DEFAULT '',
+    "city" text DEFAULT '',
+    "device_type" text DEFAULT 'Ordinateur',
+    "browser" text DEFAULT 'Autre',
+    "os" text DEFAULT 'Autre',
+    "language" text DEFAULT 'fr',
+    "screen" text DEFAULT '',
+    "user_email" text DEFAULT '',
+    "visited_ts" bigint NOT NULL,
+    "created_at" bigint,
+    "updated_at" bigint,
+    "deleted" boolean DEFAULT false
+  )`,
 ];
 
 const PG_PERFORMANCE_INDEXES = [
@@ -48,6 +70,9 @@ const PG_PERFORMANCE_INDEXES = [
   'CREATE INDEX IF NOT EXISTS "idx_reviews_product" ON "reviews" USING btree ("product_id", "approved")',
   'CREATE INDEX IF NOT EXISTS "idx_testimonials_visible_sort" ON "testimonials" USING btree ("visible", "sort_order")',
   'CREATE INDEX IF NOT EXISTS "idx_users_email_lower" ON "users" USING btree (LOWER("email"))',
+  'CREATE INDEX IF NOT EXISTS "idx_site_visits_ts" ON "site_visits" USING btree ("visited_ts")',
+  'CREATE INDEX IF NOT EXISTS "idx_site_visits_country" ON "site_visits" USING btree ("country_code")',
+  'CREATE INDEX IF NOT EXISTS "idx_site_visits_path" ON "site_visits" USING btree ("path")',
 ];
 
 function getTableEpoch(table: string): number {
@@ -384,8 +409,12 @@ export const Db = {
 
     if (!shouldUsePostgres()) {
       const db = ensureJsonDb();
-      const rows = Array.isArray(db[table]) ? db[table] : [];
-      return writeCache(projectJsonRows(rows, validFilters, omitSet, limit));
+      const rawRows = Array.isArray(db[table]) ? db[table] : [];
+      const orderedRows =
+        table === 'site_visits'
+          ? [...rawRows].sort((a, b) => (Number(b?.visited_ts) || 0) - (Number(a?.visited_ts) || 0))
+          : rawRows;
+      return writeCache(projectJsonRows(orderedRows, validFilters, omitSet, limit));
     }
 
     try {
@@ -410,25 +439,35 @@ export const Db = {
         for (const col of Object.keys(validCols)) {
           if (!omitSet.has(col)) selectShape[col] = tbl[col];
         }
-        const rows = await db
+        const query = db
           .select(selectShape)
           .from(tbl)
-          .where(and(...conditions))
-          .limit(limit);
+          .where(and(...conditions));
+        const rows =
+          table === 'site_visits'
+            ? await query.orderBy(desc(tbl.visited_ts)).limit(limit)
+            : await query.limit(limit);
         return writeCache(rows);
       }
 
-      const rows = await db
+      const query = db
         .select()
         .from(tbl)
-        .where(and(...conditions))
-        .limit(limit);
+        .where(and(...conditions));
+      const rows =
+        table === 'site_visits'
+          ? await query.orderBy(desc(tbl.visited_ts)).limit(limit)
+          : await query.limit(limit);
       return writeCache(rows);
     } catch (error) {
       if (handleDevFallback(error)) {
         const db = ensureJsonDb();
-        const rows = Array.isArray(db[table]) ? db[table] : [];
-        return writeCache(projectJsonRows(rows, validFilters, omitSet, limit));
+        const rawRows = Array.isArray(db[table]) ? db[table] : [];
+        const orderedRows =
+          table === 'site_visits'
+            ? [...rawRows].sort((a, b) => (Number(b?.visited_ts) || 0) - (Number(a?.visited_ts) || 0))
+            : rawRows;
+        return writeCache(projectJsonRows(orderedRows, validFilters, omitSet, limit));
       }
       console.error('[Db.list] Database query failed');
       throw new Error('Erreur de lecture en base de données.', { cause: error });

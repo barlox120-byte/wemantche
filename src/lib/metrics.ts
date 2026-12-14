@@ -9,6 +9,7 @@ import type {
   OrderFile,
   Product,
   Review,
+  SiteVisit,
   User
 } from '../types';
 
@@ -231,3 +232,306 @@ export function computeAdminMetrics(
     topProducts
   };
 }
+
+export type TrafficRange = '24h' | '7j' | '30j' | 'all';
+
+export interface CountryTrafficRow {
+  country: string;
+  country_code: string;
+  flag: string;
+  topCity: string;
+  views: number;
+  visitors: number;
+  share: number;
+}
+
+export interface CityTrafficRow {
+  city: string;
+  country: string;
+  country_code: string;
+  views: number;
+  share: number;
+}
+
+export interface PageTrafficRow {
+  path: string;
+  title: string;
+  views: number;
+  visitors: number;
+  share: number;
+  lastVisited: number;
+}
+
+export interface DimensionTrafficRow {
+  label: string;
+  views: number;
+  share: number;
+}
+
+export interface TrafficAnalyticsSummary {
+  totalViews: number;
+  uniqueVisitors: number;
+  uniqueSessions: number;
+  avgPagesPerSession: number;
+  countriesCount: number;
+  pagesCount: number;
+  countries: CountryTrafficRow[];
+  cities: CityTrafficRow[];
+  pages: PageTrafficRow[];
+  devices: DimensionTrafficRow[];
+  browsers: DimensionTrafficRow[];
+  operatingSystems: DimensionTrafficRow[];
+  referrers: DimensionTrafficRow[];
+  languages: DimensionTrafficRow[];
+  timeline: {
+    labels: string[];
+    views: number[];
+    visitors: number[];
+  };
+  recentVisits: SiteVisit[];
+}
+
+export function countryCodeToFlag(code?: string): string {
+  const clean = (code || '').trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(clean)) return '🌍';
+  return String.fromCodePoint(
+    0x1f1e6 + clean.charCodeAt(0) - 65,
+    0x1f1e6 + clean.charCodeAt(1) - 65
+  );
+}
+
+function buildDimensionRows(counts: Map<string, number>, total: number): DimensionTrafficRow[] {
+  return [...counts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .map(([label, views]) => ({
+      label,
+      views,
+      share: total > 0 ? Math.round((views / total) * 1000) / 10 : 0,
+    }));
+}
+
+export function computeTrafficAnalytics(
+  visits: readonly SiteVisit[],
+  range: TrafficRange,
+  nowMs: number = Date.now()
+): TrafficAnalyticsSummary {
+  const cutoffMap: Record<TrafficRange, number> = {
+    '24h': nowMs - 86400000,
+    '7j': nowMs - 7 * 86400000,
+    '30j': nowMs - 30 * 86400000,
+    all: 0,
+  };
+  const cutoff = cutoffMap[range];
+
+  const activeVisits = visits
+    .filter(v => {
+      if (v.deleted) return false;
+      const ts = Number(v.visited_ts || v.created_at || 0);
+      return ts >= cutoff;
+    })
+    .sort((a, b) => Number(b.visited_ts || b.created_at || 0) - Number(a.visited_ts || a.created_at || 0));
+
+  const totalViews = activeVisits.length;
+  const visitorSet = new Set<string>();
+  const sessionSet = new Set<string>();
+
+  const countryMap = new Map<
+    string,
+    {
+      country: string;
+      country_code: string;
+      views: number;
+      visitors: Set<string>;
+      cityCounts: Map<string, number>;
+    }
+  >();
+  const cityMap = new Map<string, { city: string; country: string; country_code: string; views: number }>();
+  const pageMap = new Map<
+    string,
+    { path: string; title: string; views: number; visitors: Set<string>; lastVisited: number }
+  >();
+
+  const deviceCounts = new Map<string, number>();
+  const browserCounts = new Map<string, number>();
+  const osCounts = new Map<string, number>();
+  const refCounts = new Map<string, number>();
+  const langCounts = new Map<string, number>();
+
+  for (const v of activeVisits) {
+    const vid = v.visitor_id || v.session_id || v.id;
+    const sid = v.session_id || v.id;
+    visitorSet.add(vid);
+    sessionSet.add(sid);
+
+    const ts = Number(v.visited_ts || v.created_at || 0);
+    const code = (v.country_code || '').trim().toUpperCase();
+    const countryName = (v.country || '').trim() || 'Non déterminé';
+    const countryKey = `${code || 'XX'}|${countryName}`;
+    let cEntry = countryMap.get(countryKey);
+    if (!cEntry) {
+      cEntry = {
+        country: countryName,
+        country_code: code,
+        views: 0,
+        visitors: new Set<string>(),
+        cityCounts: new Map<string, number>(),
+      };
+      countryMap.set(countryKey, cEntry);
+    }
+    cEntry.views += 1;
+    cEntry.visitors.add(vid);
+
+    const cityName = (v.city || '').trim();
+    if (cityName) {
+      cEntry.cityCounts.set(cityName, (cEntry.cityCounts.get(cityName) || 0) + 1);
+      const cityKey = `${cityName}|${countryName}`;
+      const existingCity = cityMap.get(cityKey);
+      if (existingCity) {
+        existingCity.views += 1;
+      } else {
+        cityMap.set(cityKey, {
+          city: cityName,
+          country: countryName,
+          country_code: code,
+          views: 1,
+        });
+      }
+    }
+
+    const pathKey = (v.path || '/').trim() || '/';
+    let pEntry = pageMap.get(pathKey);
+    if (!pEntry) {
+      pEntry = {
+        path: pathKey,
+        title: (v.page_title || pathKey).trim(),
+        views: 0,
+        visitors: new Set<string>(),
+        lastVisited: ts,
+      };
+      pageMap.set(pathKey, pEntry);
+    }
+    pEntry.views += 1;
+    pEntry.visitors.add(vid);
+    if (ts > pEntry.lastVisited) {
+      pEntry.lastVisited = ts;
+      if (v.page_title) pEntry.title = v.page_title;
+    }
+
+    const dev = (v.device_type || 'Ordinateur').trim();
+    deviceCounts.set(dev, (deviceCounts.get(dev) || 0) + 1);
+
+    const br = (v.browser || 'Autre').trim();
+    browserCounts.set(br, (browserCounts.get(br) || 0) + 1);
+
+    const os = (v.os || 'Autre').trim();
+    osCounts.set(os, (osCounts.get(os) || 0) + 1);
+
+    const ref = (v.referrer || 'Accès direct').trim();
+    refCounts.set(ref, (refCounts.get(ref) || 0) + 1);
+
+    const lang = ((v.language || 'fr').split('-')[0] || 'fr').toUpperCase();
+    langCounts.set(lang, (langCounts.get(lang) || 0) + 1);
+  }
+
+  const countries: CountryTrafficRow[] = [...countryMap.values()]
+    .sort((a, b) => b.views - a.views)
+    .map(c => {
+      const topCity = [...c.cityCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+      return {
+        country: c.country,
+        country_code: c.country_code,
+        flag: countryCodeToFlag(c.country_code),
+        topCity,
+        views: c.views,
+        visitors: c.visitors.size,
+        share: totalViews > 0 ? Math.round((c.views / totalViews) * 1000) / 10 : 0,
+      };
+    });
+
+  const cities: CityTrafficRow[] = [...cityMap.values()]
+    .sort((a, b) => b.views - a.views)
+    .slice(0, 12)
+    .map(c => ({
+      ...c,
+      share: totalViews > 0 ? Math.round((c.views / totalViews) * 1000) / 10 : 0,
+    }));
+
+  const pages: PageTrafficRow[] = [...pageMap.values()]
+    .sort((a, b) => b.views - a.views)
+    .map(p => ({
+      path: p.path,
+      title: p.title,
+      views: p.views,
+      visitors: p.visitors.size,
+      share: totalViews > 0 ? Math.round((p.views / totalViews) * 1000) / 10 : 0,
+      lastVisited: p.lastVisited,
+    }));
+
+  // Build timeline series
+  const timelineLabels: string[] = [];
+  const timelineViews: number[] = [];
+  const timelineVisitors: number[] = [];
+
+  if (range === '24h') {
+    for (let i = 11; i >= 0; i--) {
+      const bucketEnd = nowMs - i * 2 * 3600000;
+      const bucketStart = bucketEnd - 2 * 3600000;
+      const d = new Date(bucketEnd);
+      timelineLabels.push(`${String(d.getHours()).padStart(2, '0')}h`);
+      const bucketVisits = activeVisits.filter(v => {
+        const ts = Number(v.visited_ts || v.created_at || 0);
+        return ts > bucketStart && ts <= bucketEnd;
+      });
+      timelineViews.push(bucketVisits.length);
+      timelineVisitors.push(new Set(bucketVisits.map(v => v.visitor_id || v.session_id || v.id)).size);
+    }
+  } else {
+    const numDays = range === '7j' ? 7 : range === '30j' ? 14 : 14;
+    const daySpan = range === '30j' || range === 'all' ? 30 : 7;
+    const stepDays = Math.max(1, Math.round(daySpan / numDays));
+    for (let i = numDays - 1; i >= 0; i--) {
+      const dEnd = new Date(nowMs);
+      dEnd.setHours(23, 59, 59, 999);
+      dEnd.setDate(dEnd.getDate() - i * stepDays);
+      const dStart = new Date(dEnd);
+      dStart.setDate(dStart.getDate() - stepDays);
+      timelineLabels.push(
+        range === '7j'
+          ? dEnd.toLocaleDateString('fr-FR', { weekday: 'short' })
+          : dEnd.toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' })
+      );
+      const startMs = dStart.getTime();
+      const endMs = dEnd.getTime();
+      const bucketVisits = activeVisits.filter(v => {
+        const ts = Number(v.visited_ts || v.created_at || 0);
+        return ts > startMs && ts <= endMs;
+      });
+      timelineViews.push(bucketVisits.length);
+      timelineVisitors.push(new Set(bucketVisits.map(v => v.visitor_id || v.session_id || v.id)).size);
+    }
+  }
+
+  return {
+    totalViews,
+    uniqueVisitors: visitorSet.size,
+    uniqueSessions: sessionSet.size,
+    avgPagesPerSession: sessionSet.size > 0 ? Math.round((totalViews / sessionSet.size) * 10) / 10 : 0,
+    countriesCount: countries.filter(c => c.country !== 'Non déterminé').length || countries.length,
+    pagesCount: pages.length,
+    countries,
+    cities,
+    pages,
+    devices: buildDimensionRows(deviceCounts, totalViews),
+    browsers: buildDimensionRows(browserCounts, totalViews),
+    operatingSystems: buildDimensionRows(osCounts, totalViews),
+    referrers: buildDimensionRows(refCounts, totalViews),
+    languages: buildDimensionRows(langCounts, totalViews),
+    timeline: {
+      labels: timelineLabels,
+      views: timelineViews,
+      visitors: timelineVisitors,
+    },
+    recentVisits: activeVisits.slice(0, 120),
+  };
+}
+

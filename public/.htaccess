@@ -40,10 +40,13 @@ RewriteEngine On
   <FilesMatch "^(index\.html)$">
     Header set Cache-Control "no-cache, must-revalidate"
   </FilesMatch>
-  <FilesMatch "^(tables|upload)\.php$">
+  <FilesMatch "^(tables|upload|geo)\.php$">
     Header set Cache-Control "no-store, no-cache, must-revalidate"
   </FilesMatch>
 </IfModule>
+
+# Router la géolocalisation visiteur /geo vers geo.php
+RewriteRule ^geo/?$ geo.php [QSA,L]
 
 # Router les téléversements /upload vers upload.php
 RewriteRule ^upload/?$ upload.php [QSA,L]

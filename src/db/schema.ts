@@ -391,6 +391,37 @@ export const settings = pgTable(
   t => [index('idx_settings_key').on(t.key)]
 );
 
+export const siteVisits = pgTable(
+  'site_visits',
+  {
+    id: text('id').primaryKey(),
+    session_id: text('session_id').notNull(),
+    visitor_id: text('visitor_id').default(''),
+    path: text('path').notNull(),
+    page_title: text('page_title').default(''),
+    referrer: text('referrer').default('direct'),
+    country: text('country').default(''),
+    country_code: text('country_code').default(''),
+    region: text('region').default(''),
+    city: text('city').default(''),
+    device_type: text('device_type').default('Ordinateur'),
+    browser: text('browser').default('Autre'),
+    os: text('os').default('Autre'),
+    language: text('language').default('fr'),
+    screen: text('screen').default(''),
+    user_email: text('user_email').default(''),
+    visited_ts: bigint('visited_ts', { mode: 'number' }).notNull(),
+    created_at: bigint('created_at', { mode: 'number' }),
+    updated_at: bigint('updated_at', { mode: 'number' }),
+    deleted: boolean('deleted').default(false),
+  },
+  t => [
+    index('idx_site_visits_ts').on(t.visited_ts),
+    index('idx_site_visits_country').on(t.country_code),
+    index('idx_site_visits_path').on(t.path),
+  ]
+);
+
 export const TABLE_REGISTRY = {
   products,
   categories,
@@ -409,6 +440,7 @@ export const TABLE_REGISTRY = {
   notifications,
   admin_logs: adminLogs,
   settings,
+  site_visits: siteVisits,
 } as const;
 
 export type TableName = keyof typeof TABLE_REGISTRY;

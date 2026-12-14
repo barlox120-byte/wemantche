@@ -581,6 +581,7 @@ export function createSeedData(): Record<string, any[]> {
     testimonials,
     blog_posts,
     messages,
-    settings
+    settings,
+    site_visits: []
   };
 }

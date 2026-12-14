@@ -276,3 +276,25 @@ export interface SessionData {
   role: string;
   at: number;
 }
+
+export interface SiteVisit {
+  id: string;
+  session_id: string;
+  visitor_id?: string;
+  path: string;
+  page_title?: string;
+  referrer?: string;
+  country?: string;
+  country_code?: string;
+  region?: string;
+  city?: string;
+  device_type?: string;
+  browser?: string;
+  os?: string;
+  language?: string;
+  screen?: string;
+  user_email?: string;
+  visited_ts: number;
+  created_at?: number;
+  deleted?: boolean;
+}

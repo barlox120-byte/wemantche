@@ -167,6 +167,13 @@ function getSchema(): array {
             'id' => 'text', 'key' => 'text', 'value' => 'text', 'label' => 'text',
             'created_at' => 'int', 'updated_at' => 'int', 'deleted' => 'bool',
         ],
+        'site_visits' => [
+            'id' => 'text', 'session_id' => 'text', 'visitor_id' => 'text', 'path' => 'text',
+            'page_title' => 'text', 'referrer' => 'text', 'country' => 'text', 'country_code' => 'text',
+            'region' => 'text', 'city' => 'text', 'device_type' => 'text', 'browser' => 'text',
+            'os' => 'text', 'language' => 'text', 'screen' => 'text', 'user_email' => 'text',
+            'visited_ts' => 'int', 'created_at' => 'int', 'updated_at' => 'int', 'deleted' => 'bool',
+        ],
     ];
 }
 
@@ -261,13 +268,48 @@ function bindTypedParams(PDOStatement $stmt, array $typedParams): void {
     }
 }
 
+function ensureSiteVisitsTable(PDO $pdo): void {
+    $pdo->exec('
+        CREATE TABLE IF NOT EXISTS "site_visits" (
+            "id" text PRIMARY KEY NOT NULL,
+            "session_id" text NOT NULL,
+            "visitor_id" text DEFAULT \'\',
+            "path" text NOT NULL,
+            "page_title" text DEFAULT \'\',
+            "referrer" text DEFAULT \'direct\',
+            "country" text DEFAULT \'\',
+            "country_code" text DEFAULT \'\',
+            "region" text DEFAULT \'\',
+            "city" text DEFAULT \'\',
+            "device_type" text DEFAULT \'Ordinateur\',
+            "browser" text DEFAULT \'Autre\',
+            "os" text DEFAULT \'Autre\',
+            "language" text DEFAULT \'fr\',
+            "screen" text DEFAULT \'\',
+            "user_email" text DEFAULT \'\',
+            "visited_ts" bigint NOT NULL,
+            "created_at" bigint,
+            "updated_at" bigint,
+            "deleted" boolean DEFAULT false
+        )
+    ');
+    $pdo->exec('CREATE INDEX IF NOT EXISTS "idx_site_visits_ts" ON "site_visits" USING btree ("visited_ts")');
+    $pdo->exec('CREATE INDEX IF NOT EXISTS "idx_site_visits_country" ON "site_visits" USING btree ("country_code")');
+    $pdo->exec('CREATE INDEX IF NOT EXISTS "idx_site_visits_path" ON "site_visits" USING btree ("path")');
+}
+
 function executeWithCategorySchemaRetry(PDO $pdo, string $table, callable $op) {
     try {
         return $op();
     } catch (PDOException $e) {
-        if ($table === 'categories' && (string)$e->getCode() === '42703') {
+        $sqlState = (string)$e->getCode();
+        if ($table === 'categories' && $sqlState === '42703') {
             $pdo->exec('ALTER TABLE "categories" ADD COLUMN IF NOT EXISTS "promo_enabled" boolean DEFAULT false');
             $pdo->exec('ALTER TABLE "categories" ADD COLUMN IF NOT EXISTS "promo_price" integer DEFAULT 0');
+            return $op();
+        }
+        if ($table === 'site_visits' && ($sqlState === '42P01' || $sqlState === '42703')) {
+            ensureSiteVisitsTable($pdo);
             return $op();
         }
         throw $e;
@@ -366,11 +408,13 @@ try {
             }
         }
 
+        $orderClause = $table === 'site_visits' ? ' ORDER BY "visited_ts" DESC' : '';
         $sql = sprintf(
-            'SELECT %s FROM "%s" WHERE %s LIMIT %d',
+            'SELECT %s FROM "%s" WHERE %s%s LIMIT %d',
             $selectExpr,
             $table,
             implode(' AND ', $whereParts),
+            $orderClause,
             $limit
         );
         $rows = executeWithCategorySchemaRetry($pdo, $table, function () use ($pdo, $sql, $filterParams) {

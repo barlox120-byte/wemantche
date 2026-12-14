@@ -434,3 +434,29 @@ INSERT INTO "settings" ("id", "key", "value", "label", "created_at", "updated_at
 ON CONFLICT ("id") DO NOTHING;
 ALTER TABLE "categories" ADD COLUMN IF NOT EXISTS "promo_enabled" boolean DEFAULT false;
 ALTER TABLE "categories" ADD COLUMN IF NOT EXISTS "promo_price" integer DEFAULT 0;
+
+CREATE TABLE IF NOT EXISTS "site_visits" (
+	"id" text PRIMARY KEY NOT NULL,
+	"session_id" text NOT NULL,
+	"visitor_id" text DEFAULT '',
+	"path" text NOT NULL,
+	"page_title" text DEFAULT '',
+	"referrer" text DEFAULT 'direct',
+	"country" text DEFAULT '',
+	"country_code" text DEFAULT '',
+	"region" text DEFAULT '',
+	"city" text DEFAULT '',
+	"device_type" text DEFAULT 'Ordinateur',
+	"browser" text DEFAULT 'Autre',
+	"os" text DEFAULT 'Autre',
+	"language" text DEFAULT 'fr',
+	"screen" text DEFAULT '',
+	"user_email" text DEFAULT '',
+	"visited_ts" bigint NOT NULL,
+	"created_at" bigint,
+	"updated_at" bigint,
+	"deleted" boolean DEFAULT false
+);
+CREATE INDEX IF NOT EXISTS "idx_site_visits_ts" ON "site_visits" USING btree ("visited_ts");
+CREATE INDEX IF NOT EXISTS "idx_site_visits_country" ON "site_visits" USING btree ("country_code");
+CREATE INDEX IF NOT EXISTS "idx_site_visits_path" ON "site_visits" USING btree ("path");

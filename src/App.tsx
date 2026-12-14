@@ -5,6 +5,7 @@
 import { Suspense, lazy, useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AppProvider } from './context/AppContext';
+import { trackPageView } from './lib/analytics';
 import { warmSiteImages } from './lib/prefetch';
 import HomePage from './pages/HomePage';
 
@@ -54,6 +55,10 @@ function ScrollToTop() {
   const { pathname, search } = useLocation();
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'auto' });
+    const timer = window.setTimeout(() => {
+      void trackPageView(pathname, search);
+    }, 450);
+    return () => window.clearTimeout(timer);
   }, [pathname, search]);
   return null;
 }

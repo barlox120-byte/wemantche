@@ -5,6 +5,8 @@ import {
   computeAdminMetrics,
   computeProductReviewStats,
   computeSalesSeries,
+  computeTrafficAnalytics,
+  countryCodeToFlag,
   getClientDownloadCount
 } from './metrics';
 
@@ -336,4 +338,118 @@ test('computeAdminMetrics and computeSalesSeries yield clean zeros on empty data
   );
   assert.equal(populatedSeries.hasSales, true);
   assert.equal(populatedSeries.periodTotal, 11800);
+});
+
+test('computeTrafficAnalytics aggregates countries, cities, pages, devices, browsers, OS, and referrers cleanly', () => {
+  const now = new Date('2026-06-10T12:00:00Z').getTime();
+  assert.equal(countryCodeToFlag('BJ'), '🇧🇯');
+  assert.equal(countryCodeToFlag(''), '🌍');
+
+  const empty = computeTrafficAnalytics([], '7j', now);
+  assert.equal(empty.totalViews, 0);
+  assert.equal(empty.countries.length, 0);
+  assert.equal(empty.pages.length, 0);
+
+  const summary = computeTrafficAnalytics(
+    [
+      {
+        id: 'v1',
+        session_id: 's1',
+        visitor_id: 'vis-1',
+        path: '/',
+        page_title: 'Accueil — WEMANTCHE REDACTION',
+        referrer: 'Google',
+        country: 'Bénin',
+        country_code: 'BJ',
+        city: 'Cotonou',
+        device_type: 'Mobile',
+        browser: 'Chrome',
+        os: 'Android',
+        language: 'fr-FR',
+        visited_ts: now - 3600_000,
+      },
+      {
+        id: 'v2',
+        session_id: 's1',
+        visitor_id: 'vis-1',
+        path: '/catalogue',
+        page_title: 'Catalogue',
+        referrer: 'Accès direct',
+        country: 'Bénin',
+        country_code: 'BJ',
+        city: 'Cotonou',
+        device_type: 'Mobile',
+        browser: 'Chrome',
+        os: 'Android',
+        language: 'fr-FR',
+        visited_ts: now - 1800_000,
+      },
+      {
+        id: 'v3',
+        session_id: 's2',
+        visitor_id: 'vis-2',
+        path: '/catalogue',
+        page_title: 'Catalogue',
+        referrer: 'WhatsApp',
+        country: 'France',
+        country_code: 'FR',
+        city: 'Paris',
+        device_type: 'Ordinateur',
+        browser: 'Safari',
+        os: 'macOS',
+        language: 'fr-FR',
+        visited_ts: now - 2 * 86400_000,
+      },
+      {
+        id: 'v4',
+        session_id: 's3',
+        visitor_id: 'vis-3',
+        path: '/contact',
+        page_title: 'Contact',
+        referrer: 'Facebook',
+        country: 'Togo',
+        country_code: 'TG',
+        city: 'Lomé',
+        device_type: 'Mobile',
+        browser: 'Chrome',
+        os: 'Android',
+        language: 'fr-TG',
+        visited_ts: now - 20 * 86400_000, // outside 7j, inside 30j
+      }
+    ],
+    '7j',
+    now
+  );
+
+  assert.equal(summary.totalViews, 3);
+  assert.equal(summary.uniqueVisitors, 2);
+  assert.equal(summary.uniqueSessions, 2);
+  assert.equal(summary.avgPagesPerSession, 1.5);
+  assert.equal(summary.countriesCount, 2);
+  assert.equal(summary.countries[0].country, 'Bénin');
+  assert.equal(summary.countries[0].views, 2);
+  assert.equal(summary.countries[0].visitors, 1);
+  assert.equal(summary.countries[0].topCity, 'Cotonou');
+  assert.equal(summary.pages[0].path, '/catalogue');
+  assert.equal(summary.pages[0].views, 2);
+  assert.equal(summary.devices[0].label, 'Mobile');
+  assert.equal(summary.browsers[0].label, 'Chrome');
+  assert.equal(summary.referrers.length, 3);
+
+  const summary30 = computeTrafficAnalytics(
+    [
+      {
+        id: 'v4',
+        session_id: 's3',
+        visitor_id: 'vis-3',
+        path: '/contact',
+        country: 'Togo',
+        country_code: 'TG',
+        visited_ts: now - 20 * 86400_000,
+      }
+    ],
+    '30j',
+    now
+  );
+  assert.equal(summary30.totalViews, 1);
 });

@@ -126,6 +126,49 @@ async function sendCompressedJson(req: Request, res: Response, status: number, p
   res.status(status).type('application/json; charset=utf-8').send(jsonText);
 }
 
+type GeoPayload = {
+  country: string;
+  country_code: string;
+  region: string;
+  city: string;
+  source: string;
+};
+
+const geoCache = new Map<string, { data: GeoPayload; expiresAt: number }>();
+
+function extractClientPublicIp(req: Request): string {
+  const rawCandidates: string[] = [];
+  const cfIp = req.headers['cf-connecting-ip'];
+  if (typeof cfIp === 'string') rawCandidates.push(cfIp);
+  const xff = req.headers['x-forwarded-for'];
+  if (typeof xff === 'string') {
+    for (const part of xff.split(',')) rawCandidates.push(part.trim());
+  }
+  const realIp = req.headers['x-real-ip'];
+  if (typeof realIp === 'string') rawCandidates.push(realIp);
+  if (req.ip) rawCandidates.push(req.ip);
+  if (req.socket?.remoteAddress) rawCandidates.push(req.socket.remoteAddress);
+
+  for (const raw of rawCandidates) {
+    const clean = raw.replace(/^::ffff:/i, '').trim();
+    if (!clean) continue;
+    if (
+      clean === '127.0.0.1' ||
+      clean === '::1' ||
+      clean.startsWith('10.') ||
+      clean.startsWith('192.168.') ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(clean) ||
+      clean.startsWith('fc') ||
+      clean.startsWith('fd') ||
+      clean.startsWith('fe80:')
+    ) {
+      continue;
+    }
+    return clean;
+  }
+  return '';
+}
+
 async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT || 3000);
@@ -208,6 +251,92 @@ async function startServer() {
       }
     }
   );
+
+  // Visitor geolocation endpoint matching LWS public/geo.php (/geo & /geo.php)
+  app.get(['/geo', '/geo.php'], async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    let headerCode = '';
+    for (const key of ['cf-ipcountry', 'x-country-code', 'geoip-country-code', 'x-vercel-ip-country']) {
+      const val = String(req.headers[key] || '').trim().toUpperCase();
+      if (/^[A-Z]{2}$/.test(val) && val !== 'XX' && val !== 'T1') {
+        headerCode = val;
+        break;
+      }
+    }
+
+    const ip = extractClientPublicIp(req);
+    if (!ip) {
+      return res.json({
+        country: '',
+        country_code: headerCode,
+        region: '',
+        city: '',
+        source: headerCode ? 'header' : 'local',
+      });
+    }
+
+    const cached = geoCache.get(ip);
+    if (cached && cached.expiresAt > Date.now()) {
+      return res.json(cached.data);
+    }
+
+    let result: GeoPayload = {
+      country: '',
+      country_code: headerCode,
+      region: '',
+      city: '',
+      source: headerCode ? 'header' : 'unavailable',
+    };
+
+    try {
+      const resp = await fetch(`https://ipwho.is/${encodeURIComponent(ip)}?lang=fr`, {
+        signal: AbortSignal.timeout(1800),
+      });
+      if (resp.ok) {
+        const json = (await resp.json()) as any;
+        if (json?.success && json?.country_code) {
+          result = {
+            country: String(json.country || ''),
+            country_code: String(json.country_code).toUpperCase(),
+            region: String(json.region || ''),
+            city: String(json.city || ''),
+            source: 'ipwho',
+          };
+        }
+      }
+    } catch {
+      // Fallback below
+    }
+
+    if (!result.country && result.source !== 'ipwho') {
+      try {
+        const resp = await fetch(
+          `http://ip-api.com/json/${encodeURIComponent(ip)}?lang=fr&fields=status,country,countryCode,regionName,city`,
+          { signal: AbortSignal.timeout(1800) }
+        );
+        if (resp.ok) {
+          const json = (await resp.json()) as any;
+          if (json?.status === 'success' && json?.countryCode) {
+            result = {
+              country: String(json.country || ''),
+              country_code: String(json.countryCode).toUpperCase(),
+              region: String(json.regionName || ''),
+              city: String(json.city || ''),
+              source: 'ipapi',
+            };
+          }
+        }
+      } catch {
+        // Ignore external lookup timeout
+      }
+    }
+
+    if (result.country_code) {
+      if (geoCache.size > 500) geoCache.clear();
+      geoCache.set(ip, { data: result, expiresAt: Date.now() + 86_400_000 });
+    }
+    return res.json(result);
+  });
 
   // RESTful Table API matching original WEMANTCHE routes (/tables/:table)
   app.get('/tables/:table', async (req, res) => {

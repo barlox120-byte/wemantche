@@ -25,6 +25,7 @@ import {
   ProductModal,
   TestimonialModal
 } from '../components/admin/AdminModals';
+import { AdminTrafficPanel } from '../components/admin/AdminTrafficPanel';
 import { Stars } from '../components/Layout';
 import { useApp } from '../context/AppContext';
 import { API, fmtPrice } from '../lib/api';
@@ -34,7 +35,9 @@ import {
   computeAdminMetrics,
   computeProductReviewStats,
   computeSalesSeries,
-  getClientDownloadCount
+  computeTrafficAnalytics,
+  getClientDownloadCount,
+  type TrafficRange
 } from '../lib/metrics';
 import { isCategoryPromoActive, resolveProductPricing } from '../lib/pricing';
 import type {
@@ -53,6 +56,7 @@ import type {
   ProductFile,
   Review,
   SettingItem,
+  SiteVisit,
   Testimonial,
   User
 } from '../types';
@@ -86,6 +90,7 @@ const CUSTOM_STATUSES = [
 
 type PanelId =
   | 'admin-dashboard'
+  | 'admin-traffic'
   | 'admin-products'
   | 'admin-categories'
   | 'admin-pricing'
@@ -359,6 +364,8 @@ export default function AdminPage() {
   const [msgReplies, setMsgReplies] = useState<MessageReply[]>([]);
   const [notifs, setNotifs] = useState<NotificationItem[]>([]);
   const [logs, setLogs] = useState<AdminLog[]>([]);
+  const [siteVisits, setSiteVisits] = useState<SiteVisit[]>([]);
+  const [trafficRange, setTrafficRange] = useState<TrafficRange>('7j');
 
   // Filters & pagination
   const [prodSearch, setProdSearch] = useState('');
@@ -499,6 +506,22 @@ export default function AdminPage() {
     });
   };
 
+  const handleClearVisits = () => {
+    if (!siteVisits.length) return;
+    askConfirm(`Réinitialiser toutes les statistiques de visites enregistrées (${siteVisits.length}) ?`, async () => {
+      setClearingData(true);
+      try {
+        await removeRowsInBatches('site_visits', siteVisits.map(v => v.id));
+        setSiteVisits([]);
+        toast('Statistiques d’audience réinitialisées.', 'info');
+      } catch {
+        toast('Erreur lors de la suppression des visites.', 'error');
+      } finally {
+        setClearingData(false);
+      }
+    });
+  };
+
   const handleClearActivityData = () => {
     askConfirm(
       'Effacer toutes les données d’activité (commandes, commandes sur mesure, livrables, avis, messages, comptes clients, notifications et journal admin) ? Les comptes administrateur, catégories, tarifs et le catalogue seront conservés.',
@@ -590,7 +613,7 @@ export default function AdminPage() {
       }
       try {
         const listOpts = { force: manual || silent };
-        const [p, c, o, co, r, m, b, t, dt, dl, of_, st, us, pfl, mr, nt, lg] = await Promise.all([
+        const [p, c, o, co, r, m, b, t, dt, dl, of_, st, us, pfl, mr, nt, lg, sv] = await Promise.all([
           API.list<Product>('products', { limit: 2000 }, listOpts),
           API.list<Category>('categories', { limit: 2000 }, listOpts),
           API.list<Order>('orders', { limit: 2000 }, listOpts),
@@ -607,7 +630,8 @@ export default function AdminPage() {
           API.list<ProductFile>('product_files', { limit: 2000 }, listOpts),
           API.list<MessageReply>('message_replies', { limit: 2000 }, listOpts),
           API.list<NotificationItem>('notifications', { limit: 2000 }, listOpts),
-          API.list<AdminLog>('admin_logs', { limit: 2000 }, listOpts)
+          API.list<AdminLog>('admin_logs', { limit: 2000 }, listOpts),
+          API.list<SiteVisit>('site_visits', { limit: 2000 }, listOpts).catch(() => ({ data: [] as SiteVisit[] }))
         ]);
         if (!mountedRef.current) return;
         const keep = <T extends { deleted?: boolean }>(res: { data: T[] }) =>
@@ -650,6 +674,9 @@ export default function AdminPage() {
             .sort((a, b2) => (b2.created_ts || 0) - (a.created_ts || 0))
         );
         setLogs(keep(lg).sort((a, b2) => (b2.created_ts || 0) - (a.created_ts || 0)));
+        setSiteVisits(
+          keep(sv).sort((a, b2) => Number(b2.visited_ts || b2.created_at || 0) - Number(a.visited_ts || a.created_at || 0))
+        );
         lastSyncRef.current = Date.now();
         if (manual) toast('Données actualisées.');
       } catch (err) {
@@ -711,6 +738,11 @@ export default function AdminPage() {
         orderFiles
       }),
     [orders, customOrders, products, categories, users, reviews, messages, notifs, orderFiles]
+  );
+
+  const dashboardTraffic = useMemo(
+    () => computeTrafficAnalytics(siteVisits, '7j'),
+    [siteVisits]
   );
 
   // Render Charts when on dashboard and data loaded
@@ -1400,7 +1432,10 @@ export default function AdminPage() {
   }[] = [
     {
       group: 'Pilotage',
-      items: [{ id: 'admin-dashboard', icon: 'fa-solid fa-chart-pie', label: 'Tableau de bord' }]
+      items: [
+        { id: 'admin-dashboard', icon: 'fa-solid fa-chart-pie', label: 'Tableau de bord' },
+        { id: 'admin-traffic', icon: 'fa-solid fa-earth-africa', label: 'Audience & Pays' }
+      ]
     },
     {
       group: 'Catalogue & Offre',
@@ -1434,6 +1469,7 @@ export default function AdminPage() {
 
   const panelSubtitles: Record<PanelId, string> = {
     'admin-dashboard': 'Vue consolidée des ventes, commandes sur mesure et activité clients.',
+    'admin-traffic': 'Pays où le site est consulté, pages vues, appareils, navigateurs et sources de trafic.',
     'admin-products': 'Gérez le catalogue, les fiches téléchargeables, prix et mises en avant.',
     'admin-categories': 'Organisez les rubriques académiques, professionnelles et scolaires.',
     'admin-pricing': 'Configurez les tarifs du configurateur sur mesure et les délais de livraison.',
@@ -1663,6 +1699,9 @@ export default function AdminPage() {
                 >
                   <i className={`fa-solid fa-rotate ${refreshing ? 'fa-spin' : ''}`} />{' '}
                   {refreshing ? 'Synchronisation…' : 'Actualiser'}
+                </button>
+                <button type="button" className="adm-secondary-btn" onClick={() => selectPanel('admin-traffic')}>
+                  <i className="fa-solid fa-earth-africa" /> Audience ({dashboardTraffic.totalViews})
                 </button>
                 <button type="button" className="adm-secondary-btn" onClick={() => selectPanel('admin-pricing')}>
                   <i className="fa-solid fa-tags" /> Tarifs &amp; délais
@@ -2260,7 +2299,109 @@ export default function AdminPage() {
                       </div>
                     </div>
                   </div>
+
+                  {/* Quick Audience & Countries Summary Card */}
+                  <div className="adm-split-ops">
+                    <div className="adm-panel">
+                      <div className="adm-panel-head">
+                        <div>
+                          <h3>
+                            <i className="fa-solid fa-earth-africa" /> Pays des visiteurs (7 derniers jours)
+                          </h3>
+                          <p className="adm-panel-sub">
+                            {dashboardTraffic.uniqueVisitors} visiteur(s) unique(s) · {dashboardTraffic.countriesCount} pays détecté(s)
+                          </p>
+                        </div>
+                        <button type="button" className="dash-link-btn" onClick={() => selectPanel('admin-traffic')}>
+                          Analyse complète <i className="fa-solid fa-chevron-right" />
+                        </button>
+                      </div>
+                      {dashboardTraffic.countries.length ? (
+                        <div>
+                          {dashboardTraffic.countries.slice(0, 5).map(c => (
+                            <button
+                              key={`${c.country_code}-${c.country}`}
+                              type="button"
+                              className="adm-list-row"
+                              onClick={() => selectPanel('admin-traffic')}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                                <span style={{ fontSize: '1.1rem' }}>{c.flag}</span>
+                                <div style={{ minWidth: 0 }}>
+                                  <strong style={{ display: 'block', fontSize: '.84rem', color: '#0f172a' }}>
+                                    {c.country}
+                                  </strong>
+                                  <span style={{ fontSize: '.73rem', color: '#64748b' }}>
+                                    {c.topCity ? `${c.topCity} · ` : ''}
+                                    {c.visitors} visiteur(s)
+                                  </span>
+                                </div>
+                              </div>
+                              <span style={{ fontSize: '.8rem', fontWeight: 700, color: '#0284c7', fontVariantNumeric: 'tabular-nums' }}>
+                                {c.views} vue(s) ({c.share}%)
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="adm-panel-sub">Les pays des visiteurs apparaîtront dès les prochaines consultations.</p>
+                      )}
+                    </div>
+
+                    <div className="adm-panel">
+                      <div className="adm-panel-head">
+                        <div>
+                          <h3>
+                            <i className="fa-solid fa-layer-group" /> Pages les plus consultées (7 j)
+                          </h3>
+                          <p className="adm-panel-sub">
+                            {dashboardTraffic.totalViews} vue(s) au total · {dashboardTraffic.pagesCount} page(s) visitée(s)
+                          </p>
+                        </div>
+                        <button type="button" className="dash-link-btn" onClick={() => selectPanel('admin-traffic')}>
+                          Détails <i className="fa-solid fa-chevron-right" />
+                        </button>
+                      </div>
+                      {dashboardTraffic.pages.length ? (
+                        <div>
+                          {dashboardTraffic.pages.slice(0, 5).map(p => (
+                            <button
+                              key={p.path}
+                              type="button"
+                              className="adm-list-row"
+                              onClick={() => selectPanel('admin-traffic')}
+                            >
+                              <div style={{ minWidth: 0 }}>
+                                <strong style={{ display: 'block', fontSize: '.83rem', color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                  {p.title || p.path}
+                                </strong>
+                                <span style={{ fontSize: '.73rem', color: '#64748b' }}>{p.path}</span>
+                              </div>
+                              <span style={{ fontSize: '.8rem', fontWeight: 700, color: '#0f172a', flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
+                                {p.views} vue(s) ({p.share}%)
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="adm-panel-sub">Aucune page consultée enregistrée pour le moment.</p>
+                      )}
+                    </div>
+                  </div>
                 </>
+              )}
+
+              {/* 1b. Audience, Pays & Pages consultées */}
+              {panel === 'admin-traffic' && (
+                <AdminTrafficPanel
+                  visits={siteVisits}
+                  range={trafficRange}
+                  onRangeChange={setTrafficRange}
+                  clearing={clearingData}
+                  onClearVisits={handleClearVisits}
+                  onRefresh={() => void loadAdminData({ silent: true, manual: true })}
+                  refreshing={refreshing}
+                />
               )}
 
               {/* 2. Produits */}
