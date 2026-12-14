@@ -15,6 +15,8 @@ const ROUTE_LOADERS: Array<[string, () => Promise<unknown>]> = [
   ['/blog', () => import('../pages/BlogPage')],
   ['/article', () => import('../pages/ArticlePage')],
   ['/contact', () => import('../pages/ContactPage')],
+  ['/confidentialite', () => import('../pages/ConfidentialitePage')],
+  ['/mentions-legales', () => import('../pages/MentionsLegalesPage')],
   ['/admin-login', () => import('../pages/AdminLoginPage')],
   ['/admin', () => import('../pages/AdminPage')]
 ];

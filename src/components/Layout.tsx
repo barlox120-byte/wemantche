@@ -196,10 +196,11 @@ export function SiteFooter() {
 
           <div>
             <h4>Support</h4>
-            <Link to="/a-propos">À propos</Link>
             <Link to="/espace-client" onMouseEnter={() => prefetchRoute('/espace-client')}>Espace client</Link>
             <Link to="/panier" onMouseEnter={() => prefetchRoute('/panier')}>Panier</Link>
             <Link to="/contact" onMouseEnter={() => prefetchRoute('/contact')}>Contact &amp; Devis</Link>
+            <Link to="/mentions-legales" onMouseEnter={() => prefetchRoute('/mentions-legales')}>Mentions légales</Link>
+            <Link to="/confidentialite" onMouseEnter={() => prefetchRoute('/confidentialite')}>Confidentialité</Link>
           </div>
 
           <div className="footer-newsletter-col">
@@ -224,6 +225,11 @@ export function SiteFooter() {
 
         <div className="footer-bottom">
           <span>Copyright © 2026 WEMANTCHE REDACTION. Tous droits réservés.</span>
+          <div className="footer-legal-links">
+            <Link to="/mentions-legales" onMouseEnter={() => prefetchRoute('/mentions-legales')}>Mentions légales</Link>
+            <span aria-hidden="true">·</span>
+            <Link to="/confidentialite" onMouseEnter={() => prefetchRoute('/confidentialite')}>Politique de confidentialité</Link>
+          </div>
           <div className="footer-social-squares">
             <a href="#facebook" onClick={e => e.preventDefault()} aria-label="Facebook">
               <i className="fa-brands fa-facebook-f" />

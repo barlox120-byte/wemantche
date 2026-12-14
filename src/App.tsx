@@ -13,11 +13,13 @@ const AdminPage = lazy(() => import('./pages/AdminPage'));
 const ArticlePage = lazy(() => import('./pages/ArticlePage'));
 const BlogPage = lazy(() => import('./pages/BlogPage'));
 const CataloguePage = lazy(() => import('./pages/CataloguePage'));
+const ConfidentialitePage = lazy(() => import('./pages/ConfidentialitePage'));
 const ConfigurateurPage = lazy(() => import('./pages/ConfigurateurPage'));
 const ConfirmationPage = lazy(() => import('./pages/ConfirmationPage'));
 const ConnexionPage = lazy(() => import('./pages/ConnexionPage'));
 const ContactPage = lazy(() => import('./pages/ContactPage'));
 const EspaceClientPage = lazy(() => import('./pages/EspaceClientPage'));
+const MentionsLegalesPage = lazy(() => import('./pages/MentionsLegalesPage'));
 const PanierPage = lazy(() => import('./pages/PanierPage'));
 const ProductPage = lazy(() => import('./pages/ProductPage'));
 
@@ -99,6 +101,14 @@ export default function App() {
 
             <Route path="/contact" element={<ContactPage />} />
             <Route path="/contact.html" element={<ContactPage />} />
+
+            <Route path="/confidentialite" element={<ConfidentialitePage />} />
+            <Route path="/confidentialite.html" element={<ConfidentialitePage />} />
+
+            <Route path="/mentions-legales" element={<MentionsLegalesPage />} />
+            <Route path="/mentions-legales.html" element={<MentionsLegalesPage />} />
+
+            <Route path="/a-propos" element={<Navigate to="/mentions-legales" replace />} />
 
             <Route path="/admin-login" element={<AdminLoginPage />} />
             <Route path="/admin-login.html" element={<AdminLoginPage />} />
