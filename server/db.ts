@@ -30,6 +30,8 @@ const getCache = new Map<string, { epoch: number; expiresAt: number; data: any |
 const PG_SCHEMA_UPDATES = [
   'ALTER TABLE "categories" ADD COLUMN IF NOT EXISTS "promo_enabled" boolean DEFAULT false',
   'ALTER TABLE "categories" ADD COLUMN IF NOT EXISTS "promo_price" integer DEFAULT 0',
+  'ALTER TABLE "orders" ADD COLUMN IF NOT EXISTS "customer_phone" text DEFAULT \'\'',
+  'ALTER TABLE "orders" ADD COLUMN IF NOT EXISTS "payment_ref" text DEFAULT \'\'',
   `CREATE TABLE IF NOT EXISTS "site_visits" (
     "id" text PRIMARY KEY NOT NULL,
     "session_id" text NOT NULL,

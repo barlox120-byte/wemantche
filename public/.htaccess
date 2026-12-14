@@ -40,13 +40,16 @@ RewriteEngine On
   <FilesMatch "^(index\.html)$">
     Header set Cache-Control "no-cache, must-revalidate"
   </FilesMatch>
-  <FilesMatch "^(tables|upload|geo)\.php$">
+  <FilesMatch "^(tables|upload|geo|fedapay)\.php$">
     Header set Cache-Control "no-store, no-cache, must-revalidate"
   </FilesMatch>
 </IfModule>
 
 # Router la géolocalisation visiteur /geo vers geo.php
 RewriteRule ^geo/?$ geo.php [QSA,L]
+
+# Router les appels paiement FedaPay /api/fedapay/* vers fedapay.php
+RewriteRule ^api/fedapay/([^/]+)/?$ fedapay.php?__action=$1 [QSA,L]
 
 # Router les téléversements /upload vers upload.php
 RewriteRule ^upload/?$ upload.php [QSA,L]

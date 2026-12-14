@@ -1,3 +1,5 @@
+import { COUPONS, TVA_RATE } from './pricing';
+
 export interface ApiListOptions<T = any> {
   force?: boolean;
   staleTime?: number;
@@ -256,13 +258,7 @@ export const Store = {
   }
 };
 
-export const COUPONS: Record<string, { type: 'percent' | 'fixed'; value: number; label: string }> = {
-  WELCOME10: { type: 'percent', value: 10, label: '-10% de bienvenue' },
-  ETUDIANT15: { type: 'percent', value: 15, label: '-15% étudiants' },
-  WEMA5000: { type: 'fixed', value: 5000, label: '-5 000 FCFA' }
-};
-
-export const TVA_RATE = 0.18;
+export { COUPONS, TVA_RATE };
 
 export function fmtPrice(n: number): string {
   return new Intl.NumberFormat('fr-FR').format(Math.round(n)) + ' FCFA';

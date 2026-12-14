@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isCategoryPromoActive, resolveProductPricing } from './pricing.ts';
+import { computeOrderQuote, isCategoryPromoActive, resolveProductPricing } from './pricing.ts';
 import type { Category, Product } from '../types.ts';
 
 const catPromo: Category = {
@@ -88,3 +88,36 @@ test('resolveProductPricing preserves free products and falls back to product pr
   assert.equal(reverted.effectivePrice, 10000);
   assert.equal(reverted.hasPromo, false);
 });
+
+test('computeOrderQuote recalculates prices, coupons, and TVA server-side and filters invalid items', () => {
+  const p1 = makeProduct({ id: 'p1', title: 'Doc 1', category: 'exposes', price: 10000 });
+  const p2 = makeProduct({ id: 'p2', title: 'Doc 2', category: 'memoires', price: 9000 }); // category promo = 2000
+  const draft = makeProduct({ id: 'p3', title: 'Draft', category: 'exposes', price: 5000, status: 'brouillon' });
+  const freeDoc = makeProduct({ id: 'p4', title: 'Free', category: 'exposes', price: 5000, is_free: true });
+
+  const quote = computeOrderQuote(
+    [
+      { id: 'p1', qty: 1 },
+      { id: 'p2', qty: 2 },
+      { id: 'p3', qty: 1 },
+      { id: 'unknown', qty: 3 }
+    ],
+    [p1, p2, draft, freeDoc],
+    [catPromo, catRegular],
+    'welcome10'
+  );
+
+  // p1 (10000) + p2 (2 * 2000) = 14000 subtotal
+  assert.equal(quote.subtotal, 14000);
+  assert.equal(quote.couponCode, 'WELCOME10');
+  assert.equal(quote.discount, 1400);
+  // taxable = 12600, TVA 18% = 2268, total = 14868
+  assert.equal(quote.tax, 2268);
+  assert.equal(quote.total, 14868);
+  assert.equal(quote.items.length, 2);
+
+  const freeQuote = computeOrderQuote([{ id: 'p4', qty: 1 }], [freeDoc], [catPromo], 'FAKECODE');
+  assert.equal(freeQuote.total, 0);
+  assert.equal(freeQuote.couponCode, '');
+});
+

@@ -7,6 +7,7 @@ import { gzip } from 'node:zlib';
 import { promisify } from 'node:util';
 import { createServer as createViteServer } from 'vite';
 import { Db } from './server/db.ts';
+import { registerFedaPayRoutes, registerFedaPayWebhookRoute } from './server/fedapay.ts';
 
 const gzipAsync = promisify(gzip);
 const UPLOADS_DIR = path.resolve(process.cwd(), 'uploads');
@@ -173,9 +174,15 @@ async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT || 3000);
 
+  // Raw body route for FedaPay webhook HMAC verification MUST precede express.json()
+  registerFedaPayWebhookRoute(app);
+
   // Support up to 25mb payloads for file uploads (images & documents)
   app.use(express.json({ limit: '25mb' }));
   app.use(express.urlencoded({ extended: true, limit: '25mb' }));
+
+  // FedaPay JSON API endpoints (/api/fedapay/config, /create-transaction, /verify)
+  registerFedaPayRoutes(app);
 
   // Serve uploaded files from /uploads
   app.use('/uploads', express.static(UPLOADS_DIR, { maxAge: '7d' }));

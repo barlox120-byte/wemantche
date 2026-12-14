@@ -95,8 +95,8 @@ function getSchema(): array {
         ],
         'orders' => [
             'id' => 'text', 'order_number' => 'text', 'customer_name' => 'text', 'customer_email' => 'text',
-            'items' => 'jsonb', 'subtotal' => 'int', 'discount' => 'int', 'tax' => 'int',
-            'total' => 'int', 'coupon_code' => 'text', 'payment_method' => 'text', 'status' => 'text',
+            'customer_phone' => 'text', 'items' => 'jsonb', 'subtotal' => 'int', 'discount' => 'int', 'tax' => 'int',
+            'total' => 'int', 'coupon_code' => 'text', 'payment_method' => 'text', 'payment_ref' => 'text', 'status' => 'text',
             'created_at' => 'int', 'updated_at' => 'int', 'deleted' => 'bool',
         ],
         'custom_orders' => [
@@ -306,6 +306,11 @@ function executeWithCategorySchemaRetry(PDO $pdo, string $table, callable $op) {
         if ($table === 'categories' && $sqlState === '42703') {
             $pdo->exec('ALTER TABLE "categories" ADD COLUMN IF NOT EXISTS "promo_enabled" boolean DEFAULT false');
             $pdo->exec('ALTER TABLE "categories" ADD COLUMN IF NOT EXISTS "promo_price" integer DEFAULT 0');
+            return $op();
+        }
+        if ($table === 'orders' && $sqlState === '42703') {
+            $pdo->exec('ALTER TABLE "orders" ADD COLUMN IF NOT EXISTS "customer_phone" text DEFAULT \'\'');
+            $pdo->exec('ALTER TABLE "orders" ADD COLUMN IF NOT EXISTS "payment_ref" text DEFAULT \'\'');
             return $op();
         }
         if ($table === 'site_visits' && ($sqlState === '42P01' || $sqlState === '42703')) {

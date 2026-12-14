@@ -166,6 +166,7 @@ CREATE TABLE IF NOT EXISTS "orders" (
 	"order_number" text NOT NULL,
 	"customer_name" text NOT NULL,
 	"customer_email" text NOT NULL,
+	"customer_phone" text DEFAULT '',
 	"items" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"subtotal" integer DEFAULT 0 NOT NULL,
 	"discount" integer DEFAULT 0 NOT NULL,
@@ -173,6 +174,7 @@ CREATE TABLE IF NOT EXISTS "orders" (
 	"total" integer DEFAULT 0 NOT NULL,
 	"coupon_code" text DEFAULT '',
 	"payment_method" text DEFAULT 'Mobile Money' NOT NULL,
+	"payment_ref" text DEFAULT '',
 	"status" text DEFAULT 'en attente' NOT NULL,
 	"created_at" bigint,
 	"updated_at" bigint,
@@ -460,3 +462,5 @@ CREATE TABLE IF NOT EXISTS "site_visits" (
 CREATE INDEX IF NOT EXISTS "idx_site_visits_ts" ON "site_visits" USING btree ("visited_ts");
 CREATE INDEX IF NOT EXISTS "idx_site_visits_country" ON "site_visits" USING btree ("country_code");
 CREATE INDEX IF NOT EXISTS "idx_site_visits_path" ON "site_visits" USING btree ("path");
+ALTER TABLE "orders" ADD COLUMN IF NOT EXISTS "customer_phone" text DEFAULT '';
+ALTER TABLE "orders" ADD COLUMN IF NOT EXISTS "payment_ref" text DEFAULT '';

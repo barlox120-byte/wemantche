@@ -3117,6 +3117,9 @@ export default function AdminPage() {
                                   {o.customer_name}
                                   <br />
                                   <small style={{ color: 'var(--text-muted)' }}>{o.customer_email}</small>
+                                  {o.customer_phone ? (
+                                    <small style={{ display: 'block', color: 'var(--text-muted)' }}>{o.customer_phone}</small>
+                                  ) : null}
                                 </td>
                                 <td style={{ maxWidth: 260 }}>
                                   {orderItems.length ? (
@@ -3143,7 +3146,12 @@ export default function AdminPage() {
                                   ) : null}
                                 </td>
                                 <td style={{ textAlign: 'right', whiteSpace: 'nowrap', fontWeight: 700 }}>{fmtPrice(o.total || 0)}</td>
-                                <td>{o.payment_method || '—'}</td>
+                                <td>
+                                  {o.payment_method || '—'}
+                                  {o.payment_ref ? (
+                                    <small style={{ display: 'block', color: 'var(--text-muted)' }}>Réf : {o.payment_ref}</small>
+                                  ) : null}
+                                </td>
                                 <td>{o.created_at ? new Date(o.created_at).toLocaleDateString('fr-FR') : '—'}</td>
                                 <td>
                                   <select

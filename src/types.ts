@@ -78,6 +78,7 @@ export interface Order {
   order_number: string;
   customer_name: string;
   customer_email: string;
+  customer_phone?: string;
   items: string[];
   subtotal: number;
   discount: number;
@@ -85,6 +86,7 @@ export interface Order {
   total: number;
   coupon_code?: string;
   payment_method: string;
+  payment_ref?: string;
   status: string;
   created_at?: number;
   deleted?: boolean;
