@@ -110,12 +110,402 @@ function getPdo(): PDO {
     ]);
 }
 
+function getExistingColumns(PDO $pdo, string $table, bool $refresh = false): array {
+    static $cache = [];
+    if (!$refresh && isset($cache[$table])) {
+        return $cache[$table];
+    }
+    $cols = [];
+    try {
+        $stmt = $pdo->prepare(
+            'SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = :t'
+        );
+        $stmt->execute([':t' => $table]);
+        foreach ($stmt->fetchAll() as $row) {
+            if (!empty($row['column_name'])) {
+                $cols[(string)$row['column_name']] = true;
+            }
+        }
+    } catch (Throwable $e) {
+        // Fallback: empty map lets callers skip optional columns safely
+    }
+    $cache[$table] = $cols;
+    return $cols;
+}
+
 function ensureOrderPaymentColumns(PDO $pdo): void {
-    $pdo->exec('ALTER TABLE "orders" ADD COLUMN IF NOT EXISTS "customer_phone" text DEFAULT \'\'');
-    $pdo->exec('ALTER TABLE "orders" ADD COLUMN IF NOT EXISTS "payment_ref" text DEFAULT \'\'');
-    $pdo->exec('ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "payment_status" text DEFAULT \'\'');
-    $pdo->exec('ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "payment_method" text DEFAULT \'\'');
-    $pdo->exec('ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "payment_ref" text DEFAULT \'\'');
+    static $attempted = false;
+    if ($attempted) {
+        return;
+    }
+    $attempted = true;
+
+    $orderCols = getExistingColumns($pdo, 'orders');
+    $customCols = getExistingColumns($pdo, 'custom_orders');
+    $catCols = getExistingColumns($pdo, 'categories');
+
+    $alters = [];
+    if (!isset($orderCols['customer_phone'])) {
+        $alters[] = ['orders', 'ALTER TABLE "orders" ADD COLUMN IF NOT EXISTS "customer_phone" text DEFAULT \'\''];
+    }
+    if (!isset($orderCols['payment_ref'])) {
+        $alters[] = ['orders', 'ALTER TABLE "orders" ADD COLUMN IF NOT EXISTS "payment_ref" text DEFAULT \'\''];
+    }
+    if (!isset($customCols['payment_status'])) {
+        $alters[] = ['custom_orders', 'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "payment_status" text DEFAULT \'\''];
+    }
+    if (!isset($customCols['payment_method'])) {
+        $alters[] = ['custom_orders', 'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "payment_method" text DEFAULT \'\''];
+    }
+    if (!isset($customCols['payment_ref'])) {
+        $alters[] = ['custom_orders', 'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "payment_ref" text DEFAULT \'\''];
+    }
+    if (!isset($catCols['promo_enabled'])) {
+        $alters[] = ['categories', 'ALTER TABLE "categories" ADD COLUMN IF NOT EXISTS "promo_enabled" boolean DEFAULT false'];
+    }
+    if (!isset($catCols['promo_price'])) {
+        $alters[] = ['categories', 'ALTER TABLE "categories" ADD COLUMN IF NOT EXISTS "promo_price" integer DEFAULT 0'];
+    }
+
+    $refreshedTables = [];
+    foreach ($alters as [$tbl, $sql]) {
+        try {
+            $pdo->exec($sql);
+            $refreshedTables[$tbl] = true;
+        } catch (Throwable $e) {
+            // Ignored when PGUSER is not the table owner (SQLSTATE 42501); fedapay_transactions + column filtering handle it cleanly.
+        }
+    }
+    foreach (array_keys($refreshedTables) as $tbl) {
+        getExistingColumns($pdo, $tbl, true);
+    }
+}
+
+function ensureFedaPayTransactionsTable(PDO $pdo): bool {
+    static $ready = null;
+    if ($ready !== null) {
+        return $ready;
+    }
+    try {
+        $pdo->exec('
+            CREATE TABLE IF NOT EXISTS "fedapay_transactions" (
+                "id" text PRIMARY KEY NOT NULL,
+                "tx_id" text DEFAULT \'\',
+                "order_id" text NOT NULL,
+                "order_kind" text NOT NULL,
+                "order_number" text DEFAULT \'\',
+                "amount" integer DEFAULT 0,
+                "payment_method" text DEFAULT \'\',
+                "payment_status" text DEFAULT \'en attente\',
+                "created_at" bigint,
+                "updated_at" bigint
+            )
+        ');
+        try {
+            $pdo->exec('CREATE INDEX IF NOT EXISTS "idx_fedapay_tx_order" ON "fedapay_transactions" USING btree ("order_id", "order_kind")');
+            $pdo->exec('CREATE INDEX IF NOT EXISTS "idx_fedapay_tx_txid" ON "fedapay_transactions" USING btree ("tx_id")');
+        } catch (Throwable $idxErr) {
+            // Non-blocking index creation
+        }
+        $ready = true;
+        return true;
+    } catch (Throwable $e) {
+        $ready = false;
+        return false;
+    }
+}
+
+function recordFedaPayTx(
+    PDO $pdo,
+    string $orderId,
+    string $orderKind,
+    string $orderNumber,
+    int $amount,
+    string $paymentMethod,
+    string $paymentStatus,
+    string $txId = ''
+): void {
+    $nowMs = (int)round(microtime(true) * 1000);
+    if (ensureFedaPayTransactionsTable($pdo)) {
+        try {
+            $sel = $pdo->prepare('SELECT "id", "tx_id", "payment_method" FROM "fedapay_transactions" WHERE "order_id" = :oid AND "order_kind" = :kind LIMIT 1');
+            $sel->execute([':oid' => $orderId, ':kind' => $orderKind]);
+            $existing = $sel->fetch();
+            if ($existing) {
+                $finalTxId = $txId !== '' ? $txId : (string)($existing['tx_id'] ?? '');
+                $finalMethod = $paymentMethod !== '' ? $paymentMethod : (string)($existing['payment_method'] ?? '');
+                $upd = $pdo->prepare('
+                    UPDATE "fedapay_transactions"
+                    SET "tx_id" = :tx_id, "order_number" = :order_number, "amount" = :amount,
+                        "payment_method" = :pm, "payment_status" = :ps, "updated_at" = :updated_at
+                    WHERE "id" = :id
+                ');
+                $upd->execute([
+                    ':tx_id' => $finalTxId,
+                    ':order_number' => $orderNumber,
+                    ':amount' => $amount,
+                    ':pm' => $finalMethod,
+                    ':ps' => $paymentStatus,
+                    ':updated_at' => $nowMs,
+                    ':id' => (string)$existing['id'],
+                ]);
+                return;
+            }
+            $ins = $pdo->prepare('
+                INSERT INTO "fedapay_transactions" (
+                    "id", "tx_id", "order_id", "order_kind", "order_number",
+                    "amount", "payment_method", "payment_status", "created_at", "updated_at"
+                ) VALUES (
+                    :id, :tx_id, :order_id, :order_kind, :order_number,
+                    :amount, :pm, :ps, :created_at, :updated_at
+                )
+            ');
+            $ins->execute([
+                ':id' => makeId('ftx'),
+                ':tx_id' => $txId,
+                ':order_id' => $orderId,
+                ':order_kind' => $orderKind,
+                ':order_number' => $orderNumber,
+                ':amount' => $amount,
+                ':pm' => $paymentMethod,
+                ':ps' => $paymentStatus,
+                ':created_at' => $nowMs,
+                ':updated_at' => $nowMs,
+            ]);
+            return;
+        } catch (Throwable $e) {
+            // Fall through to settings fallback
+        }
+    }
+
+    try {
+        $settingId = 'ftx-' . $orderKind . '-' . $orderId;
+        $sel = $pdo->prepare('SELECT "id", "value" FROM "settings" WHERE "id" = :id LIMIT 1');
+        $sel->execute([':id' => $settingId]);
+        $existing = $sel->fetch();
+        $prev = $existing ? (json_decode((string)($existing['value'] ?? '{}'), true) ?: []) : [];
+        $data = [
+            'tx_id' => $txId !== '' ? $txId : (string)($prev['tx_id'] ?? ''),
+            'order_id' => $orderId,
+            'order_kind' => $orderKind,
+            'order_number' => $orderNumber,
+            'amount' => $amount,
+            'payment_method' => $paymentMethod !== '' ? $paymentMethod : (string)($prev['payment_method'] ?? ''),
+            'payment_status' => $paymentStatus,
+        ];
+        $keyVal = 'fedapay_tx:' . ($data['tx_id'] !== '' ? $data['tx_id'] : $orderId);
+        $jsonVal = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if ($existing) {
+            $upd = $pdo->prepare('UPDATE "settings" SET "key" = :k, "value" = :v, "updated_at" = :u WHERE "id" = :id');
+            $upd->execute([':k' => $keyVal, ':v' => $jsonVal, ':u' => $nowMs, ':id' => $settingId]);
+        } else {
+            $ins = $pdo->prepare('INSERT INTO "settings" ("id", "key", "value", "label", "created_at", "updated_at", "deleted") VALUES (:id, :k, :v, :l, :c, :u, false)');
+            $ins->execute([':id' => $settingId, ':k' => $keyVal, ':v' => $jsonVal, ':l' => $orderNumber, ':c' => $nowMs, ':u' => $nowMs]);
+        }
+    } catch (Throwable $ignored) {
+        // Non-blocking fallback
+    }
+}
+
+function findFedaPayTx(PDO $pdo, string $orderId, string $txId, string $requestedKind = ''): ?array {
+    if (ensureFedaPayTransactionsTable($pdo)) {
+        try {
+            if ($orderId !== '') {
+                $sql = 'SELECT * FROM "fedapay_transactions" WHERE "order_id" = :oid';
+                $params = [':oid' => $orderId];
+                if ($requestedKind !== '') {
+                    $sql .= ' AND "order_kind" = :kind';
+                    $params[':kind'] = $requestedKind;
+                }
+                $sql .= ' ORDER BY "updated_at" DESC LIMIT 1';
+                $stmt = $pdo->prepare($sql);
+                $stmt->execute($params);
+                $row = $stmt->fetch();
+                if ($row) {
+                    return $row;
+                }
+            }
+            if ($txId !== '') {
+                $sql = 'SELECT * FROM "fedapay_transactions" WHERE "tx_id" = :txid';
+                $params = [':txid' => $txId];
+                if ($requestedKind !== '') {
+                    $sql .= ' AND "order_kind" = :kind';
+                    $params[':kind'] = $requestedKind;
+                }
+                $sql .= ' ORDER BY "updated_at" DESC LIMIT 1';
+                $stmt = $pdo->prepare($sql);
+                $stmt->execute($params);
+                $row = $stmt->fetch();
+                if ($row) {
+                    return $row;
+                }
+            }
+        } catch (Throwable $e) {
+            // Fall through to settings fallback
+        }
+    }
+
+    try {
+        if ($orderId !== '') {
+            $ids = $requestedKind !== ''
+                ? ['ftx-' . $requestedKind . '-' . $orderId]
+                : ['ftx-custom-' . $orderId, 'ftx-catalog-' . $orderId];
+            foreach ($ids as $sid) {
+                $stmt = $pdo->prepare('SELECT "value" FROM "settings" WHERE "id" = :id LIMIT 1');
+                $stmt->execute([':id' => $sid]);
+                $row = $stmt->fetch();
+                if ($row && !empty($row['value'])) {
+                    $decoded = json_decode((string)$row['value'], true);
+                    if (is_array($decoded)) {
+                        return $decoded;
+                    }
+                }
+            }
+        }
+        if ($txId !== '') {
+            $stmt = $pdo->prepare('SELECT "value" FROM "settings" WHERE "key" = :k LIMIT 1');
+            $stmt->execute([':k' => 'fedapay_tx:' . $txId]);
+            $row = $stmt->fetch();
+            if ($row && !empty($row['value'])) {
+                $decoded = json_decode((string)$row['value'], true);
+                if (is_array($decoded)) {
+                    return $decoded;
+                }
+            }
+        }
+    } catch (Throwable $ignored) {
+    }
+    return null;
+}
+
+function insertFilteredRow(PDO $pdo, string $table, array $values, array $jsonbCols = [], array $boolCols = []): void {
+    $existing = getExistingColumns($pdo, $table);
+    $cols = [];
+    $placeholders = [];
+    $binds = [];
+    foreach ($values as $col => $val) {
+        if (!empty($existing) && !isset($existing[$col])) {
+            continue;
+        }
+        $cols[] = '"' . $col . '"';
+        if (in_array($col, $jsonbCols, true)) {
+            $placeholders[] = 'CAST(:' . $col . ' AS jsonb)';
+        } else {
+            $placeholders[] = ':' . $col;
+        }
+        $binds[$col] = $val;
+    }
+    $sql = sprintf('INSERT INTO "%s" (%s) VALUES (%s)', $table, implode(', ', $cols), implode(', ', $placeholders));
+    $stmt = $pdo->prepare($sql);
+    foreach ($binds as $col => $val) {
+        if ($val === null) {
+            $stmt->bindValue(':' . $col, null, PDO::PARAM_NULL);
+        } elseif (in_array($col, $boolCols, true)) {
+            $stmt->bindValue(':' . $col, (bool)$val, PDO::PARAM_BOOL);
+        } elseif (is_int($val) && $val >= -2147483648 && $val <= 2147483647) {
+            $stmt->bindValue(':' . $col, $val, PDO::PARAM_INT);
+        } else {
+            $stmt->bindValue(':' . $col, (string)$val, PDO::PARAM_STR);
+        }
+    }
+    $stmt->execute();
+}
+
+function updateFilteredRow(PDO $pdo, string $table, string $id, array $values, array $boolCols = []): void {
+    $existing = getExistingColumns($pdo, $table);
+    $sets = [];
+    $binds = [];
+    foreach ($values as $col => $val) {
+        if ($col === 'id') {
+            continue;
+        }
+        if (!empty($existing) && !isset($existing[$col])) {
+            continue;
+        }
+        $sets[] = sprintf('"%s" = :%s', $col, $col);
+        $binds[$col] = $val;
+    }
+    if (empty($sets)) {
+        return;
+    }
+    $sql = sprintf('UPDATE "%s" SET %s WHERE "id" = :__target_id', $table, implode(', ', $sets));
+    $stmt = $pdo->prepare($sql);
+    $stmt->bindValue(':__target_id', $id, PDO::PARAM_STR);
+    foreach ($binds as $col => $val) {
+        if ($val === null) {
+            $stmt->bindValue(':' . $col, null, PDO::PARAM_NULL);
+        } elseif (in_array($col, $boolCols, true)) {
+            $stmt->bindValue(':' . $col, (bool)$val, PDO::PARAM_BOOL);
+        } elseif (is_int($val) && $val >= -2147483648 && $val <= 2147483647) {
+            $stmt->bindValue(':' . $col, $val, PDO::PARAM_INT);
+        } else {
+            $stmt->bindValue(':' . $col, (string)$val, PDO::PARAM_STR);
+        }
+    }
+    $stmt->execute();
+}
+
+function findOrderByIdOrTx(PDO $pdo, string $orderId, string $txId, string $requestedKind = ''): array {
+    $txRec = findFedaPayTx($pdo, $orderId, $txId, $requestedKind);
+    $lookupId = $orderId;
+    $lookupKind = $requestedKind;
+    if ($lookupId === '' && $txRec !== null && !empty($txRec['order_id'])) {
+        $lookupId = (string)$txRec['order_id'];
+        if ($lookupKind === '' && !empty($txRec['order_kind'])) {
+            $lookupKind = (string)$txRec['order_kind'];
+        }
+    }
+
+    $customCols = getExistingColumns($pdo, 'custom_orders');
+    $orderCols = getExistingColumns($pdo, 'orders');
+
+    $fetchFrom = static function (string $table, array $tableCols) use ($pdo, $lookupId, $txId): ?array {
+        if ($lookupId !== '') {
+            $stmt = $pdo->prepare(sprintf('SELECT * FROM "%s" WHERE "id" = :id AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1', $table));
+            $stmt->execute([':id' => $lookupId]);
+            $row = $stmt->fetch();
+            if ($row) {
+                return $row;
+            }
+        }
+        if ($txId !== '' && isset($tableCols['payment_ref'])) {
+            $stmt = $pdo->prepare(sprintf('SELECT * FROM "%s" WHERE "payment_ref" = :ref AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1', $table));
+            $stmt->execute([':ref' => $txId]);
+            $row = $stmt->fetch();
+            if ($row) {
+                return $row;
+            }
+        }
+        return null;
+    };
+
+    if ($lookupKind === 'custom') {
+        $row = $fetchFrom('custom_orders', $customCols);
+        if ($row !== null && $txRec === null) {
+            $txRec = findFedaPayTx($pdo, (string)$row['id'], $txId, 'custom');
+        }
+        return ['kind' => 'custom', 'order' => $row, 'tx_rec' => $txRec];
+    }
+
+    $row = $fetchFrom('orders', $orderCols);
+    if ($row !== null) {
+        if ($txRec === null) {
+            $txRec = findFedaPayTx($pdo, (string)$row['id'], $txId, 'catalog');
+        }
+        return ['kind' => 'catalog', 'order' => $row, 'tx_rec' => $txRec];
+    }
+
+    if ($lookupKind === '') {
+        $row = $fetchFrom('custom_orders', $customCols);
+        if ($row !== null) {
+            if ($txRec === null) {
+                $txRec = findFedaPayTx($pdo, (string)$row['id'], $txId, 'custom');
+            }
+            return ['kind' => 'custom', 'order' => $row, 'tx_rec' => $txRec];
+        }
+    }
+
+    return ['kind' => ($lookupKind === 'custom' ? 'custom' : 'catalog'), 'order' => null, 'tx_rec' => $txRec];
 }
 
 function makeId(string $table): string {
@@ -235,7 +625,15 @@ function computeOrderQuote(PDO $pdo, array $requestedItems, string $couponInput)
         $productMap[(string)$p['id']] = $p;
     }
 
-    $catStmt = $pdo->query('SELECT "slug", "promo_enabled", "promo_price", "deleted" FROM "categories" WHERE ("deleted" = false OR "deleted" IS NULL)');
+    $catCols = getExistingColumns($pdo, 'categories');
+    $catSelectCols = ['"slug"', '"deleted"'];
+    if (isset($catCols['promo_enabled'])) {
+        $catSelectCols[] = '"promo_enabled"';
+    }
+    if (isset($catCols['promo_price'])) {
+        $catSelectCols[] = '"promo_price"';
+    }
+    $catStmt = $pdo->query('SELECT ' . implode(', ', $catSelectCols) . ' FROM "categories" WHERE ("deleted" = false OR "deleted" IS NULL)');
     $categoryBySlug = [];
     foreach ($catStmt->fetchAll() as $c) {
         $slug = (string)($c['slug'] ?? '');
@@ -445,7 +843,7 @@ function notifyAdminOrderPaid(PDO $pdo, array $order, bool $isFree): void {
     }
 }
 
-function applyVerifiedTransactionToOrder(PDO $pdo, array $order, array $tx, string $txId): array {
+function applyVerifiedTransactionToOrder(PDO $pdo, array $order, array $tx, string $txId, ?array $txRec = null): array {
     $txStatus = strtolower((string)($tx['status'] ?? ''));
     $txAmount = isset($tx['amount']) ? (float)$tx['amount'] : 0.0;
     $expectedTotal = max(0, (int)($order['total'] ?? 0));
@@ -462,17 +860,23 @@ function applyVerifiedTransactionToOrder(PDO $pdo, array $order, array $tx, stri
 
     $wasPaid = ($order['status'] ?? '') === 'payée';
     $nowMs = (int)round(microtime(true) * 1000);
-    $upd = $pdo->prepare('
-        UPDATE "orders"
-        SET "status" = :status, "payment_ref" = :payment_ref, "updated_at" = :updated_at
-        WHERE "id" = :id
-    ');
-    $upd->execute([
-        ':status' => $nextOrderStatus,
-        ':payment_ref' => $txId !== '' ? $txId : (string)($order['payment_ref'] ?? ''),
-        ':updated_at' => $nowMs,
-        ':id' => (string)$order['id'],
+    $finalRef = $txId !== '' ? $txId : (string)(($order['payment_ref'] ?? '') ?: ($txRec['tx_id'] ?? ''));
+
+    updateFilteredRow($pdo, 'orders', (string)$order['id'], [
+        'status' => $nextOrderStatus,
+        'payment_ref' => $finalRef,
+        'updated_at' => $nowMs,
     ]);
+    recordFedaPayTx(
+        $pdo,
+        (string)$order['id'],
+        'catalog',
+        (string)($order['order_number'] ?? ''),
+        $expectedTotal,
+        (string)($order['payment_method'] ?? ($txRec['payment_method'] ?? 'FedaPay')),
+        $nextOrderStatus,
+        $finalRef
+    );
 
     if ($nextOrderStatus === 'payée' && !$wasPaid) {
         notifyAdminOrderPaid($pdo, $order, false);
@@ -485,7 +889,7 @@ function applyVerifiedTransactionToOrder(PDO $pdo, array $order, array $tx, stri
     ];
 }
 
-function notifyAdminCustomOrderPaid(PDO $pdo, array $order): void {
+function notifyAdminCustomOrderPaid(PDO $pdo, array $order, ?array $txRec = null): void {
     try {
         $orderNum = (string)($order['order_number'] ?? $order['id'] ?? '');
         if ($orderNum === '') {
@@ -503,6 +907,7 @@ function notifyAdminCustomOrderPaid(PDO $pdo, array $order): void {
         $nowMs = (int)round(microtime(true) * 1000);
         $nowTs = time();
         $totalFormatted = number_format((float)($order['estimated_price'] ?? 0), 0, ',', ' ') . ' FCFA';
+        $pm = (string)(($order['payment_method'] ?? '') ?: ($txRec['payment_method'] ?? '') ?: 'FedaPay');
         $message = sprintf(
             '%s (%s) — %s (%d p.) · %s payé via %s.',
             (string)$order['customer_name'],
@@ -510,7 +915,7 @@ function notifyAdminCustomOrderPaid(PDO $pdo, array $order): void {
             (string)$order['doc_type'],
             (int)($order['pages'] ?? 0),
             $totalFormatted,
-            (string)($order['payment_method'] ?: 'FedaPay')
+            $pm
         );
 
         $ins = $pdo->prepare('
@@ -532,14 +937,15 @@ function notifyAdminCustomOrderPaid(PDO $pdo, array $order): void {
     }
 }
 
-function applyVerifiedTransactionToCustomOrder(PDO $pdo, array $order, array $tx, string $txId): array {
+function applyVerifiedTransactionToCustomOrder(PDO $pdo, array $order, array $tx, string $txId, ?array $txRec = null): array {
     $txStatus = strtolower((string)($tx['status'] ?? ''));
     $txAmount = isset($tx['amount']) ? (float)$tx['amount'] : 0.0;
     $expectedTotal = max(0, (int)($order['estimated_price'] ?? 0));
     $amountMismatch = $expectedTotal > 0 && $txAmount < $expectedTotal;
 
-    $wasPaid = ($order['payment_status'] ?? '') === 'payée';
-    $nextPaymentStatus = (string)($order['payment_status'] ?: 'en attente');
+    $prevPaymentStatus = (string)(($order['payment_status'] ?? '') ?: ($txRec['payment_status'] ?? ''));
+    $wasPaid = ($prevPaymentStatus === 'payée');
+    $nextPaymentStatus = $prevPaymentStatus !== '' ? $prevPaymentStatus : 'en attente';
     $nextCustomStatus = (string)($order['status'] ?: 'en attente de paiement');
 
     if (!$amountMismatch && ($txStatus === 'approved' || $txStatus === 'transferred')) {
@@ -555,21 +961,28 @@ function applyVerifiedTransactionToCustomOrder(PDO $pdo, array $order, array $tx
     }
 
     $nowMs = (int)round(microtime(true) * 1000);
-    $upd = $pdo->prepare('
-        UPDATE "custom_orders"
-        SET "status" = :status, "payment_status" = :payment_status, "payment_ref" = :payment_ref, "updated_at" = :updated_at
-        WHERE "id" = :id
-    ');
-    $upd->execute([
-        ':status' => $nextCustomStatus,
-        ':payment_status' => $nextPaymentStatus,
-        ':payment_ref' => $txId !== '' ? $txId : (string)($order['payment_ref'] ?? ''),
-        ':updated_at' => $nowMs,
-        ':id' => (string)$order['id'],
+    $finalRef = $txId !== '' ? $txId : (string)(($order['payment_ref'] ?? '') ?: ($txRec['tx_id'] ?? ''));
+    $pm = (string)(($order['payment_method'] ?? '') ?: ($txRec['payment_method'] ?? '') ?: 'FedaPay');
+
+    updateFilteredRow($pdo, 'custom_orders', (string)$order['id'], [
+        'status' => $nextCustomStatus,
+        'payment_status' => $nextPaymentStatus,
+        'payment_ref' => $finalRef,
+        'updated_at' => $nowMs,
     ]);
+    recordFedaPayTx(
+        $pdo,
+        (string)$order['id'],
+        'custom',
+        (string)($order['order_number'] ?? ''),
+        $expectedTotal,
+        $pm,
+        $nextPaymentStatus,
+        $finalRef
+    );
 
     if ($nextPaymentStatus === 'payée' && !$wasPaid) {
-        notifyAdminCustomOrderPaid($pdo, $order);
+        notifyAdminCustomOrderPaid($pdo, $order, $txRec);
     }
 
     return [
@@ -620,14 +1033,8 @@ if ($action === 'config' && $method === 'GET') {
 
 try {
     $pdo = getPdo();
-    try {
-        $pdo->query('SELECT "customer_phone", "payment_ref" FROM "orders" LIMIT 1');
-        $pdo->query('SELECT "payment_status", "payment_method", "payment_ref" FROM "custom_orders" LIMIT 1');
-    } catch (PDOException $colErr) {
-        if ((string)$colErr->getCode() === '42703') {
-            ensureOrderPaymentColumns($pdo);
-        }
-    }
+    ensureOrderPaymentColumns($pdo);
+    ensureFedaPayTransactionsTable($pdo);
 
     if ($action === 'create-transaction' && $method === 'POST') {
         $rawBody = file_get_contents('php://input');
@@ -661,32 +1068,26 @@ try {
 
         if ($quote['total'] <= 0) {
             $freeRef = 'FREE-' . $orderNumber;
-            $ins = $pdo->prepare('
-                INSERT INTO "orders" (
-                    "id", "order_number", "customer_name", "customer_email", "customer_phone",
-                    "items", "subtotal", "discount", "tax", "total", "coupon_code",
-                    "payment_method", "payment_ref", "status", "created_at", "updated_at", "deleted"
-                ) VALUES (
-                    :id, :order_number, :customer_name, :customer_email, :customer_phone,
-                    CAST(:items AS jsonb), :subtotal, :discount, :tax, 0, :coupon_code,
-                    \'Gratuit\', :payment_ref, \'payée\', :created_at, :updated_at, false
-                )
-            ');
-            $ins->execute([
-                ':id' => $orderId,
-                ':order_number' => $orderNumber,
-                ':customer_name' => $customerName,
-                ':customer_email' => $customerEmail,
-                ':customer_phone' => $customerPhone,
-                ':items' => json_encode($quote['serialized_items'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-                ':subtotal' => $quote['subtotal'],
-                ':discount' => $quote['discount'],
-                ':tax' => $quote['tax'],
-                ':coupon_code' => $quote['coupon_code'],
-                ':payment_ref' => $freeRef,
-                ':created_at' => $nowMs,
-                ':updated_at' => $nowMs,
-            ]);
+            insertFilteredRow($pdo, 'orders', [
+                'id' => $orderId,
+                'order_number' => $orderNumber,
+                'customer_name' => $customerName,
+                'customer_email' => $customerEmail,
+                'customer_phone' => $customerPhone,
+                'items' => json_encode($quote['serialized_items'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                'subtotal' => $quote['subtotal'],
+                'discount' => $quote['discount'],
+                'tax' => $quote['tax'],
+                'total' => 0,
+                'coupon_code' => $quote['coupon_code'],
+                'payment_method' => 'Gratuit',
+                'payment_ref' => $freeRef,
+                'status' => 'payée',
+                'created_at' => $nowMs,
+                'updated_at' => $nowMs,
+                'deleted' => false,
+            ], ['items'], ['deleted']);
+            recordFedaPayTx($pdo, $orderId, 'catalog', $orderNumber, 0, 'Gratuit', 'payée', $freeRef);
             notifyAdminOrderPaid($pdo, [
                 'id' => $orderId,
                 'order_number' => $orderNumber,
@@ -717,33 +1118,26 @@ try {
         $allowedMethods = ['Mobile Money', 'Fedapay', 'FedaPay', 'Carte bancaire'];
         $paymentMethod = in_array($paymentMethodRaw, $allowedMethods, true) ? $paymentMethodRaw : 'FedaPay';
 
-        $ins = $pdo->prepare('
-            INSERT INTO "orders" (
-                "id", "order_number", "customer_name", "customer_email", "customer_phone",
-                "items", "subtotal", "discount", "tax", "total", "coupon_code",
-                "payment_method", "payment_ref", "status", "created_at", "updated_at", "deleted"
-            ) VALUES (
-                :id, :order_number, :customer_name, :customer_email, :customer_phone,
-                CAST(:items AS jsonb), :subtotal, :discount, :tax, :total, :coupon_code,
-                :payment_method, \'\', \'en attente\', :created_at, :updated_at, false
-            )
-        ');
-        $ins->execute([
-            ':id' => $orderId,
-            ':order_number' => $orderNumber,
-            ':customer_name' => $customerName,
-            ':customer_email' => $customerEmail,
-            ':customer_phone' => $customerPhone,
-            ':items' => json_encode($quote['serialized_items'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-            ':subtotal' => $quote['subtotal'],
-            ':discount' => $quote['discount'],
-            ':tax' => $quote['tax'],
-            ':total' => $quote['total'],
-            ':coupon_code' => $quote['coupon_code'],
-            ':payment_method' => $paymentMethod,
-            ':created_at' => $nowMs,
-            ':updated_at' => $nowMs,
-        ]);
+        insertFilteredRow($pdo, 'orders', [
+            'id' => $orderId,
+            'order_number' => $orderNumber,
+            'customer_name' => $customerName,
+            'customer_email' => $customerEmail,
+            'customer_phone' => $customerPhone,
+            'items' => json_encode($quote['serialized_items'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            'subtotal' => $quote['subtotal'],
+            'discount' => $quote['discount'],
+            'tax' => $quote['tax'],
+            'total' => $quote['total'],
+            'coupon_code' => $quote['coupon_code'],
+            'payment_method' => $paymentMethod,
+            'payment_ref' => '',
+            'status' => 'en attente',
+            'created_at' => $nowMs,
+            'updated_at' => $nowMs,
+            'deleted' => false,
+        ], ['items'], ['deleted']);
+        recordFedaPayTx($pdo, $orderId, 'catalog', $orderNumber, $quote['total'], $paymentMethod, 'en attente', '');
 
         $origin = resolveSafeOrigin();
         $callbackUrl = sprintf(
@@ -790,12 +1184,12 @@ try {
                 throw new RuntimeException('Lien de paiement FedaPay indisponible.');
             }
 
-            $upd = $pdo->prepare('UPDATE "orders" SET "payment_ref" = :ref, "updated_at" = :updated_at WHERE "id" = :id');
-            $upd->execute([
-                ':ref' => $txId,
-                ':updated_at' => (int)round(microtime(true) * 1000),
-                ':id' => $orderId,
+            $nowUpdate = (int)round(microtime(true) * 1000);
+            updateFilteredRow($pdo, 'orders', $orderId, [
+                'payment_ref' => $txId,
+                'updated_at' => $nowUpdate,
             ]);
+            recordFedaPayTx($pdo, $orderId, 'catalog', $orderNumber, $quote['total'], $paymentMethod, 'en attente', $txId);
 
             sendJson(201, [
                 'ok' => true,
@@ -808,11 +1202,12 @@ try {
                 'payment_url' => $paymentUrl,
             ]);
         } catch (Throwable $apiErr) {
-            $cancelStmt = $pdo->prepare('UPDATE "orders" SET "status" = \'annulée\', "updated_at" = :updated_at WHERE "id" = :id');
-            $cancelStmt->execute([
-                ':updated_at' => (int)round(microtime(true) * 1000),
-                ':id' => $orderId,
+            $nowErr = (int)round(microtime(true) * 1000);
+            updateFilteredRow($pdo, 'orders', $orderId, [
+                'status' => 'annulée',
+                'updated_at' => $nowErr,
             ]);
+            recordFedaPayTx($pdo, $orderId, 'catalog', $orderNumber, $quote['total'], $paymentMethod, 'annulée', '');
             error_log('[fedapay.php create-transaction] API error: ' . $apiErr->getMessage());
             sendJson(502, [
                 'error' => $apiErr->getMessage() ?: 'Impossible d’initialiser le paiement auprès de FedaPay.',
@@ -870,16 +1265,31 @@ try {
             if ($order === null) {
                 sendJson(404, ['error' => 'Commande sur mesure introuvable.']);
             }
-            if (($order['payment_status'] ?? '') === 'payée') {
+            $existingTx = findFedaPayTx($pdo, $existingOrderId, '', 'custom');
+            $prevPaymentStatus = (string)(($order['payment_status'] ?? '') ?: ($existingTx['payment_status'] ?? ''));
+            if ($prevPaymentStatus === 'payée') {
                 sendJson(400, ['error' => 'Cette commande sur mesure a déjà été payée.']);
             }
             $totalAmount = max(0, (int)($order['estimated_price'] ?? 0));
-            $upd = $pdo->prepare('UPDATE "custom_orders" SET "payment_method" = :pm, "payment_status" = \'en attente\', "status" = \'en attente de paiement\', "updated_at" = :updated_at WHERE "id" = :id');
-            $upd->execute([
-                ':pm' => $paymentMethod,
-                ':updated_at' => $nowMs,
-                ':id' => (string)$order['id'],
+            if ($totalAmount <= 0) {
+                sendJson(400, ['error' => 'Montant de commande sur mesure invalide.']);
+            }
+            updateFilteredRow($pdo, 'custom_orders', (string)$order['id'], [
+                'payment_method' => $paymentMethod,
+                'payment_status' => 'en attente',
+                'status' => 'en attente de paiement',
+                'updated_at' => $nowMs,
             ]);
+            recordFedaPayTx(
+                $pdo,
+                (string)$order['id'],
+                'custom',
+                (string)($order['order_number'] ?? ''),
+                $totalAmount,
+                $paymentMethod,
+                'en attente',
+                ''
+            );
         } else {
             if ($customerName === '' || $customerEmail === '' || !filter_var($customerEmail, FILTER_VALIDATE_EMAIL) || $phone === '') {
                 sendJson(400, ['error' => 'Veuillez renseigner votre nom, email et téléphone.']);
@@ -918,41 +1328,33 @@ try {
 
             $orderId = makeId('custom_orders');
             $orderNumber = sprintf('WM-SM-%s-%d', date('Y'), random_int(1000, 9999));
-            $ins = $pdo->prepare('
-                INSERT INTO "custom_orders" (
-                    "id", "order_number", "customer_name", "customer_email", "phone",
-                    "doc_type", "subject", "level", "language", "pages", "deadline", "format",
-                    "options", "instructions", "estimated_price", "status",
-                    "payment_status", "payment_method", "payment_ref", "assigned_to",
-                    "created_at", "updated_at", "deleted"
-                ) VALUES (
-                    :id, :order_number, :customer_name, :customer_email, :phone,
-                    :doc_type, :subject, :level, :language, :pages, :deadline, :format,
-                    CAST(:options AS jsonb), :instructions, :estimated_price, \'en attente de paiement\',
-                    \'en attente\', :payment_method, \'\', \'\',
-                    :created_at, :updated_at, false
-                )
-            ');
-            $ins->execute([
-                ':id' => $orderId,
-                ':order_number' => $orderNumber,
-                ':customer_name' => $customerName,
-                ':customer_email' => $customerEmail,
-                ':phone' => $phone,
-                ':doc_type' => (string)$docType['name'],
-                ':subject' => $subject,
-                ':level' => $level,
-                ':language' => $language,
-                ':pages' => $clampedPages,
-                ':deadline' => (string)($deadline['label'] ?? 'Standard'),
-                ':format' => $format,
-                ':options' => json_encode($extras, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-                ':instructions' => $instructions,
-                ':estimated_price' => $totalAmount,
-                ':payment_method' => $paymentMethod,
-                ':created_at' => $nowMs,
-                ':updated_at' => $nowMs,
-            ]);
+            insertFilteredRow($pdo, 'custom_orders', [
+                'id' => $orderId,
+                'order_number' => $orderNumber,
+                'customer_name' => $customerName,
+                'customer_email' => $customerEmail,
+                'phone' => $phone,
+                'doc_type' => (string)$docType['name'],
+                'subject' => $subject,
+                'level' => $level,
+                'language' => $language,
+                'pages' => $clampedPages,
+                'deadline' => (string)($deadline['label'] ?? 'Standard'),
+                'format' => $format,
+                'options' => json_encode($extras, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                'instructions' => $instructions,
+                'estimated_price' => $totalAmount,
+                'status' => 'en attente de paiement',
+                'payment_status' => 'en attente',
+                'payment_method' => $paymentMethod,
+                'payment_ref' => '',
+                'assigned_to' => '',
+                'created_at' => $nowMs,
+                'updated_at' => $nowMs,
+                'deleted' => false,
+            ], ['options'], ['deleted']);
+            recordFedaPayTx($pdo, $orderId, 'custom', $orderNumber, $totalAmount, $paymentMethod, 'en attente', '');
+
             $order = [
                 'id' => $orderId,
                 'order_number' => $orderNumber,
@@ -1011,12 +1413,21 @@ try {
                 throw new RuntimeException('Lien de paiement FedaPay indisponible.');
             }
 
-            $upd = $pdo->prepare('UPDATE "custom_orders" SET "payment_ref" = :ref, "updated_at" = :updated_at WHERE "id" = :id');
-            $upd->execute([
-                ':ref' => $txId,
-                ':updated_at' => (int)round(microtime(true) * 1000),
-                ':id' => (string)$order['id'],
+            $nowUpdate = (int)round(microtime(true) * 1000);
+            updateFilteredRow($pdo, 'custom_orders', (string)$order['id'], [
+                'payment_ref' => $txId,
+                'updated_at' => $nowUpdate,
             ]);
+            recordFedaPayTx(
+                $pdo,
+                (string)$order['id'],
+                'custom',
+                (string)($order['order_number'] ?? ''),
+                $totalAmount,
+                $paymentMethod,
+                'en attente',
+                $txId
+            );
 
             sendJson(201, [
                 'ok' => true,
@@ -1030,11 +1441,22 @@ try {
                 'payment_url' => $paymentUrl,
             ]);
         } catch (Throwable $apiErr) {
-            $cancelStmt = $pdo->prepare('UPDATE "custom_orders" SET "status" = \'annulée\', "payment_status" = \'annulée\', "updated_at" = :updated_at WHERE "id" = :id');
-            $cancelStmt->execute([
-                ':updated_at' => (int)round(microtime(true) * 1000),
-                ':id' => (string)$order['id'],
+            $nowErr = (int)round(microtime(true) * 1000);
+            updateFilteredRow($pdo, 'custom_orders', (string)$order['id'], [
+                'status' => 'annulée',
+                'payment_status' => 'annulée',
+                'updated_at' => $nowErr,
             ]);
+            recordFedaPayTx(
+                $pdo,
+                (string)$order['id'],
+                'custom',
+                (string)($order['order_number'] ?? ''),
+                $totalAmount,
+                $paymentMethod,
+                'annulée',
+                ''
+            );
             error_log('[fedapay.php create-custom-transaction] API error: ' . $apiErr->getMessage());
             sendJson(502, [
                 'error' => $apiErr->getMessage() ?: 'Impossible d’initialiser le paiement auprès de FedaPay.',
@@ -1053,44 +1475,10 @@ try {
         $requestedTxId = trim((string)($body['tx_id'] ?? ''));
         $requestedKind = trim((string)($body['order_kind'] ?? ''));
 
-        $targetKind = ($requestedKind === 'custom') ? 'custom' : 'catalog';
-        $order = null;
-
-        if ($requestedKind === 'custom') {
-            if ($orderId !== '') {
-                $stmt = $pdo->prepare('SELECT * FROM "custom_orders" WHERE "id" = :id AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1');
-                $stmt->execute([':id' => $orderId]);
-                $order = $stmt->fetch() ?: null;
-            } elseif ($requestedTxId !== '') {
-                $stmt = $pdo->prepare('SELECT * FROM "custom_orders" WHERE "payment_ref" = :ref AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1');
-                $stmt->execute([':ref' => $requestedTxId]);
-                $order = $stmt->fetch() ?: null;
-            }
-        } else {
-            if ($orderId !== '') {
-                $stmt = $pdo->prepare('SELECT * FROM "orders" WHERE "id" = :id AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1');
-                $stmt->execute([':id' => $orderId]);
-                $order = $stmt->fetch() ?: null;
-            } elseif ($requestedTxId !== '') {
-                $stmt = $pdo->prepare('SELECT * FROM "orders" WHERE "payment_ref" = :ref AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1');
-                $stmt->execute([':ref' => $requestedTxId]);
-                $order = $stmt->fetch() ?: null;
-            }
-            if ($order === null && $requestedKind === '') {
-                if ($orderId !== '') {
-                    $stmt = $pdo->prepare('SELECT * FROM "custom_orders" WHERE "id" = :id AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1');
-                    $stmt->execute([':id' => $orderId]);
-                    $order = $stmt->fetch() ?: null;
-                } elseif ($requestedTxId !== '') {
-                    $stmt = $pdo->prepare('SELECT * FROM "custom_orders" WHERE "payment_ref" = :ref AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1');
-                    $stmt->execute([':ref' => $requestedTxId]);
-                    $order = $stmt->fetch() ?: null;
-                }
-                if ($order !== null) {
-                    $targetKind = 'custom';
-                }
-            }
-        }
+        $lookup = findOrderByIdOrTx($pdo, $orderId, $requestedTxId, $requestedKind);
+        $targetKind = $lookup['kind'];
+        $order = $lookup['order'];
+        $txRec = $lookup['tx_rec'];
 
         if ($order === null) {
             sendJson(404, ['error' => 'Commande introuvable.']);
@@ -1110,7 +1498,8 @@ try {
             ]);
         }
 
-        $txId = trim((string)($order['payment_ref'] ?: $requestedTxId));
+        $storedRef = trim((string)(($order['payment_ref'] ?? '') ?: ($txRec['tx_id'] ?? '')));
+        $txId = trim((string)($storedRef !== '' ? $storedRef : $requestedTxId));
         if ($txId === '') {
             sendJson(400, ['error' => 'Aucune référence de transaction FedaPay associée à cette commande.']);
         }
@@ -1134,12 +1523,12 @@ try {
         if ($metaOrderId !== '' && $metaOrderId !== (string)$order['id']) {
             sendJson(403, ['error' => 'Cette transaction ne correspond pas à la commande demandée.']);
         }
-        if (trim((string)($order['payment_ref'] ?? '')) === '' && $metaOrderId === '') {
+        if ($storedRef === '' && $metaOrderId === '') {
             sendJson(403, ['error' => 'Référence de transaction non vérifiable pour cette commande.']);
         }
 
         if ($targetKind === 'custom') {
-            $applied = applyVerifiedTransactionToCustomOrder($pdo, $order, $txObj, $txId);
+            $applied = applyVerifiedTransactionToCustomOrder($pdo, $order, $txObj, $txId, $txRec);
             if ($applied['amount_mismatch']) {
                 sendJson(400, [
                     'ok' => false,
@@ -1168,7 +1557,7 @@ try {
             ]);
         }
 
-        $applied = applyVerifiedTransactionToOrder($pdo, $order, $txObj, $txId);
+        $applied = applyVerifiedTransactionToOrder($pdo, $order, $txObj, $txId, $txRec);
         if ($applied['amount_mismatch']) {
             sendJson(400, [
                 'ok' => false,
@@ -1234,57 +1623,20 @@ try {
 
         $resolvedOrderId = trim((string)($verifiedTx['custom_metadata']['order_id'] ?? $metaOrderId));
         $metaKind = trim((string)($verifiedTx['custom_metadata']['order_kind'] ?? ($eventEntity['custom_metadata']['order_kind'] ?? '')));
-        $targetKind = ($metaKind === 'custom') ? 'custom' : 'catalog';
-        $order = null;
-
-        if ($targetKind === 'custom') {
-            if ($resolvedOrderId !== '') {
-                $stmt = $pdo->prepare('SELECT * FROM "custom_orders" WHERE "id" = :id AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1');
-                $stmt->execute([':id' => $resolvedOrderId]);
-                $order = $stmt->fetch() ?: null;
-            }
-            if ($order === null && $txId !== '') {
-                $stmt = $pdo->prepare('SELECT * FROM "custom_orders" WHERE "payment_ref" = :ref AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1');
-                $stmt->execute([':ref' => $txId]);
-                $order = $stmt->fetch() ?: null;
-            }
-        } else {
-            if ($resolvedOrderId !== '') {
-                $stmt = $pdo->prepare('SELECT * FROM "orders" WHERE "id" = :id AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1');
-                $stmt->execute([':id' => $resolvedOrderId]);
-                $order = $stmt->fetch() ?: null;
-            }
-            if ($order === null && $txId !== '') {
-                $stmt = $pdo->prepare('SELECT * FROM "orders" WHERE "payment_ref" = :ref AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1');
-                $stmt->execute([':ref' => $txId]);
-                $order = $stmt->fetch() ?: null;
-            }
-            if ($order === null) {
-                if ($resolvedOrderId !== '') {
-                    $stmt = $pdo->prepare('SELECT * FROM "custom_orders" WHERE "id" = :id AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1');
-                    $stmt->execute([':id' => $resolvedOrderId]);
-                    $order = $stmt->fetch() ?: null;
-                }
-                if ($order === null && $txId !== '') {
-                    $stmt = $pdo->prepare('SELECT * FROM "custom_orders" WHERE "payment_ref" = :ref AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1');
-                    $stmt->execute([':ref' => $txId]);
-                    $order = $stmt->fetch() ?: null;
-                }
-                if ($order !== null) {
-                    $targetKind = 'custom';
-                }
-            }
-        }
+        $lookup = findOrderByIdOrTx($pdo, $resolvedOrderId, $txId, $metaKind === 'custom' ? 'custom' : '');
+        $targetKind = $lookup['kind'];
+        $order = $lookup['order'];
+        $txRec = $lookup['tx_rec'];
 
         if ($order === null) {
             sendJson(200, ['received' => true, 'matched' => false]);
         }
 
-        $ref = $txId !== '' ? $txId : (string)($order['payment_ref'] ?? '');
+        $ref = $txId !== '' ? $txId : (string)(($order['payment_ref'] ?? '') ?: ($txRec['tx_id'] ?? ''));
         if ($targetKind === 'custom') {
-            applyVerifiedTransactionToCustomOrder($pdo, $order, $verifiedTx, $ref);
+            applyVerifiedTransactionToCustomOrder($pdo, $order, $verifiedTx, $ref, $txRec);
         } else {
-            applyVerifiedTransactionToOrder($pdo, $order, $verifiedTx, $ref);
+            applyVerifiedTransactionToOrder($pdo, $order, $verifiedTx, $ref, $txRec);
         }
         sendJson(200, ['received' => true, 'matched' => true, 'order_kind' => $targetKind]);
     }

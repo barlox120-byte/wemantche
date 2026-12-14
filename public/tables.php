@@ -299,26 +299,129 @@ function ensureSiteVisitsTable(PDO $pdo): void {
     $pdo->exec('CREATE INDEX IF NOT EXISTS "idx_site_visits_path" ON "site_visits" USING btree ("path")');
 }
 
-function executeWithCategorySchemaRetry(PDO $pdo, string $table, callable $op) {
+function getExistingDbColumns(PDO $pdo, string $table, bool $refresh = false): array {
+    static $cache = [];
+    if (!$refresh && isset($cache[$table])) {
+        return $cache[$table];
+    }
+    $cols = [];
+    try {
+        $stmt = $pdo->prepare(
+            'SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = :t'
+        );
+        $stmt->execute([':t' => $table]);
+        foreach ($stmt->fetchAll() as $row) {
+            if (!empty($row['column_name'])) {
+                $cols[(string)$row['column_name']] = true;
+            }
+        }
+    } catch (Throwable $e) {
+        // Fallback: empty map
+    }
+    $cache[$table] = $cols;
+    return $cols;
+}
+
+function tryAddMissingColumns(PDO $pdo, string $table): void {
+    $statements = [];
+    if ($table === 'categories') {
+        $statements = [
+            'ALTER TABLE "categories" ADD COLUMN IF NOT EXISTS "promo_enabled" boolean DEFAULT false',
+            'ALTER TABLE "categories" ADD COLUMN IF NOT EXISTS "promo_price" integer DEFAULT 0',
+        ];
+    } elseif ($table === 'orders') {
+        $statements = [
+            'ALTER TABLE "orders" ADD COLUMN IF NOT EXISTS "customer_phone" text DEFAULT \'\'',
+            'ALTER TABLE "orders" ADD COLUMN IF NOT EXISTS "payment_ref" text DEFAULT \'\'',
+        ];
+    } elseif ($table === 'custom_orders') {
+        $statements = [
+            'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "payment_status" text DEFAULT \'\'',
+            'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "payment_method" text DEFAULT \'\'',
+            'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "payment_ref" text DEFAULT \'\'',
+        ];
+    }
+    foreach ($statements as $sql) {
+        try {
+            $pdo->exec($sql);
+        } catch (Throwable $ignored) {
+            // Ignore SQLSTATE 42501 when PGUSER is not the table owner
+        }
+    }
+    if (!empty($statements)) {
+        getExistingDbColumns($pdo, $table, true);
+    }
+}
+
+function enrichOrderRowsWithFedaPay(PDO $pdo, string $table, array $rows): array {
+    if (empty($rows) || ($table !== 'orders' && $table !== 'custom_orders')) {
+        return $rows;
+    }
+    $first = $rows[0];
+    $needsCustomEnrich = ($table === 'custom_orders') && (!array_key_exists('payment_status', $first) || !array_key_exists('payment_ref', $first));
+    $needsCatalogEnrich = ($table === 'orders') && !array_key_exists('payment_ref', $first);
+    if (!$needsCustomEnrich && !$needsCatalogEnrich) {
+        return $rows;
+    }
+
+    $orderKind = ($table === 'custom_orders') ? 'custom' : 'catalog';
+    $byOrderId = [];
+    try {
+        $stmt = $pdo->prepare('SELECT "order_id", "tx_id", "payment_method", "payment_status" FROM "fedapay_transactions" WHERE "order_kind" = :kind');
+        $stmt->execute([':kind' => $orderKind]);
+        foreach ($stmt->fetchAll() as $txRow) {
+            if (!empty($txRow['order_id'])) {
+                $byOrderId[(string)$txRow['order_id']] = $txRow;
+            }
+        }
+    } catch (Throwable $e) {
+        // fedapay_transactions may not exist yet; ignore cleanly
+    }
+
+    if (empty($byOrderId)) {
+        return $rows;
+    }
+
+    foreach ($rows as &$row) {
+        $id = (string)($row['id'] ?? '');
+        if ($id === '' || !isset($byOrderId[$id])) {
+            continue;
+        }
+        $tx = $byOrderId[$id];
+        if (!array_key_exists('payment_ref', $row) && !empty($tx['tx_id'])) {
+            $row['payment_ref'] = (string)$tx['tx_id'];
+        }
+        if ($table === 'custom_orders') {
+            if (!array_key_exists('payment_status', $row) && !empty($tx['payment_status'])) {
+                $row['payment_status'] = (string)$tx['payment_status'];
+            }
+            if (!array_key_exists('payment_method', $row) && !empty($tx['payment_method'])) {
+                $row['payment_method'] = (string)$tx['payment_method'];
+            }
+        }
+    }
+    unset($row);
+    return $rows;
+}
+
+function executeWithCategorySchemaRetry(PDO $pdo, string $table, callable $op, ?callable $fallbackOp = null) {
     try {
         return $op();
     } catch (PDOException $e) {
         $sqlState = (string)$e->getCode();
-        if ($table === 'categories' && $sqlState === '42703') {
-            $pdo->exec('ALTER TABLE "categories" ADD COLUMN IF NOT EXISTS "promo_enabled" boolean DEFAULT false');
-            $pdo->exec('ALTER TABLE "categories" ADD COLUMN IF NOT EXISTS "promo_price" integer DEFAULT 0');
-            return $op();
-        }
-        if ($table === 'orders' && $sqlState === '42703') {
-            $pdo->exec('ALTER TABLE "orders" ADD COLUMN IF NOT EXISTS "customer_phone" text DEFAULT \'\'');
-            $pdo->exec('ALTER TABLE "orders" ADD COLUMN IF NOT EXISTS "payment_ref" text DEFAULT \'\'');
-            return $op();
-        }
-        if ($table === 'custom_orders' && $sqlState === '42703') {
-            $pdo->exec('ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "payment_status" text DEFAULT \'\'');
-            $pdo->exec('ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "payment_method" text DEFAULT \'\'');
-            $pdo->exec('ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "payment_ref" text DEFAULT \'\'');
-            return $op();
+        if (($table === 'categories' || $table === 'orders' || $table === 'custom_orders') && $sqlState === '42703') {
+            tryAddMissingColumns($pdo, $table);
+            try {
+                return $op();
+            } catch (PDOException $retryErr) {
+                if ((string)$retryErr->getCode() === '42703' && $fallbackOp !== null) {
+                    $existing = getExistingDbColumns($pdo, $table, true);
+                    if (!empty($existing)) {
+                        return $fallbackOp($existing);
+                    }
+                }
+                throw $retryErr;
+            }
         }
         if ($table === 'site_visits' && ($sqlState === '42P01' || $sqlState === '42703')) {
             ensureSiteVisitsTable($pdo);
@@ -361,7 +464,8 @@ try {
             if (!$row) {
                 sendJson(404, ['error' => 'Introuvable']);
             }
-            sendJson(200, normalizeOutRow($row, $colTypes));
+            $enriched = enrichOrderRowsWithFedaPay($pdo, $table, [$row]);
+            sendJson(200, normalizeOutRow($enriched[0], $colTypes));
         }
 
         $limit = isset($_GET['limit']) ? (int)$_GET['limit'] : 100;
@@ -429,12 +533,68 @@ try {
             $orderClause,
             $limit
         );
-        $rows = executeWithCategorySchemaRetry($pdo, $table, function () use ($pdo, $sql, $filterParams) {
-            $stmt = $pdo->prepare($sql);
-            bindTypedParams($stmt, $filterParams);
-            $stmt->execute();
-            return $stmt->fetchAll();
-        });
+        $rows = executeWithCategorySchemaRetry(
+            $pdo,
+            $table,
+            function () use ($pdo, $sql, $filterParams) {
+                $stmt = $pdo->prepare($sql);
+                bindTypedParams($stmt, $filterParams);
+                $stmt->execute();
+                return $stmt->fetchAll();
+            },
+            function (array $existingCols) use ($pdo, $table, $colTypes, $omitSet, $limit, $orderClause, $emailCols) {
+                $fbSelectExpr = '*';
+                if (!empty($omitSet)) {
+                    $fbCols = [];
+                    foreach ($colTypes as $col => $type) {
+                        if (!isset($omitSet[$col]) && isset($existingCols[$col])) {
+                            $fbCols[] = '"' . $col . '"';
+                        }
+                    }
+                    if (!empty($fbCols)) {
+                        $fbSelectExpr = implode(', ', $fbCols);
+                    }
+                }
+                $fbWhereParts = ['("deleted" = false OR "deleted" IS NULL)'];
+                $fbFilterParams = [];
+                foreach ($_GET as $paramKey => $paramVal) {
+                    if (
+                        $paramKey === '__table' ||
+                        $paramKey === '__id' ||
+                        $paramKey === 'limit' ||
+                        $paramKey === 'omit' ||
+                        $paramKey === 'deleted'
+                    ) {
+                        continue;
+                    }
+                    if (!isset($colTypes[$paramKey]) || !isset($existingCols[$paramKey]) || !is_string($paramVal) || $paramVal === '') {
+                        continue;
+                    }
+                    $placeholder = ':f_' . $paramKey;
+                    $type = $colTypes[$paramKey];
+                    if (isset($emailCols[$paramKey])) {
+                        $fbWhereParts[] = sprintf('LOWER("%s") = LOWER(%s)', $paramKey, $placeholder);
+                        $fbFilterParams[$placeholder] = [$paramVal, 'text'];
+                    } else {
+                        $fbWhereParts[] = sprintf('"%s" = %s', $paramKey, $placeholder);
+                        $fbFilterParams[$placeholder] = [encodeInValue($type, $paramVal), $type];
+                    }
+                }
+                $fbSql = sprintf(
+                    'SELECT %s FROM "%s" WHERE %s%s LIMIT %d',
+                    $fbSelectExpr,
+                    $table,
+                    implode(' AND ', $fbWhereParts),
+                    $orderClause,
+                    $limit
+                );
+                $stmt = $pdo->prepare($fbSql);
+                bindTypedParams($stmt, $fbFilterParams);
+                $stmt->execute();
+                return $stmt->fetchAll();
+            }
+        );
+        $rows = enrichOrderRowsWithFedaPay($pdo, $table, $rows);
         $normalized = array_map(function ($r) use ($activeColTypes) {
             return normalizeOutRow($r, $activeColTypes);
         }, $rows);
@@ -453,29 +613,47 @@ try {
         $payload['updated_at'] = $nowMs;
         $payload['deleted'] = false;
 
-        $cols = [];
-        $placeholders = [];
-        $params = [];
-        foreach ($colTypes as $col => $type) {
-            if (array_key_exists($col, $payload) && $payload[$col] !== null) {
-                $cols[] = '"' . $col . '"';
-                $placeholders[] = ($type === 'jsonb') ? ('CAST(:' . $col . ' AS jsonb)') : (':' . $col);
-                $params[':' . $col] = [encodeInValue($type, $payload[$col]), $type];
+        $buildInsert = static function (?array $allowedCols) use ($table, $colTypes, $payload): array {
+            $cols = [];
+            $placeholders = [];
+            $params = [];
+            foreach ($colTypes as $col => $type) {
+                if ($allowedCols !== null && !isset($allowedCols[$col])) {
+                    continue;
+                }
+                if (array_key_exists($col, $payload) && $payload[$col] !== null) {
+                    $cols[] = '"' . $col . '"';
+                    $placeholders[] = ($type === 'jsonb') ? ('CAST(:' . $col . ' AS jsonb)') : (':' . $col);
+                    $params[':' . $col] = [encodeInValue($type, $payload[$col]), $type];
+                }
             }
-        }
+            $sql = sprintf(
+                'INSERT INTO "%s" (%s) VALUES (%s) RETURNING *',
+                $table,
+                implode(', ', $cols),
+                implode(', ', $placeholders)
+            );
+            return [$sql, $params];
+        };
 
-        $sql = sprintf(
-            'INSERT INTO "%s" (%s) VALUES (%s) RETURNING *',
+        [$sql, $params] = $buildInsert(null);
+        $created = executeWithCategorySchemaRetry(
+            $pdo,
             $table,
-            implode(', ', $cols),
-            implode(', ', $placeholders)
+            function () use ($pdo, $sql, $params) {
+                $stmt = $pdo->prepare($sql);
+                bindTypedParams($stmt, $params);
+                $stmt->execute();
+                return $stmt->fetch();
+            },
+            function (array $existingCols) use ($pdo, $buildInsert) {
+                [$fbSql, $fbParams] = $buildInsert($existingCols);
+                $stmt = $pdo->prepare($fbSql);
+                bindTypedParams($stmt, $fbParams);
+                $stmt->execute();
+                return $stmt->fetch();
+            }
         );
-        $created = executeWithCategorySchemaRetry($pdo, $table, function () use ($pdo, $sql, $params) {
-            $stmt = $pdo->prepare($sql);
-            bindTypedParams($stmt, $params);
-            $stmt->execute();
-            return $stmt->fetch();
-        });
         sendJson(201, $created ? normalizeOutRow($created, $colTypes) : []);
     }
 
@@ -491,35 +669,58 @@ try {
         unset($payload['id']);
         $payload['updated_at'] = $nowMs;
 
-        $sets = [];
-        $params = [':__target_id' => [$id, 'text']];
-        foreach ($colTypes as $col => $type) {
-            if ($col === 'id') {
-                continue;
+        $buildUpdate = static function (?array $allowedCols) use ($table, $id, $colTypes, $payload): array {
+            $sets = [];
+            $params = [':__target_id' => [$id, 'text']];
+            foreach ($colTypes as $col => $type) {
+                if ($col === 'id') {
+                    continue;
+                }
+                if ($allowedCols !== null && !isset($allowedCols[$col])) {
+                    continue;
+                }
+                if (array_key_exists($col, $payload)) {
+                    $sets[] = ($type === 'jsonb')
+                        ? sprintf('"%s" = CAST(:%s AS jsonb)', $col, $col)
+                        : sprintf('"%s" = :%s', $col, $col);
+                    $params[':' . $col] = [encodeInValue($type, $payload[$col]), $type];
+                }
             }
-            if (array_key_exists($col, $payload)) {
-                $sets[] = ($type === 'jsonb')
-                    ? sprintf('"%s" = CAST(:%s AS jsonb)', $col, $col)
-                    : sprintf('"%s" = :%s', $col, $col);
-                $params[':' . $col] = [encodeInValue($type, $payload[$col]), $type];
+            if (empty($sets)) {
+                return ['', []];
             }
-        }
+            $sql = sprintf(
+                'UPDATE "%s" SET %s WHERE "id" = :__target_id RETURNING *',
+                $table,
+                implode(', ', $sets)
+            );
+            return [$sql, $params];
+        };
 
-        if (empty($sets)) {
+        [$sql, $params] = $buildUpdate(null);
+        if ($sql === '') {
             sendJson(400, ['error' => 'Aucune donnée à mettre à jour']);
         }
-
-        $sql = sprintf(
-            'UPDATE "%s" SET %s WHERE "id" = :__target_id RETURNING *',
+        $updated = executeWithCategorySchemaRetry(
+            $pdo,
             $table,
-            implode(', ', $sets)
+            function () use ($pdo, $sql, $params) {
+                $stmt = $pdo->prepare($sql);
+                bindTypedParams($stmt, $params);
+                $stmt->execute();
+                return $stmt->fetch();
+            },
+            function (array $existingCols) use ($pdo, $buildUpdate) {
+                [$fbSql, $fbParams] = $buildUpdate($existingCols);
+                if ($fbSql === '') {
+                    sendJson(400, ['error' => 'Aucune donnée à mettre à jour']);
+                }
+                $stmt = $pdo->prepare($fbSql);
+                bindTypedParams($stmt, $fbParams);
+                $stmt->execute();
+                return $stmt->fetch();
+            }
         );
-        $updated = executeWithCategorySchemaRetry($pdo, $table, function () use ($pdo, $sql, $params) {
-            $stmt = $pdo->prepare($sql);
-            bindTypedParams($stmt, $params);
-            $stmt->execute();
-            return $stmt->fetch();
-        });
         if (!$updated) {
             sendJson(404, ['error' => 'Introuvable']);
         }
