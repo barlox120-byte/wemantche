@@ -26,6 +26,7 @@ import {
   TestimonialModal
 } from '../components/admin/AdminModals';
 import { AdminTrafficPanel } from '../components/admin/AdminTrafficPanel';
+import { DashboardRealtimeTraffic } from '../components/admin/DashboardRealtimeTraffic';
 import { Stars } from '../components/Layout';
 import { useApp } from '../context/AppContext';
 import { API, fmtPrice } from '../lib/api';
@@ -366,6 +367,9 @@ export default function AdminPage() {
   const [logs, setLogs] = useState<AdminLog[]>([]);
   const [siteVisits, setSiteVisits] = useState<SiteVisit[]>([]);
   const [trafficRange, setTrafficRange] = useState<TrafficRange>('7j');
+  const [liveTraffic, setLiveTraffic] = useState(true);
+  const [refreshingVisits, setRefreshingVisits] = useState(false);
+  const [visitsUpdatedAt, setVisitsUpdatedAt] = useState<number>(0);
 
   // Filters & pagination
   const [prodSearch, setProdSearch] = useState('');
@@ -677,7 +681,9 @@ export default function AdminPage() {
         setSiteVisits(
           keep(sv).sort((a, b2) => Number(b2.visited_ts || b2.created_at || 0) - Number(a.visited_ts || a.created_at || 0))
         );
-        lastSyncRef.current = Date.now();
+        const nowSync = Date.now();
+        setVisitsUpdatedAt(nowSync);
+        lastSyncRef.current = nowSync;
         if (manual) toast('Données actualisées.');
       } catch (err) {
         console.error(err);
@@ -691,6 +697,24 @@ export default function AdminPage() {
     },
     [toast]
   );
+
+  const refreshVisitsOnly = useCallback(async () => {
+    if (!Auth.isAdmin()) return;
+    setRefreshingVisits(true);
+    try {
+      const sv = await API.list<SiteVisit>('site_visits', { limit: 2000 }, { force: true });
+      if (!mountedRef.current) return;
+      const kept = (sv.data || [])
+        .filter(x => !x.deleted)
+        .sort((a, b2) => Number(b2.visited_ts || b2.created_at || 0) - Number(a.visited_ts || a.created_at || 0));
+      setSiteVisits(kept);
+      setVisitsUpdatedAt(Date.now());
+    } catch {
+      // Non-blocking background sync
+    } finally {
+      if (mountedRef.current) setRefreshingVisits(false);
+    }
+  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -718,6 +742,16 @@ export default function AdminPage() {
       window.clearInterval(timer);
     };
   }, [loadAdminData]);
+
+  useEffect(() => {
+    if (!liveTraffic) return;
+    const liveTimer = window.setInterval(() => {
+      if (!document.hidden && !modalOpenRef.current && (panel === 'admin-dashboard' || panel === 'admin-traffic')) {
+        void refreshVisitsOnly();
+      }
+    }, 10000);
+    return () => window.clearInterval(liveTimer);
+  }, [liveTraffic, panel, refreshVisitsOnly]);
 
   const salesSeries = useMemo(
     () => computeSalesSeries(orders, customOrders, chartRange),
@@ -2300,94 +2334,18 @@ export default function AdminPage() {
                     </div>
                   </div>
 
-                  {/* Quick Audience & Countries Summary Card */}
-                  <div className="adm-split-ops">
-                    <div className="adm-panel">
-                      <div className="adm-panel-head">
-                        <div>
-                          <h3>
-                            <i className="fa-solid fa-earth-africa" /> Pays des visiteurs (7 derniers jours)
-                          </h3>
-                          <p className="adm-panel-sub">
-                            {dashboardTraffic.uniqueVisitors} visiteur(s) unique(s) · {dashboardTraffic.countriesCount} pays détecté(s)
-                          </p>
-                        </div>
-                        <button type="button" className="dash-link-btn" onClick={() => selectPanel('admin-traffic')}>
-                          Analyse complète <i className="fa-solid fa-chevron-right" />
-                        </button>
-                      </div>
-                      {dashboardTraffic.countries.length ? (
-                        <div>
-                          {dashboardTraffic.countries.slice(0, 5).map(c => (
-                            <button
-                              key={`${c.country_code}-${c.country}`}
-                              type="button"
-                              className="adm-list-row"
-                              onClick={() => selectPanel('admin-traffic')}
-                            >
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-                                <span style={{ fontSize: '1.1rem' }}>{c.flag}</span>
-                                <div style={{ minWidth: 0 }}>
-                                  <strong style={{ display: 'block', fontSize: '.84rem', color: '#0f172a' }}>
-                                    {c.country}
-                                  </strong>
-                                  <span style={{ fontSize: '.73rem', color: '#64748b' }}>
-                                    {c.topCity ? `${c.topCity} · ` : ''}
-                                    {c.visitors} visiteur(s)
-                                  </span>
-                                </div>
-                              </div>
-                              <span style={{ fontSize: '.8rem', fontWeight: 700, color: '#0284c7', fontVariantNumeric: 'tabular-nums' }}>
-                                {c.views} vue(s) ({c.share}%)
-                              </span>
-                            </button>
-                          ))}
-                        </div>
-                      ) : (
-                        <p className="adm-panel-sub">Les pays des visiteurs apparaîtront dès les prochaines consultations.</p>
-                      )}
-                    </div>
-
-                    <div className="adm-panel">
-                      <div className="adm-panel-head">
-                        <div>
-                          <h3>
-                            <i className="fa-solid fa-layer-group" /> Pages les plus consultées (7 j)
-                          </h3>
-                          <p className="adm-panel-sub">
-                            {dashboardTraffic.totalViews} vue(s) au total · {dashboardTraffic.pagesCount} page(s) visitée(s)
-                          </p>
-                        </div>
-                        <button type="button" className="dash-link-btn" onClick={() => selectPanel('admin-traffic')}>
-                          Détails <i className="fa-solid fa-chevron-right" />
-                        </button>
-                      </div>
-                      {dashboardTraffic.pages.length ? (
-                        <div>
-                          {dashboardTraffic.pages.slice(0, 5).map(p => (
-                            <button
-                              key={p.path}
-                              type="button"
-                              className="adm-list-row"
-                              onClick={() => selectPanel('admin-traffic')}
-                            >
-                              <div style={{ minWidth: 0 }}>
-                                <strong style={{ display: 'block', fontSize: '.83rem', color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                  {p.title || p.path}
-                                </strong>
-                                <span style={{ fontSize: '.73rem', color: '#64748b' }}>{p.path}</span>
-                              </div>
-                              <span style={{ fontSize: '.8rem', fontWeight: 700, color: '#0f172a', flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
-                                {p.views} vue(s) ({p.share}%)
-                              </span>
-                            </button>
-                          ))}
-                        </div>
-                      ) : (
-                        <p className="adm-panel-sub">Aucune page consultée enregistrée pour le moment.</p>
-                      )}
-                    </div>
-                  </div>
+                  {/* Interactive Real-Time Country & Page Consultation Charts */}
+                  <DashboardRealtimeTraffic
+                    visits={siteVisits}
+                    range={trafficRange}
+                    onRangeChange={setTrafficRange}
+                    liveEnabled={liveTraffic}
+                    onToggleLive={() => setLiveTraffic(prev => !prev)}
+                    onRefreshVisits={() => void refreshVisitsOnly()}
+                    refreshingVisits={refreshingVisits}
+                    lastUpdatedAt={visitsUpdatedAt}
+                    onOpenFullAnalytics={() => selectPanel('admin-traffic')}
+                  />
                 </>
               )}
 
