@@ -1238,7 +1238,7 @@
       "title": "Comment rédiger un mémoire de Licence ou Master sans stress en 6 étapes",
       "slug": "comment-rediger-memoire-licence-master",
       "excerpt": "De la formulation de la problématique à la soutenance : la méthode complète pour réussir votre mémoire académique.",
-      "content": "<p>Rédiger un mémoire est souvent perçu comme une épreuve redoutable. Pourtant, avec une méthode rigoureuse et un rétroplanning réaliste, vous pouvez avancer sereinement.</p><h3>1. Choisir un sujet précis et faisable</h3><p>Évitez les sujets trop vastes. Délimitez clairement votre champ géographique, temporel et sectoriel dès le départ.</p><h3>2. Formuler une problématique claire</h3><p>Votre problématique est le fil conducteur de tout le document : chaque chapitre doit apporter un élément de réponse concret.</p><h3>3. Construire la revue de littérature</h3><p>Appuyez-vous sur des sources académiques fiables et citez vos références de manière homogène (normes APA ou ISO).</p><h3>4. Soigner l’analyse et la mise en forme</h3><p>Un document aéré, doté de graphiques lisibles et d’un sommaire automatique inspire immédiatement confiance au jury.</p>",
+      "content": "Rédiger un mémoire est souvent perçu comme une épreuve redoutable. Pourtant, avec une **méthode rigoureuse** et un rétroplanning réaliste, vous pouvez avancer sereinement.\n\n## 1. Choisir un sujet précis et faisable\n\nÉvitez les sujets trop vastes. Délimitez clairement votre champ dès le départ :\n\n- **Cadre géographique** : un pays, une région ou une entreprise ciblée\n- **Période d’analyse** : une durée réaliste avec des données accessibles\n- **Angle sectoriel** : finance, marketing, droit, informatique ou gestion\n\n## 2. Formuler une problématique claire\n\nVotre problématique est le fil conducteur de tout le document : chaque chapitre doit apporter un élément de réponse concret.\n\n> Une bonne problématique ne se répond pas par « oui » ou par « non » : elle ouvre une véritable démarche d’analyse.\n\n## 3. Construire la revue de littérature\n\nAppuyez-vous sur des sources académiques fiables (revues scientifiques, ouvrages de référence, rapports institutionnels) et citez vos références de manière homogène (**normes APA ou ISO**).\n\n## 4. Soigner l’analyse et la mise en forme\n\nUn document aéré, doté de graphiques lisibles, d’un sommaire automatique et d’une pagination maîtrisée inspire immédiatement confiance au jury.",
       "category": "Méthodologie",
       "tags": [
         "mémoire",
@@ -1262,7 +1262,7 @@
       "title": "Les 7 éléments indispensables d’un Business Plan convaincant pour les banques",
       "slug": "reussir-business-plan-investisseurs",
       "excerpt": "Ce que les banquiers et investisseurs regardent en priorité avant de financer votre projet entrepreneurial.",
-      "content": "<p>Un bon business plan ne se limite pas à de belles idées : il démontre la viabilité commerciale, opérationnelle et financière de votre entreprise.</p><h3>L’Executive Summary</h3><p>En deux pages maximum, présentez le besoin client, votre solution, l’équipe et le montant recherché.</p><h3>Les prévisions financières réalistes</h3><p>Chiffrez vos hypothèses de ventes, votre besoin en fonds de roulement (BFR) et votre point mort sur 3 à 5 ans.</p>",
+      "content": "Un bon business plan ne se limite pas à de belles idées : il démontre la **viabilité commerciale, opérationnelle et financière** de votre entreprise.\n\n## L’Executive Summary\n\nEn deux pages maximum, présentez :\n\n1. Le besoin client identifié sur votre marché\n2. Votre solution et son avantage concurrentiel\n3. L’équipe dirigeante et son expérience\n4. Le montant recherché et l’usage des fonds\n\n## Les prévisions financières réalistes\n\nChiffrez vos hypothèses de ventes, votre besoin en fonds de roulement (**BFR**) et votre seuil de rentabilité sur **3 à 5 ans**.\n\n| Document financier | Horizon | Objectif principal |\n| :--- | :---: | :--- |\n| Compte de résultat prévisionnel | 3 ans | Démontrer la rentabilité |\n| Plan de trésorerie | 12 mois | Anticiper le BFR |\n| Plan de financement | 3 ans | Équilibrer ressources et emplois |",
       "category": "Entrepreneuriat",
       "tags": [
         "business plan",
@@ -1286,7 +1286,7 @@
       "title": "Optimiser son CV pour passer les logiciels de recrutement (ATS)",
       "slug": "optimiser-cv-lettre-motivation",
       "excerpt": "Pourquoi des candidatures qualifiées sont rejetées automatiquement et comment structurer un CV efficace.",
-      "content": "<p>De plus en plus d’entreprises utilisent des logiciels de tri automatique (ATS). Voici comment optimiser la lisibilité et les mots-clés de votre CV.</p><h3>Misez sur une structure claire</h3><p>Utilisez des rubriques standards : Expériences professionnelles, Formation, Compétences, Langues.</p><h3>Quantifiez vos réalisations</h3><p>Remplacez les descriptions vagues par des résultats mesurables (+25 % de chiffre d’affaires, gestion d’une équipe de 8 personnes…).</p>",
+      "content": "De plus en plus d’entreprises utilisent des logiciels de tri automatique (**ATS**). Voici comment optimiser la lisibilité et les mots-clés de votre CV.\n\n## Misez sur une structure claire\n\nUtilisez des rubriques standards facilement reconnues par les algorithmes et les recruteurs :\n\n- **Expériences professionnelles** (du plus récent au plus ancien)\n- **Formation et diplômes**\n- **Compétences techniques et transversales**\n- **Langues et certifications**\n\n## Quantifiez vos réalisations\n\nRemplacez les descriptions vagues par des résultats mesurables (`+25 % de chiffre d’affaires`, `gestion d’une équipe de 8 personnes`, `réduction de 30 % des délais`).",
       "category": "Carrière",
       "tags": [
         "CV",
@@ -1310,7 +1310,7 @@
       "title": "Réussir son rapport de stage et sa soutenance orale",
       "slug": "reussir-rapport-stage-soutenance",
       "excerpt": "Comment transformer votre expérience en entreprise en un rapport structuré et une présentation orale fluide.",
-      "content": "<p>Le rapport de stage n’est pas un simple journal de bord : il doit montrer votre prise de recul et les compétences acquises.</p><h3>Relier théorie et pratique</h3><p>Montrez comment vos cours ont éclairé les missions réalisées et formulez des recommandations concrètes pour l’entreprise d’accueil.</p>",
+      "content": "Le rapport de stage n’est pas un simple journal de bord : il doit montrer votre **prise de recul** et les compétences réellement acquises.\n\n## Relier théorie et pratique\n\nMontrez comment vos cours ont éclairé les missions réalisées sur le terrain et formulez des **recommandations concrètes** pour l’entreprise d’accueil.\n\n## Préparer votre soutenance orale\n\n- Structurez un support visuel épuré de **10 à 12 diapositives**\n- Entraînez-vous à respecter strictement le temps imparti\n- Anticipez les questions du jury sur vos choix méthodologiques",
       "category": "Conseils",
       "tags": [
         "rapport de stage",

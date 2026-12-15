@@ -9,7 +9,9 @@ import {
   serializeCustomOrderInstructions
 } from '../../lib/customConfig';
 import { FileKit, Notify } from '../../lib/files';
+import { estimateReadingStats, htmlToMarkdown } from '../../lib/markdown';
 import { getClientDownloadCount } from '../../lib/metrics';
+import { MarkdownRenderer } from '../MarkdownRenderer';
 import type {
   AdminLog,
   BlogPost,
@@ -1812,11 +1814,14 @@ export function BlogModal({
   const [seoTitle, setSeoTitle] = useState('');
   const [seoDesc, setSeoDesc] = useState('');
   const [state, setState] = useState<'publie' | 'depublie' | 'brouillon'>('publie');
+  const [editorMode, setEditorMode] = useState<'write' | 'split' | 'preview'>('split');
   const [saving, setSaving] = useState(false);
   const [uploadingImg, setUploadingImg] = useState(false);
   const [imgDrag, setImgDrag] = useState(false);
   const blogImgRef = useRef<HTMLInputElement>(null);
   const blogGalRef = useRef<HTMLInputElement>(null);
+  const blogInlineImgRef = useRef<HTMLInputElement>(null);
+  const contentTextareaRef = useRef<HTMLTextAreaElement>(null);
   const initializedKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -1837,15 +1842,109 @@ export function BlogModal({
     setImgBroken(false);
     setGallery(Array.isArray(post?.gallery) ? post.gallery.join('\n') : '');
     setExcerpt(post?.excerpt || '');
-    setContent(post ? String(post.content || '').replace(/<[^>]+>/g, '') : '');
+    setContent(post ? htmlToMarkdown(String(post.content || '')) : '');
     setSeoTitle(post?.seo_title || '');
     setSeoDesc(post?.seo_description || '');
     setState(post ? (post.is_draft ? 'brouillon' : post.published ? 'publie' : 'depublie') : 'publie');
+    setEditorMode(typeof window !== 'undefined' && window.innerWidth < 760 ? 'write' : 'split');
     setSaving(false);
     setUploadingImg(false);
   }, [open, post]);
 
   if (!open) return null;
+
+  const readingStats = estimateReadingStats(content);
+
+  const applyWrap = (before: string, after: string, placeholder: string) => {
+    const el = contentTextareaRef.current;
+    if (!el) {
+      setContent(prev => `${prev}${before}${placeholder}${after}`);
+      return;
+    }
+    const start = el.selectionStart ?? content.length;
+    const end = el.selectionEnd ?? content.length;
+    const selected = content.slice(start, end) || placeholder;
+    const next = `${content.slice(0, start)}${before}${selected}${after}${content.slice(end)}`;
+    setContent(next);
+    window.requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(start + before.length, start + before.length + selected.length);
+    });
+  };
+
+  const applyLinePrefix = (prefix: string, placeholder: string) => {
+    const el = contentTextareaRef.current;
+    if (!el) {
+      setContent(prev => `${prev ? `${prev}\n` : ''}${prefix}${placeholder}`);
+      return;
+    }
+    const start = el.selectionStart ?? content.length;
+    const end = el.selectionEnd ?? content.length;
+    const lineStart = content.lastIndexOf('\n', Math.max(0, start - 1)) + 1;
+    const lineEndIdx = content.indexOf('\n', end);
+    const lineEnd = lineEndIdx === -1 ? content.length : lineEndIdx;
+    const block = content.slice(lineStart, lineEnd) || placeholder;
+    const prefixed = block
+      .split('\n')
+      .map((line, i) => {
+        if (prefix === '1. ') return `${i + 1}. ${line.replace(/^\d+\.\s+/, '')}`;
+        return line.startsWith(prefix) ? line : `${prefix}${line}`;
+      })
+      .join('\n');
+    const next = `${content.slice(0, lineStart)}${prefixed}${content.slice(lineEnd)}`;
+    setContent(next);
+    window.requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(lineStart, lineStart + prefixed.length);
+    });
+  };
+
+  const insertSnippet = (snippet: string) => {
+    const el = contentTextareaRef.current;
+    if (!el) {
+      setContent(prev => `${prev ? `${prev}\n\n` : ''}${snippet}`);
+      return;
+    }
+    const start = el.selectionStart ?? content.length;
+    const end = el.selectionEnd ?? content.length;
+    const prefix = start > 0 && content[start - 1] !== '\n' ? '\n\n' : '';
+    const suffix = end < content.length && content[end] !== '\n' ? '\n\n' : '';
+    const inserted = `${prefix}${snippet}${suffix}`;
+    const next = `${content.slice(0, start)}${inserted}${content.slice(end)}`;
+    setContent(next);
+    window.requestAnimationFrame(() => {
+      el.focus();
+      const caret = start + inserted.length;
+      el.setSelectionRange(caret, caret);
+    });
+  };
+
+  const handleInlineImageUpload = async (file: File) => {
+    const check = FileKit.validateImage(file);
+    if (!check.ok) {
+      toast(check.error || 'Image invalide.', 'error');
+      return;
+    }
+    setUploadingImg(true);
+    try {
+      let url = '';
+      if (check.ext === 'svg') {
+        const up = await FileKit.uploadFile(file, 'blog/images', file.name);
+        url = up.url;
+      } else {
+        const data = await FileKit.compressImage(file, { maxW: 1200, maxH: 900, quality: 0.82 });
+        const up = await FileKit.uploadDataUrl(data, 'blog/images', toBlogJpgName(file.name));
+        url = up.url;
+      }
+      const alt = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim() || 'Illustration';
+      insertSnippet(`![${alt}](${url})`);
+      toast("Image insérée dans l'article.");
+    } catch (err: any) {
+      toast(err?.message || "Erreur d'envoi de l'image.", 'error');
+    } finally {
+      setUploadingImg(false);
+    }
+  };
 
   const toBlogJpgName = (name: string) => `${name.replace(/\.[^.]+$/, '') || 'article'}.jpg`;
 
@@ -1967,7 +2066,7 @@ export function BlogModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="modal" style={{ maxWidth: 680 }}>
+      <div className="modal" style={{ maxWidth: editorMode === 'split' ? 980 : 760 }}>
         <div className="modal-head">
           <h3>{post ? "Modifier l'article" : 'Nouvel article'}</h3>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Fermer">
@@ -2149,16 +2248,234 @@ export function BlogModal({
           </div>
           <div className="form-group">
             <label className="form-label" htmlFor="bf-content">
-              Contenu de l&apos;article *
+              Contenu de l&apos;article (Markdown) *
             </label>
-            <textarea
-              className="form-textarea"
-              id="bf-content"
-              required
-              style={{ minHeight: 160 }}
-              value={content}
-              onChange={e => setContent(e.target.value)}
-            />
+            <div className="md-editor-shell">
+              <div className="md-editor-bar">
+                <div className="md-editor-toolbar" role="toolbar" aria-label="Outils de mise en forme Markdown">
+                  <button
+                    type="button"
+                    className="md-tool-btn"
+                    title="Titre H2"
+                    onClick={() => applyLinePrefix('## ', 'Titre de section')}
+                    disabled={editorMode === 'preview'}
+                  >
+                    H2
+                  </button>
+                  <button
+                    type="button"
+                    className="md-tool-btn"
+                    title="Titre H3"
+                    onClick={() => applyLinePrefix('### ', 'Sous-titre')}
+                    disabled={editorMode === 'preview'}
+                  >
+                    H3
+                  </button>
+                  <span className="md-tool-sep" aria-hidden="true" />
+                  <button
+                    type="button"
+                    className="md-tool-btn"
+                    title="Gras (Ctrl+B)"
+                    aria-label="Gras"
+                    onClick={() => applyWrap('**', '**', 'texte en gras')}
+                    disabled={editorMode === 'preview'}
+                  >
+                    <i className="fa-solid fa-bold" />
+                  </button>
+                  <button
+                    type="button"
+                    className="md-tool-btn"
+                    title="Italique (Ctrl+I)"
+                    aria-label="Italique"
+                    onClick={() => applyWrap('*', '*', 'texte en italique')}
+                    disabled={editorMode === 'preview'}
+                  >
+                    <i className="fa-solid fa-italic" />
+                  </button>
+                  <button
+                    type="button"
+                    className="md-tool-btn"
+                    title="Barré"
+                    aria-label="Barré"
+                    onClick={() => applyWrap('~~', '~~', 'texte barré')}
+                    disabled={editorMode === 'preview'}
+                  >
+                    <i className="fa-solid fa-strikethrough" />
+                  </button>
+                  <span className="md-tool-sep" aria-hidden="true" />
+                  <button
+                    type="button"
+                    className="md-tool-btn"
+                    title="Liste à puces"
+                    aria-label="Liste à puces"
+                    onClick={() => applyLinePrefix('- ', 'Élément de liste')}
+                    disabled={editorMode === 'preview'}
+                  >
+                    <i className="fa-solid fa-list-ul" />
+                  </button>
+                  <button
+                    type="button"
+                    className="md-tool-btn"
+                    title="Liste numérotée"
+                    aria-label="Liste numérotée"
+                    onClick={() => applyLinePrefix('1. ', 'Étape 1')}
+                    disabled={editorMode === 'preview'}
+                  >
+                    <i className="fa-solid fa-list-ol" />
+                  </button>
+                  <button
+                    type="button"
+                    className="md-tool-btn"
+                    title="Citation"
+                    aria-label="Citation"
+                    onClick={() => applyLinePrefix('> ', 'Citation ou conseil clé')}
+                    disabled={editorMode === 'preview'}
+                  >
+                    <i className="fa-solid fa-quote-left" />
+                  </button>
+                  <span className="md-tool-sep" aria-hidden="true" />
+                  <button
+                    type="button"
+                    className="md-tool-btn"
+                    title="Lien (Ctrl+K)"
+                    aria-label="Lien"
+                    onClick={() => applyWrap('[', '](https://)', 'texte du lien')}
+                    disabled={editorMode === 'preview'}
+                  >
+                    <i className="fa-solid fa-link" />
+                  </button>
+                  <button
+                    type="button"
+                    className="md-tool-btn"
+                    title="Code en ligne"
+                    aria-label="Code"
+                    onClick={() => applyWrap('`', '`', 'code')}
+                    disabled={editorMode === 'preview'}
+                  >
+                    <i className="fa-solid fa-code" />
+                  </button>
+                  <button
+                    type="button"
+                    className="md-tool-btn"
+                    title="Insérer un tableau"
+                    aria-label="Tableau"
+                    onClick={() =>
+                      insertSnippet('| Critère | Détail |\n| :--- | :--- |\n| Exemple | Valeur |')
+                    }
+                    disabled={editorMode === 'preview'}
+                  >
+                    <i className="fa-solid fa-table" />
+                  </button>
+                  <button
+                    type="button"
+                    className="md-tool-btn"
+                    title="Ligne de séparation"
+                    aria-label="Séparateur"
+                    onClick={() => insertSnippet('---')}
+                    disabled={editorMode === 'preview'}
+                  >
+                    <i className="fa-solid fa-minus" />
+                  </button>
+                  <button
+                    type="button"
+                    className="md-tool-btn"
+                    title="Téléverser et insérer une image dans le texte"
+                    onClick={() => blogInlineImgRef.current?.click()}
+                    disabled={editorMode === 'preview' || uploadingImg}
+                  >
+                    <i className="fa-regular fa-image" /> Image
+                  </button>
+                  <input
+                    ref={blogInlineImgRef}
+                    type="file"
+                    hidden
+                    accept=".jpg,.jpeg,.png,.webp,.svg,image/jpeg,image/png,image/webp,image/svg+xml"
+                    onChange={e => {
+                      if (e.target.files?.length) handleInlineImageUpload(e.target.files[0]);
+                      e.target.value = '';
+                    }}
+                  />
+                </div>
+                <div className="md-editor-tabs" role="tablist" aria-label="Mode d'édition">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={editorMode === 'write'}
+                    className={`md-editor-tab ${editorMode === 'write' ? 'active' : ''}`}
+                    onClick={() => setEditorMode('write')}
+                  >
+                    Écrire
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={editorMode === 'split'}
+                    className={`md-editor-tab ${editorMode === 'split' ? 'active' : ''}`}
+                    onClick={() => setEditorMode('split')}
+                  >
+                    Partagé
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={editorMode === 'preview'}
+                    className={`md-editor-tab ${editorMode === 'preview' ? 'active' : ''}`}
+                    onClick={() => setEditorMode('preview')}
+                  >
+                    Aperçu
+                  </button>
+                </div>
+              </div>
+
+              <div className={`md-editor-split ${editorMode === 'split' ? 'is-split' : ''}`}>
+                {editorMode !== 'preview' && (
+                  <textarea
+                    ref={contentTextareaRef}
+                    className="md-editor-textarea"
+                    id="bf-content"
+                    required
+                    placeholder={"## Introduction\n\nRédigez votre article en **Markdown** : titres (`##`), listes (`-`), citations (`>`), tableaux et images…"}
+                    value={content}
+                    onChange={e => setContent(e.target.value)}
+                    onKeyDown={e => {
+                      if (!(e.ctrlKey || e.metaKey)) return;
+                      const k = e.key.toLowerCase();
+                      if (k === 'b') {
+                        e.preventDefault();
+                        applyWrap('**', '**', 'texte en gras');
+                      } else if (k === 'i') {
+                        e.preventDefault();
+                        applyWrap('*', '*', 'texte en italique');
+                      } else if (k === 'k') {
+                        e.preventDefault();
+                        applyWrap('[', '](https://)', 'texte du lien');
+                      }
+                    }}
+                  />
+                )}
+                {editorMode !== 'write' && (
+                  <div className="md-editor-preview" aria-label="Aperçu du rendu Markdown">
+                    {content.trim() ? (
+                      <MarkdownRenderer content={content} />
+                    ) : (
+                      <p style={{ color: 'var(--text-muted)', margin: 0 }}>
+                        Aucun contenu à prévisualiser. Commencez à écrire en Markdown…
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="md-editor-footer">
+                <span>
+                  Syntaxe : <code>## Titre</code> · <code>**gras**</code> · <code>*italique*</code> ·{' '}
+                  <code>- liste</code> · <code>&gt; citation</code> · <code>[lien](url)</code>
+                </span>
+                <span>
+                  {readingStats.words} mot(s) · ~{readingStats.minutes} min de lecture
+                </span>
+              </div>
+            </div>
           </div>
           <div className="form-row">
             <div className="form-group">
