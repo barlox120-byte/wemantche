@@ -1044,56 +1044,176 @@ function applyVerifiedTransactionToCustomOrder(PDO $pdo, array $order, array $tx
     ];
 }
 
-function loadDocTypeExtrasCatalog(PDO $pdo, string $docTypeId): array {
+function evalQuestionnaireConditionPhp(array $condition, array $answers): bool {
+    $fieldId = trim((string)($condition['fieldId'] ?? ''));
+    if ($fieldId === '') {
+        return true;
+    }
+    $raw = $answers[$fieldId] ?? null;
+    $op = trim((string)($condition['operator'] ?? 'equals'));
+
+    $norm = static function ($v): string {
+        return mb_strtolower(trim((string)$v), 'UTF-8');
+    };
+
+    if ($op === 'truthy') {
+        if (is_array($raw)) {
+            if (array_key_exists('status', $raw)) {
+                return trim((string)$raw['status']) !== '';
+            }
+            return count($raw) > 0;
+        }
+        if (is_bool($raw)) {
+            return $raw;
+        }
+        $s = $norm($raw);
+        return $s !== '' && $s !== 'non' && $s !== 'false' && $s !== 'non applicable';
+    }
+
+    $condVal = $condition['value'] ?? null;
+    $targets = [];
+    if (is_array($condVal)) {
+        foreach ($condVal as $cv) {
+            $n = $norm($cv);
+            if ($n !== '') {
+                $targets[] = $n;
+            }
+        }
+    } elseif ($condVal !== null) {
+        $n = $norm($condVal);
+        if ($n !== '') {
+            $targets[] = $n;
+        }
+    }
+
+    if (is_array($raw) && !array_key_exists('status', $raw)) {
+        $selected = array_map($norm, $raw);
+        $hasAny = false;
+        foreach ($targets as $t) {
+            if (in_array($t, $selected, true)) {
+                $hasAny = true;
+                break;
+            }
+        }
+        return $op === 'not_equals' ? !$hasAny : $hasAny;
+    }
+
+    if (is_bool($raw)) {
+        $current = $raw ? 'oui' : 'non';
+    } elseif (is_array($raw) && array_key_exists('status', $raw)) {
+        $current = $norm($raw['status']);
+    } else {
+        $current = $norm($raw);
+    }
+
+    if ($op === 'not_equals') {
+        return $current !== '' && !in_array($current, $targets, true);
+    }
+
+    return in_array($current, $targets, true);
+}
+
+function getDefaultDocTypePricingAndFlagsPhp(string $docTypeId): array {
+    $noPageIds = ['dt-cv', 'dt-lm', 'dt-devis', 'dt-attestation', 'dt-ppt'];
+    $defaultRulesMap = [
+        'dt-expose' => [
+            ['id' => 'rule-expose-ppt', 'active' => true, 'addAmount' => 8000, 'condition' => ['fieldId' => 'souhaite_ppt', 'operator' => 'equals', 'value' => 'Oui']],
+        ],
+        'dt-memoire' => [
+            ['id' => 'rule-mem-analyse', 'active' => true, 'addAmount' => 15000, 'condition' => ['fieldId' => 'type_accompagnement', 'operator' => 'equals', 'value' => 'Analyse des données']],
+        ],
+        'dt-cv' => [
+            ['id' => 'rule-cv-refonte', 'active' => true, 'addAmount' => 3000, 'condition' => ['fieldId' => 'prestation_cv', 'operator' => 'equals', 'value' => 'Refonte complète']],
+            ['id' => 'rule-cv-traduction', 'active' => true, 'addAmount' => 3000, 'condition' => ['fieldId' => 'prestation_cv', 'operator' => 'equals', 'value' => 'Traduction du CV']],
+        ],
+        'dt-bp' => [
+            ['id' => 'rule-bp-complet', 'active' => true, 'addAmount' => 25000, 'condition' => ['fieldId' => 'bp_niveau_accompagnement', 'operator' => 'equals', 'value' => "J'ai seulement une idée"]],
+            ['id' => 'rule-bp-financement', 'active' => true, 'addAmount' => 15000, 'condition' => ['fieldId' => 'bp_niveau_document', 'operator' => 'includes_any', 'value' => ['Business plan avec prévisions financières détaillées', 'Business plan destiné à une demande de financement', 'Business plan destiné à un investisseur']]],
+        ],
+        'dt-projet' => [
+            ['id' => 'rule-projet-cadre-logique', 'active' => true, 'addAmount' => 20000, 'condition' => ['fieldId' => 'proj_niveau_document', 'operator' => 'includes_any', 'value' => ['Projet destiné à un bailleur de fonds', 'Projet de développement avec cadre logique et budget détaillé']]],
+            ['id' => 'rule-projet-idee-seule', 'active' => true, 'addAmount' => 20000, 'condition' => ['fieldId' => 'proj_niveau_accompagnement', 'operator' => 'equals', 'value' => "J'ai seulement une idée et je souhaite être accompagné depuis le début"]],
+        ],
+        'dt-relecture' => [
+            ['id' => 'rule-rel-reformulation', 'active' => true, 'addAmount' => 5000, 'condition' => ['fieldId' => 'rel_types_correction', 'operator' => 'includes_any', 'value' => ['Reformulation', 'Correction complète']]],
+        ],
+    ];
+    return [
+        'showPageCount' => !in_array($docTypeId, $noPageIds, true),
+        'showSubjectField' => true,
+        'pricingRules' => $defaultRulesMap[$docTypeId] ?? [],
+    ];
+}
+
+function loadDocTypeConfigPhp(PDO $pdo, string $docTypeId): array {
     $defaultCatalog = [
         'Analyse statistique' => 15000,
         'Présentation PowerPoint' => 8000,
         'Rapport anti-plagiat' => 5000,
         'Mise en page premium' => 7000,
     ];
+    $defaults = getDefaultDocTypePricingAndFlagsPhp($docTypeId);
+    $res = [
+        'extras' => $defaultCatalog,
+        'showPageCount' => $defaults['showPageCount'],
+        'showSubjectField' => $defaults['showSubjectField'],
+        'pricingRules' => $defaults['pricingRules'],
+    ];
     try {
         $stmt = $pdo->prepare('SELECT "value" FROM "settings" WHERE "key" = :key AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1');
         $stmt->execute([':key' => 'sur_mesure_doc_configs']);
         $row = $stmt->fetch();
         if (!$row || !isset($row['value']) || trim((string)$row['value']) === '') {
-            return $defaultCatalog;
+            return $res;
         }
         $decoded = json_decode((string)$row['value'], true);
         if (!is_array($decoded) || !isset($decoded[$docTypeId]) || !is_array($decoded[$docTypeId])) {
-            return $defaultCatalog;
+            return $res;
         }
         $docCfg = $decoded[$docTypeId];
-        if (!array_key_exists('extras', $docCfg) || !is_array($docCfg['extras'])) {
-            return $defaultCatalog;
+        if (array_key_exists('showPageCount', $docCfg) && is_bool($docCfg['showPageCount'])) {
+            $res['showPageCount'] = $docCfg['showPageCount'];
         }
-        $customCatalog = [];
-        foreach ($docCfg['extras'] as $ex) {
-            if (!is_array($ex)) {
-                continue;
-            }
-            $lbl = trim((string)($ex['label'] ?? ''));
-            if ($lbl === '') {
-                continue;
-            }
-            $price = max(0, (int)round((float)($ex['price'] ?? 0)));
-            $customCatalog[$lbl] = $price;
+        if (array_key_exists('showSubjectField', $docCfg) && is_bool($docCfg['showSubjectField'])) {
+            $res['showSubjectField'] = $docCfg['showSubjectField'];
         }
-        return $customCatalog;
+        if (array_key_exists('pricingRules', $docCfg) && is_array($docCfg['pricingRules'])) {
+            $res['pricingRules'] = $docCfg['pricingRules'];
+        }
+        if (array_key_exists('extras', $docCfg) && is_array($docCfg['extras'])) {
+            $customCatalog = [];
+            foreach ($docCfg['extras'] as $ex) {
+                if (!is_array($ex)) {
+                    continue;
+                }
+                $lbl = trim((string)($ex['label'] ?? ''));
+                if ($lbl === '') {
+                    continue;
+                }
+                $price = max(0, (int)round((float)($ex['price'] ?? 0)));
+                $customCatalog[$lbl] = $price;
+            }
+            $res['extras'] = $customCatalog;
+        }
+        return $res;
     } catch (Throwable $e) {
-        return $defaultCatalog;
+        return $res;
     }
 }
 
-function computeCustomQuote(PDO $pdo, array $docType, int $pages, array $deadline, array $extras): array {
+function computeCustomQuote(PDO $pdo, array $docType, int $pages, array $deadline, array $extras, array $answers = [], ?array $docConfig = null): array {
+    $cfg = $docConfig ?? loadDocTypeConfigPhp($pdo, (string)($docType['id'] ?? ''));
+    $effectivePages = !empty($cfg['showPageCount']) ? $pages : 0;
+
     $base = max(0, (int)($docType['fixed_price'] ?? 0));
     $threshold = (int)($docType['page_threshold'] ?? 0);
     $extraPageFee = (int)($docType['extra_page_fee'] ?? 0);
-    $pagesFee = ($threshold > 0 && $pages > $threshold) ? (($pages - $threshold) * $extraPageFee) : 0;
+    $pagesFee = ($threshold > 0 && $effectivePages > $threshold) ? (($effectivePages - $threshold) * $extraPageFee) : 0;
     $pct = (int)($deadline['fee_percent'] ?? 0);
     $fixed = (int)($deadline['fee_fixed'] ?? 0);
     $deadlineFee = (int)round(($base + $pagesFee) * ($pct / 100.0)) + $fixed;
 
-    $extrasCatalog = loadDocTypeExtrasCatalog($pdo, (string)($docType['id'] ?? ''));
+    $extrasCatalog = $cfg['extras'];
     $extrasFee = 0;
     $seen = [];
     $validExtras = [];
@@ -1105,8 +1225,24 @@ function computeCustomQuote(PDO $pdo, array $docType, int $pages, array $deadlin
             $validExtras[] = $lbl;
         }
     }
+
+    $rulesFee = 0;
+    foreach ($cfg['pricingRules'] as $rule) {
+        if (!is_array($rule)) {
+            continue;
+        }
+        if (array_key_exists('active', $rule) && $rule['active'] === false) {
+            continue;
+        }
+        $addAmount = max(0, (int)round((float)($rule['addAmount'] ?? 0)));
+        $cond = is_array($rule['condition'] ?? null) ? $rule['condition'] : [];
+        if ($addAmount > 0 && !empty($cond) && evalQuestionnaireConditionPhp($cond, $answers)) {
+            $rulesFee += $addAmount;
+        }
+    }
+
     return [
-        'total' => (int)(round(($base + $pagesFee + $deadlineFee + $extrasFee) / 500.0) * 500),
+        'total' => (int)(round(($base + $pagesFee + $deadlineFee + $extrasFee + $rulesFee) / 500.0) * 500),
         'valid_extras' => $validExtras,
     ];
 }
@@ -1336,7 +1472,29 @@ try {
         $level = substr(trim((string)($body['level'] ?? 'Licence')), 0, 80);
         $language = substr(trim((string)($body['language'] ?? 'Français')), 0, 40);
         $format = substr(trim((string)($body['format'] ?? 'PDF + Word')), 0, 80);
-        $instructions = substr(trim((string)($body['instructions'] ?? '')), 0, 8000);
+        $instructions = substr(trim((string)($body['instructions'] ?? '')), 0, 65000);
+        $answers = (isset($body['answers']) && is_array($body['answers'])) ? $body['answers'] : [];
+        $referenceFiles = [];
+        if (!empty($body['reference_files']) && is_array($body['reference_files'])) {
+            foreach (array_slice($body['reference_files'], 0, 10) as $rf) {
+                if (!is_array($rf)) {
+                    continue;
+                }
+                $fData = trim((string)($rf['file_data'] ?? ''));
+                if (!preg_match('/^\/uploads\/orders\/files\/[a-zA-Z0-9._-]+$/', $fData)) {
+                    continue;
+                }
+                $fName = substr(trim((string)($rf['file_name'] ?? 'document')), 0, 180) ?: 'document';
+                $fExt = substr(preg_replace('/[^a-z0-9]/', '', strtolower((string)($rf['file_ext'] ?? ''))) ?? '', 0, 10);
+                $fSize = max(0, min(20 * 1024 * 1024, (int)round((float)($rf['file_size'] ?? 0))));
+                $referenceFiles[] = [
+                    'file_data' => $fData,
+                    'file_name' => $fName,
+                    'file_ext' => $fExt,
+                    'file_size' => $fSize,
+                ];
+            }
+        }
         $extras = [];
         if (!empty($body['extras']) && is_array($body['extras'])) {
             foreach ($body['extras'] as $ex) {
@@ -1405,7 +1563,7 @@ try {
             if ($customerName === '' || $customerEmail === '' || !filter_var($customerEmail, FILTER_VALIDATE_EMAIL) || $phone === '') {
                 sendJson(400, ['error' => 'Veuillez renseigner votre nom, email et téléphone.']);
             }
-            if ($subject === '' || $instructions === '' || $docTypeId === '') {
+            if ($instructions === '' || $docTypeId === '') {
                 sendJson(400, ['error' => 'Veuillez compléter les informations du document sur mesure.']);
             }
 
@@ -1414,6 +1572,12 @@ try {
             $docType = $dtStmt->fetch() ?: null;
             if ($docType === null) {
                 sendJson(400, ['error' => 'Type de document invalide.']);
+            }
+
+            $docConfig = loadDocTypeConfigPhp($pdo, (string)$docType['id']);
+            $finalSubject = $subject !== '' ? $subject : (empty($docConfig['showSubjectField']) ? (string)$docType['name'] : '');
+            if ($finalSubject === '') {
+                sendJson(400, ['error' => 'Veuillez renseigner le sujet ou l’intitulé du document.']);
             }
 
             $deadline = null;
@@ -1430,9 +1594,11 @@ try {
             $minPages = max(1, (int)($docType['min_pages'] ?? 1));
             $maxPages = max($minPages, (int)($docType['max_pages'] ?? 150));
             $reqPages = isset($body['pages']) && is_numeric($body['pages']) ? (int)round((float)$body['pages']) : $minPages;
-            $clampedPages = max($minPages, min($maxPages, $reqPages));
+            $clampedPages = !empty($docConfig['showPageCount'])
+                ? max($minPages, min($maxPages, $reqPages))
+                : $minPages;
 
-            $quoteRes = computeCustomQuote($pdo, $docType, $clampedPages, $deadline, $extras);
+            $quoteRes = computeCustomQuote($pdo, $docType, $clampedPages, $deadline, $extras, $answers, $docConfig);
             $totalAmount = (int)$quoteRes['total'];
             $validExtras = $quoteRes['valid_extras'];
             if ($totalAmount <= 0) {
@@ -1448,7 +1614,7 @@ try {
                 'customer_email' => $customerEmail,
                 'phone' => $phone,
                 'doc_type' => (string)$docType['name'],
-                'subject' => $subject,
+                'subject' => $finalSubject,
                 'level' => $level,
                 'language' => $language,
                 'pages' => $clampedPages,
@@ -1466,6 +1632,30 @@ try {
                 'updated_at' => $nowMs,
                 'deleted' => false,
             ], ['options'], ['deleted']);
+
+            foreach ($referenceFiles as $rf) {
+                try {
+                    insertFilteredRow($pdo, 'order_files', [
+                        'id' => makeId('order_files'),
+                        'order_id' => $orderId,
+                        'order_kind' => 'custom_ref',
+                        'file_name' => $rf['file_name'],
+                        'file_ext' => $rf['file_ext'],
+                        'file_size' => $rf['file_size'],
+                        'file_data' => $rf['file_data'],
+                        'version' => 1,
+                        'is_current' => true,
+                        'downloads_used' => 0,
+                        'uploaded_by' => $customerEmail,
+                        'uploaded_at' => $nowMs,
+                        'updated_at' => $nowMs,
+                        'deleted' => false,
+                    ], [], ['is_current', 'deleted']);
+                } catch (Throwable $rfErr) {
+                    // Non-blocking attachment record fallback (instructions metadata already preserves URLs)
+                }
+            }
+
             recordFedaPayTx($pdo, $orderId, 'custom', $orderNumber, $totalAmount, $paymentMethod, 'en attente', '');
 
             $order = [

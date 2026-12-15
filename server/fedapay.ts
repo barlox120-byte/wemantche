@@ -1,8 +1,12 @@
 import crypto from 'node:crypto';
 import express, { type Express, type Request, type Response } from 'express';
 import { SITE_DEADLINES, SITE_DOC_TYPES } from '../src/data/configuratorData.ts';
-import { parseDocTypeConfigsMap, resolveDocTypeConfig } from '../src/lib/customConfig.ts';
-import { calculateConfiguratorQuote } from '../src/lib/metrics.ts';
+import {
+  calculateDynamicQuote,
+  parseDocTypeConfigsMap,
+  resolveDocTypeConfig,
+  type QuestionnaireAnswers
+} from '../src/lib/customConfig.ts';
 import { computeOrderQuote, type RequestedOrderItem } from '../src/lib/pricing.ts';
 import type { Category, Deadline, DocType, Product, SettingItem } from '../src/types.ts';
 import { Db } from './db.ts';
@@ -652,7 +656,24 @@ export function registerFedaPayRoutes(app: Express): void {
       const level = String(body.level || 'Licence').trim().slice(0, 80);
       const language = String(body.language || 'Français').trim().slice(0, 40);
       const format = String(body.format || 'PDF + Word').trim().slice(0, 80);
-      const instructions = String(body.instructions || '').trim().slice(0, 8000);
+      const instructions = String(body.instructions || '').trim().slice(0, 65000);
+      const answers: QuestionnaireAnswers =
+        body.answers && typeof body.answers === 'object' && !Array.isArray(body.answers)
+          ? (body.answers as QuestionnaireAnswers)
+          : {};
+      const rawRefFiles: unknown[] = Array.isArray(body.reference_files) ? body.reference_files.slice(0, 10) : [];
+      const referenceFiles = rawRefFiles
+        .map((item: unknown) => {
+          if (!item || typeof item !== 'object') return null;
+          const obj = item as Record<string, unknown>;
+          const fileData = String(obj.file_data || '').trim();
+          if (!/^\/uploads\/orders\/files\/[a-zA-Z0-9._-]+$/.test(fileData)) return null;
+          const fileName = String(obj.file_name || 'document').trim().slice(0, 180) || 'document';
+          const fileExt = String(obj.file_ext || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 10);
+          const fileSize = Math.max(0, Math.min(20 * 1024 * 1024, Math.round(Number(obj.file_size) || 0)));
+          return { file_data: fileData, file_name: fileName, file_ext: fileExt, file_size: fileSize };
+        })
+        .filter((f): f is { file_data: string; file_name: string; file_ext: string; file_size: number } => Boolean(f));
       const extras: string[] = Array.isArray(body.extras)
         ? body.extras.map((x: unknown) => String(x || '').trim()).filter((x: string): x is string => Boolean(x))
         : [];
@@ -697,7 +718,7 @@ export function registerFedaPayRoutes(app: Express): void {
         if (!customerName || !customerEmail || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(customerEmail) || !phone) {
           return res.status(400).json({ error: 'Veuillez renseigner votre nom, email et téléphone.' });
         }
-        if (!subject || !instructions || !docTypeId) {
+        if (!instructions || !docTypeId) {
           return res.status(400).json({ error: 'Veuillez compléter les informations du document sur mesure.' });
         }
 
@@ -714,6 +735,13 @@ export function registerFedaPayRoutes(app: Express): void {
           return res.status(400).json({ error: 'Type de document invalide.' });
         }
 
+        const docConfigsMap = parseDocTypeConfigsMap(dbSettings);
+        const docConfig = resolveDocTypeConfig(docType.id, docConfigsMap, docType.name);
+        const finalSubject = subject || (docConfig.showSubjectField === false ? docType.name : '');
+        if (!finalSubject) {
+          return res.status(400).json({ error: 'Veuillez renseigner le sujet ou l’intitulé du document.' });
+        }
+
         const deadline =
           deadlinesPool.find(d => !d.deleted && d.active !== false && d.id === deadlineId) ||
           deadlinesPool.find(d => !d.deleted && d.active !== false) ||
@@ -722,14 +750,22 @@ export function registerFedaPayRoutes(app: Express): void {
         const minPages = Math.max(1, Number(docType.min_pages) || 1);
         const maxPages = Math.max(minPages, Number(docType.max_pages) || 150);
         const requestedPages = Number(body.pages) || minPages;
-        const clampedPages = Math.min(maxPages, Math.max(minPages, Math.round(requestedPages)));
+        const clampedPages =
+          docConfig.showPageCount === false
+            ? minPages
+            : Math.min(maxPages, Math.max(minPages, Math.round(requestedPages)));
 
-        const docConfigsMap = parseDocTypeConfigsMap(dbSettings);
-        const docConfig = resolveDocTypeConfig(docType.id, docConfigsMap, docType.name);
         const validExtrasMap = new Map(docConfig.extras.map(ex => [ex.label, ex]));
         const validExtras = Array.from(new Set(extras.filter(lbl => validExtrasMap.has(lbl))));
 
-        const quote = calculateConfiguratorQuote(docType, clampedPages, deadline, validExtras, docConfig.extras);
+        const quote = calculateDynamicQuote(
+          docType,
+          clampedPages,
+          deadline,
+          validExtras,
+          docConfig,
+          answers
+        );
         if (!quote || quote.total <= 0) {
           return res.status(400).json({ error: 'Montant de commande sur mesure invalide.' });
         }
@@ -742,7 +778,7 @@ export function registerFedaPayRoutes(app: Express): void {
           customer_email: customerEmail,
           phone,
           doc_type: docType.name,
-          subject,
+          subject: finalSubject,
           level,
           language,
           pages: clampedPages,
@@ -757,6 +793,24 @@ export function registerFedaPayRoutes(app: Express): void {
           payment_ref: '',
           assigned_to: ''
         });
+
+        if (order && referenceFiles.length > 0) {
+          for (const rf of referenceFiles) {
+            await Db.create('order_files', {
+              order_id: order.id,
+              order_kind: 'custom_ref',
+              file_name: rf.file_name,
+              file_ext: rf.file_ext,
+              file_size: rf.file_size,
+              file_data: rf.file_data,
+              version: 1,
+              is_current: true,
+              downloads_used: 0,
+              uploaded_by: customerEmail,
+              uploaded_at: Date.now()
+            }).catch(() => undefined);
+          }
+        }
       }
 
       if (!order) {

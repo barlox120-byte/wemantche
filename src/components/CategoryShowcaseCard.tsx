@@ -266,7 +266,7 @@ function DocTypeArt3D({ id, icon }: { id: string; icon?: string }) {
     );
   }
 
-  // Devis / Facture / Attestation : Document officiel tamponné 3D
+  // Facture / Devis : Document officiel tamponné 3D
   if (id === 'dt-devis' || icon === 'fa-file-invoice') {
     return (
       <svg viewBox="0 0 150 130" className="cat-art-svg" aria-hidden="true">
@@ -277,6 +277,68 @@ function DocTypeArt3D({ id, icon }: { id: string; icon?: string }) {
         <rect x="48" y="71" width="50" height="5" rx="2.5" fill="#cbd5e1" />
         <circle cx="96" cy="88" r="16" fill="#f59e0b" stroke="#ffffff" strokeWidth="3" />
         <path d="M90 88 L94 92 L103 83" stroke="#ffffff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+      </svg>
+    );
+  }
+
+  // Attestation : Certificat officiel avec ruban
+  if (id === 'dt-attestation' || icon === 'fa-file-signature' || icon === 'fa-certificate') {
+    return (
+      <svg viewBox="0 0 150 130" className="cat-art-svg" aria-hidden="true">
+        <rect x="28" y="22" width="94" height="74" rx="14" fill="#ffffff" />
+        <rect x="36" y="30" width="78" height="58" rx="9" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="2" />
+        <rect x="46" y="40" width="44" height="7" rx="3.5" fill="#0f172a" />
+        <rect x="46" y="54" width="56" height="5" rx="2.5" fill="#94a3b8" />
+        <rect x="46" y="64" width="40" height="5" rx="2.5" fill="#cbd5e1" />
+        <polygon points="88,82 96,114 103,104 110,114 118,82" fill="#e11d48" />
+        <circle cx="103" cy="76" r="15" fill="#fbbf24" stroke="#ffffff" strokeWidth="3" />
+        <path d="M97 76 L101 80 L109 72" stroke="#ffffff" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+      </svg>
+    );
+  }
+
+  // Relecture + Correction : Page annotée + stylo correcteur
+  if (id === 'dt-relecture' || icon === 'fa-check-double' || icon === 'fa-spell-check') {
+    return (
+      <svg viewBox="0 0 150 130" className="cat-art-svg" aria-hidden="true">
+        <rect x="32" y="20" width="78" height="90" rx="14" fill="#ffffff" />
+        <rect x="44" y="34" width="48" height="6" rx="3" fill="#0f172a" />
+        <rect x="44" y="48" width="52" height="5" rx="2.5" fill="#94a3b8" />
+        <rect x="44" y="59" width="38" height="5" rx="2.5" fill="#fca5a5" />
+        <rect x="44" y="70" width="48" height="5" rx="2.5" fill="#cbd5e1" />
+        <circle cx="102" cy="84" r="17" fill="#10b981" stroke="#ffffff" strokeWidth="3.5" />
+        <path d="M94 84 L99 89 L110 78" stroke="#ffffff" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+      </svg>
+    );
+  }
+
+  // Mise en forme : Grille éditoriale + règle typographique
+  if (id === 'dt-mise-en-forme' || icon === 'fa-wand-magic-sparkles' || icon === 'fa-align-left') {
+    return (
+      <svg viewBox="0 0 150 130" className="cat-art-svg" aria-hidden="true">
+        <rect x="30" y="22" width="84" height="86" rx="14" fill="#ffffff" />
+        <rect x="42" y="34" width="60" height="16" rx="5" fill="#6366f1" />
+        <rect x="42" y="57" width="27" height="34" rx="5" fill="#dbeafe" />
+        <rect x="75" y="57" width="27" height="14" rx="4" fill="#cbd5e1" />
+        <rect x="75" y="77" width="27" height="14" rx="4" fill="#e2e8f0" />
+        <circle cx="110" cy="34" r="14" fill="#fbbf24" stroke="#ffffff" strokeWidth="3" />
+        <path d="M110 26 L112 32 L118 34 L112 36 L110 42 L108 36 L102 34 L108 32 Z" fill="#ffffff" />
+      </svg>
+    );
+  }
+
+  // Exposé (Livre / Œuvre) : Livre ouvert 3D
+  if (id === 'dt-expose-livre' || icon === 'fa-book-open') {
+    return (
+      <svg viewBox="0 0 150 130" className="cat-art-svg" aria-hidden="true">
+        <path d="M22 34 C42 26 62 30 75 40 L75 104 C62 94 42 90 22 98 Z" fill="#ffffff" stroke="#1e293b" strokeWidth="3" strokeLinejoin="round" />
+        <path d="M128 34 C108 26 88 30 75 40 L75 104 C88 94 108 90 128 98 Z" fill="#eff6ff" stroke="#1e293b" strokeWidth="3" strokeLinejoin="round" />
+        <rect x="32" y="47" width="28" height="5" rx="2.5" fill="#4f46e5" />
+        <rect x="32" y="58" width="32" height="4" rx="2" fill="#94a3b8" />
+        <rect x="32" y="67" width="26" height="4" rx="2" fill="#cbd5e1" />
+        <rect x="86" y="47" width="30" height="5" rx="2.5" fill="#0284c7" />
+        <rect x="86" y="58" width="26" height="4" rx="2" fill="#94a3b8" />
+        <polygon points="104,31 114,31 114,56 109,50 104,56" fill="#f59e0b" />
       </svg>
     );
   }
@@ -308,6 +370,10 @@ const DOC_TYPE_THEMES: Record<string, string> = {
   'dt-etude': 'cat-theme-cyan',
   'dt-projet': 'cat-theme-emerald',
   'dt-devis': 'cat-theme-indigo',
+  'dt-attestation': 'cat-theme-rose',
+  'dt-relecture': 'cat-theme-emerald',
+  'dt-mise-en-forme': 'cat-theme-violet',
+  'dt-expose-livre': 'cat-theme-amber',
   'dt-autre': 'cat-theme-cyan',
 };
 

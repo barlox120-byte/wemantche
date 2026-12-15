@@ -1,9 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { API, fmtPrice, slugify } from '../../lib/api';
 import { Auth } from '../../lib/auth';
+import {
+  CUSTOM_ORDER_STATUS_OPTIONS,
+  getCustomOrderStatusMeta,
+  parseCustomOrderMeta,
+  SCHEMA_VERSION,
+  serializeCustomOrderInstructions
+} from '../../lib/customConfig';
 import { FileKit, Notify } from '../../lib/files';
 import { getClientDownloadCount } from '../../lib/metrics';
 import type {
+  AdminLog,
   BlogPost,
   Category,
   CustomOrder,
@@ -1175,7 +1183,7 @@ export function DeliveryModal({
   if (!order) return null;
 
   const all = orderFiles
-    .filter(f => f.order_id === order.id)
+    .filter(f => f.order_id === order.id && f.order_kind !== 'custom_ref')
     .sort((a, b) => (b.uploaded_at || 0) - (a.uploaded_at || 0));
   const current = all.filter(f => f.is_current);
   const history = all.filter(f => !f.is_current);
@@ -1208,7 +1216,9 @@ export function DeliveryModal({
               nextOrderFiles = nextOrderFiles.map(x => (x.id === old.id ? { ...x, is_current: false } : x));
             }
           } else {
-            const same = nextOrderFiles.filter(x => x.order_id === order.id && x.is_current && x.file_name === file.name);
+            const same = nextOrderFiles.filter(
+              x => x.order_id === order.id && x.order_kind !== 'custom_ref' && x.is_current && x.file_name === file.name
+            );
             for (const s of same) {
               version = Math.max(version, (s.version || 1) + 1);
               await API.update('order_files', s.id, { is_current: false });
@@ -3122,3 +3132,403 @@ export function ConversationModal({
     </div>
   );
 }
+
+/* ================= MODAL INSPECTION COMMANDE SUR MESURE ================= */
+export function CustomOrderInspectorModal({
+  order,
+  orderFiles,
+  logs,
+  onClose,
+  onOrderUpdated,
+  onOpenDelivery,
+  toast,
+  logAction
+}: {
+  order: CustomOrder | null;
+  orderFiles: OrderFile[];
+  logs: AdminLog[];
+  onClose: () => void;
+  onOrderUpdated: (updated: CustomOrder) => void;
+  onOpenDelivery: (order: CustomOrder) => void;
+  toast: (msg: string, type?: 'success' | 'error' | 'info') => void;
+  logAction: (action: string, target?: string, details?: string) => void;
+}) {
+  const [status, setStatus] = useState('');
+  const [assignedTo, setAssignedTo] = useState('');
+  const [confirmedPrice, setConfirmedPrice] = useState('');
+  const [notifyClient, setNotifyClient] = useState(true);
+  const [internalNote, setInternalNote] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [savingNote, setSavingNote] = useState(false);
+
+  const parsed = order ? parseCustomOrderMeta(order) : null;
+
+  useEffect(() => {
+    if (!order) return;
+    const p = parseCustomOrderMeta(order);
+    setStatus(order.status || 'reçue');
+    setAssignedTo(order.assigned_to || '');
+    const priceVal = p.meta?.confirmedPrice ?? order.estimated_price ?? 0;
+    setConfirmedPrice(String(priceVal));
+    setInternalNote('');
+  }, [order]);
+
+  if (!order || !parsed) return null;
+
+  const { meta, consignes, readableText } = parsed;
+  const statusMeta = getCustomOrderStatusMeta(order.status);
+
+  const refOrderFiles = orderFiles.filter(
+    f => !f.deleted && f.order_id === order.id && f.order_kind === 'custom_ref'
+  );
+  const deliveredOrderFiles = orderFiles.filter(
+    f => !f.deleted && f.order_id === order.id && f.order_kind !== 'custom_ref' && f.is_current
+  );
+  const fallbackRefs = refOrderFiles.length === 0 ? meta?.referenceFiles || [] : [];
+
+  const orderInternalNotes = logs
+    .filter(l => !l.deleted && l.action === 'Note interne sur mesure' && l.target === order.id)
+    .sort((a, b) => (b.created_ts || 0) - (a.created_ts || 0));
+
+  const handleSaveChanges = async () => {
+    setSaving(true);
+    try {
+      const nextPriceNum = Math.max(0, Math.round(Number(confirmedPrice) || 0));
+      const nextStatus = status || order.status;
+      const nextAssigned = assignedTo.trim();
+      const s = Auth.session();
+
+      let nextInstructions = order.instructions || '';
+      if (meta) {
+        const nextHistory = [...(meta.statusHistory || [])];
+        if (nextStatus !== order.status) {
+          nextHistory.push({
+            status: nextStatus,
+            at: Date.now(),
+            by: s?.email || 'admin'
+          });
+        }
+        nextInstructions = serializeCustomOrderInstructions(consignes, {
+          ...meta,
+          schemaVersion: meta.schemaVersion || SCHEMA_VERSION,
+          confirmedPrice: nextPriceNum,
+          statusHistory: nextHistory
+        });
+      }
+
+      const patch: Partial<CustomOrder> = {
+        status: nextStatus,
+        assigned_to: nextAssigned,
+        estimated_price: nextPriceNum,
+        instructions: nextInstructions
+      };
+
+      await API.update('custom_orders', order.id, patch);
+      const updatedOrder: CustomOrder = { ...order, ...patch };
+      onOrderUpdated(updatedOrder);
+
+      logAction(
+        'Mise à jour commande sur mesure',
+        order.id,
+        `${order.order_number} · ${nextStatus} · ${fmtPrice(nextPriceNum)}`
+      );
+
+      if (notifyClient && order.customer_email) {
+        const clientStatusLbl = getCustomOrderStatusMeta(nextStatus).clientLabel;
+        Notify.send(
+          order.customer_email,
+          'Mise à jour de votre commande sur mesure',
+          `Votre commande ${order.order_number} est désormais « ${clientStatusLbl} » (tarif : ${fmtPrice(nextPriceNum)}).`,
+          '/espace-client'
+        );
+      }
+      toast('Modifications enregistrées.');
+    } catch {
+      toast('Erreur lors de la mise à jour.', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleAddInternalNote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const note = internalNote.trim();
+    if (!note) return;
+    setSavingNote(true);
+    try {
+      logAction('Note interne sur mesure', order.id, note);
+      setInternalNote('');
+      toast('Note interne enregistrée (visible uniquement par les admins).');
+    } finally {
+      setSavingNote(false);
+    }
+  };
+
+  const handleDownloadOrderFile = async (f: OrderFile) => {
+    try {
+      const full = f.file_data ? f : await API.get<OrderFile>('order_files', f.id);
+      if (!full?.file_data) {
+        toast('Fichier introuvable sur le serveur.', 'error');
+        return;
+      }
+      FileKit.download(full.file_data, full.file_name || f.file_name);
+    } catch {
+      toast('Erreur lors du téléchargement.', 'error');
+    }
+  };
+
+  return (
+    <div
+      className="modal-backdrop open"
+      onClick={e => {
+        if (e.target === e.currentTarget && !saving) onClose();
+      }}
+    >
+      <div className="modal" style={{ maxWidth: 920, width: '96vw', maxHeight: '92vh', display: 'flex', flexDirection: 'column' }}>
+        <div className="modal-head">
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <h3 style={{ margin: 0 }}>{order.order_number} — {order.doc_type}</h3>
+              <span className={`badge ${statusMeta.badgeClass}`}>{statusMeta.label}</span>
+              {order.payment_status && (
+                <span className={`badge ${order.payment_status === 'payée' ? 'b-green' : 'b-amber'}`}>
+                  Paiement : {order.payment_status}
+                </span>
+              )}
+              {meta?.indicativeQuote && (
+                <span className="badge b-amber">Devis indicatif</span>
+              )}
+            </div>
+            <small style={{ color: 'var(--text-muted)' }}>
+              Créée le {order.created_at ? new Date(order.created_at).toLocaleString('fr-FR') : '—'}
+              {order.payment_ref ? ` · Réf FedaPay : ${order.payment_ref}` : ''}
+            </small>
+          </div>
+          <button type="button" className="icon-btn" onClick={onClose} disabled={saving} aria-label="Fermer">
+            <i className="fa-solid fa-xmark" />
+          </button>
+        </div>
+
+        <div style={{ overflowY: 'auto', flex: 1, paddingRight: 4, display: 'grid', gap: 16 }}>
+          {/* Client + Gestion rapide */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 14 }}>
+            <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 12, padding: 14 }}>
+              <div style={{ fontSize: '.85rem', fontWeight: 800, color: '#0f172a', marginBottom: 8 }}>
+                <i className="fa-regular fa-user" style={{ color: 'var(--primary)' }} /> Coordonnées client
+              </div>
+              <div style={{ display: 'grid', gap: 5, fontSize: '.85rem', color: '#334155' }}>
+                <div><b>Nom :</b> {order.customer_name || '—'}</div>
+                <div><b>Email :</b> {order.customer_email || '—'}</div>
+                <div><b>Téléphone / WhatsApp :</b> {order.phone || '—'}</div>
+                {meta?.city && <div><b>Ville :</b> {meta.city}</div>}
+                {meta?.preferredContact && <div><b>Contact préféré :</b> {meta.preferredContact}</div>}
+                <div><b>Sujet :</b> {order.subject || '—'}</div>
+                <div>
+                  <b>Paramètres :</b>{' '}
+                  {order.pages ? `${order.pages} p. · ` : ''}
+                  {order.level && order.level !== 'Non applicable' ? `${order.level} · ` : ''}
+                  {order.language || 'Français'} · {order.format || '—'}
+                </div>
+                <div><b>Délai :</b> {order.deadline || 'Standard'}</div>
+                {order.options && order.options.length > 0 && (
+                  <div><b>Options :</b> {order.options.join(', ')}</div>
+                )}
+                {meta?.appliedRules && meta.appliedRules.length > 0 && (
+                  <div>
+                    <b>Règles appliquées :</b>{' '}
+                    {meta.appliedRules.map(r => `${r.label} (+${fmtPrice(r.amount)})`).join(', ')}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 12, padding: 14 }}>
+              <div style={{ fontSize: '.85rem', fontWeight: 800, color: '#0f172a', marginBottom: 10 }}>
+                <i className="fa-solid fa-sliders" style={{ color: 'var(--primary)' }} /> Pilotage &amp; tarif confirmé
+              </div>
+              <div style={{ display: 'grid', gap: 10 }}>
+                <div>
+                  <label className="form-label" style={{ fontSize: '.78rem', marginBottom: 4 }}>
+                    Statut de la commande
+                  </label>
+                  <select className="form-select" value={status} onChange={e => setStatus(e.target.value)}>
+                    {CUSTOM_ORDER_STATUS_OPTIONS.map(opt => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                  <div>
+                    <label className="form-label" style={{ fontSize: '.78rem', marginBottom: 4 }}>
+                      Rédacteur attribué
+                    </label>
+                    <input
+                      className="form-input"
+                      placeholder="Nom du rédacteur…"
+                      value={assignedTo}
+                      onChange={e => setAssignedTo(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label className="form-label" style={{ fontSize: '.78rem', marginBottom: 4 }}>
+                      Prix confirmé (FCFA)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step={500}
+                      className="form-input"
+                      value={confirmedPrice}
+                      onChange={e => setConfirmedPrice(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: '.8rem', cursor: 'pointer' }}>
+                  <input type="checkbox" checked={notifyClient} onChange={e => setNotifyClient(e.target.checked)} />
+                  Notifier le client par notification lors de l&apos;enregistrement
+                </label>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={saving}
+                    onClick={handleSaveChanges}
+                  >
+                    <i className={`fa-solid ${saving ? 'fa-spinner fa-spin' : 'fa-check'}`} /> Enregistrer
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    onClick={() => {
+                      onClose();
+                      onOpenDelivery(order);
+                    }}
+                  >
+                    <i className="fa-solid fa-file-arrow-up" /> Livraison finale ({deliveredOrderFiles.length})
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Réponses structurées du questionnaire */}
+          <div style={{ border: '1px solid #e2e8f0', borderRadius: 12, padding: 14 }}>
+            <div style={{ fontSize: '.88rem', fontWeight: 800, color: '#0f172a', marginBottom: 10 }}>
+              <i className="fa-solid fa-list-check" style={{ color: 'var(--primary)' }} /> Réponses au questionnaire personnalisé
+            </div>
+            {meta?.sectionsSnapshot && meta.sectionsSnapshot.length > 0 ? (
+              <div style={{ display: 'grid', gap: 10 }}>
+                {meta.sectionsSnapshot.map(sec => (
+                  <div key={sec.sectionId} style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: 12 }}>
+                    <div style={{ fontSize: '.82rem', fontWeight: 800, color: '#0369a1', marginBottom: 6 }}>{sec.title}</div>
+                    <div style={{ display: 'grid', gap: 5 }}>
+                      {sec.items.map(it => (
+                        <div key={it.fieldId} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: '.84rem', borderBottom: '1px dashed #e2e8f0', paddingBottom: 4 }}>
+                          <span style={{ color: '#475569', flex: '0 0 42%' }}>{it.label}</span>
+                          <b style={{ color: '#0f172a', textAlign: 'right', wordBreak: 'break-word' }}>{it.displayValue}</b>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : readableText ? (
+              <pre style={{ margin: 0, whiteSpace: 'pre-wrap', fontFamily: 'inherit', fontSize: '.85rem', color: '#334155', background: '#f8fafc', padding: 12, borderRadius: 8 }}>
+                {readableText}
+              </pre>
+            ) : (
+              <p style={{ margin: 0, fontSize: '.85rem', color: '#64748b' }}>Aucun détail structuré enregistré.</p>
+            )}
+
+            {consignes && (
+              <div style={{ marginTop: 12, background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 10, padding: 12 }}>
+                <div style={{ fontSize: '.8rem', fontWeight: 800, color: '#92400e', marginBottom: 4 }}>
+                  Informations complémentaires &amp; consignes particulières
+                </div>
+                <p style={{ margin: 0, fontSize: '.85rem', color: '#451a03', whiteSpace: 'pre-wrap' }}>{consignes}</p>
+              </div>
+            )}
+          </div>
+
+          {/* Pièces jointes envoyées par le client */}
+          <div style={{ border: '1px solid #e2e8f0', borderRadius: 12, padding: 14 }}>
+            <div style={{ fontSize: '.88rem', fontWeight: 800, color: '#0f172a', marginBottom: 10 }}>
+              <i className="fa-solid fa-paperclip" style={{ color: 'var(--primary)' }} /> Fichiers envoyés par le client ({refOrderFiles.length || fallbackRefs.length})
+            </div>
+            {refOrderFiles.length > 0 ? (
+              <div style={{ display: 'grid', gap: 8 }}>
+                {refOrderFiles.map(f => (
+                  <div key={f.id} style={{ display: 'flex', alignItems: 'center', gap: 10, background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, padding: '8px 12px' }}>
+                    <i className={`fa-solid ${FileKit.iconFor(f.file_ext)}`} style={{ color: 'var(--primary)', fontSize: '1.15rem' }} />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: '.86rem', fontWeight: 700, wordBreak: 'break-all' }}>{f.file_name}</div>
+                      <small style={{ color: '#64748b' }}>{FileKit.labelFor(f.file_ext)} · {FileKit.fmtSize(f.file_size || 0)}</small>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      onClick={() => handleDownloadOrderFile(f)}
+                    >
+                      <i className="fa-solid fa-download" /> Télécharger
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : fallbackRefs.length > 0 ? (
+              <div style={{ display: 'grid', gap: 8 }}>
+                {fallbackRefs.map((f, idx) => (
+                  <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: 10, background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, padding: '8px 12px' }}>
+                    <i className={`fa-solid ${FileKit.iconFor(f.file_ext)}`} style={{ color: 'var(--primary)' }} />
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontSize: '.86rem', fontWeight: 700 }}>{f.file_name}</div>
+                      <small style={{ color: '#64748b' }}>{FileKit.fmtSize(f.file_size || 0)}</small>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      onClick={() => FileKit.download(f.file_data, f.file_name)}
+                    >
+                      <i className="fa-solid fa-download" /> Télécharger
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p style={{ margin: 0, fontSize: '.84rem', color: '#64748b' }}>Aucune pièce jointe envoyée par le client.</p>
+            )}
+          </div>
+
+          {/* Notes internes admin uniquement (stockées dans admin_logs, jamais exposées au client) */}
+          <div style={{ border: '1px solid #e2e8f0', borderRadius: 12, padding: 14, background: '#f8fafc' }}>
+            <div style={{ fontSize: '.86rem', fontWeight: 800, color: '#0f172a', marginBottom: 8 }}>
+              <i className="fa-solid fa-lock" style={{ color: '#64748b' }} /> Notes internes équipe (privées admin)
+            </div>
+            <form onSubmit={handleAddInternalNote} style={{ display: 'flex', gap: 8, marginBottom: orderInternalNotes.length ? 10 : 0 }}>
+              <input
+                className="form-input"
+                style={{ flex: 1 }}
+                placeholder="Ajouter une note interne sur l'analyse, la faisabilité, le suivi…"
+                value={internalNote}
+                onChange={e => setInternalNote(e.target.value)}
+              />
+              <button type="submit" className="btn btn-outline btn-sm" disabled={savingNote || !internalNote.trim()}>
+                <i className="fa-solid fa-plus" /> Ajouter
+              </button>
+            </form>
+            {orderInternalNotes.map(n => (
+              <div key={n.id} style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 8, padding: '8px 10px', marginTop: 6, fontSize: '.82rem' }}>
+                <div style={{ color: '#0f172a' }}>{n.details}</div>
+                <small style={{ color: '#64748b' }}>
+                  {n.admin_email || 'Admin'} · {n.created_ts ? new Date(n.created_ts).toLocaleString('fr-FR') : ''}
+                </small>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+

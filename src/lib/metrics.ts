@@ -77,7 +77,7 @@ export function getClientDownloadCount(
     ].map(o => o.id)
   );
   const deliveredFileDownloads = orderFiles
-    .filter(f => !f.deleted && ids.has(f.order_id))
+    .filter(f => !f.deleted && f.order_kind !== 'custom_ref' && ids.has(f.order_id))
     .reduce((sum, f) => sum + (Number(f.downloads_used) || 0), 0);
   const trackedUserDownloads = Number(user.downloads_count) || 0;
   return Math.max(deliveredFileDownloads, trackedUserDownloads);
@@ -180,7 +180,7 @@ export function computeAdminMetrics(
   const avgOrderValue = revenueCount ? Math.round(totalRevenue / revenueCount) : 0;
   const catalogDownloads = activeProducts.reduce((s, p) => s + (p.downloads || 0), 0);
   const customDownloads = orderFiles
-    .filter(f => !f.deleted)
+    .filter(f => !f.deleted && f.order_kind !== 'custom_ref')
     .reduce((s, f) => s + (Number(f.downloads_used) || 0), 0);
   const totalDownloads = catalogDownloads + customDownloads;
   const hasDownloads = catalogDownloads > 0;

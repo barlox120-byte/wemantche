@@ -17,6 +17,7 @@ import { Layout, ProductCard } from '../components/Layout';
 import { useApp } from '../context/AppContext';
 import { API, fmtPrice, Store } from '../lib/api';
 import { Auth } from '../lib/auth';
+import { getCustomOrderStatusMeta, parseCustomOrderMeta, type CustomOrderMetadata } from '../lib/customConfig';
 import { FileKit, getMaxDownloads, Notify } from '../lib/files';
 import type { CustomOrder, Message, MessageReply, NotificationItem, Order, OrderFile, Product, ProductFile } from '../types';
 
@@ -29,6 +30,7 @@ type ClientPanelId = 'overview' | 'orders' | 'custom' | 'favs' | 'notifs' | 'mes
 function statusIndicator(status: string) {
   const map: Record<string, string> = {
     payée: 'is-success',
+    'paiement confirmé': 'is-success',
     'en attente': 'is-warning',
     'en attente de paiement': 'is-warning',
     remboursée: 'is-info',
@@ -485,8 +487,97 @@ export default function EspaceClientPage() {
     }
   };
 
+  const handleDownloadClientRefFile = async (f: OrderFile) => {
+    try {
+      const fullFile = f.file_data ? f : await API.get<OrderFile>('order_files', f.id);
+      if (!fullFile?.file_data) {
+        toast('Fichier introuvable sur le serveur.', 'error');
+        return;
+      }
+      FileKit.download(fullFile.file_data, fullFile.file_name || f.file_name);
+    } catch {
+      toast('Erreur lors de la récupération du fichier.', 'error');
+    }
+  };
+
+  const renderClientReferenceFiles = (order: CustomOrder, parsedMeta: CustomOrderMetadata | null) => {
+    const dbRefs = myFiles
+      .filter(f => f.order_id === order.id && f.order_kind === 'custom_ref')
+      .sort((a, b) => (b.uploaded_at || 0) - (a.uploaded_at || 0));
+    const fallbackRefs = dbRefs.length === 0 ? parsedMeta?.referenceFiles || [] : [];
+    if (!dbRefs.length && !fallbackRefs.length) return null;
+
+    return (
+      <div style={{ marginTop: 10 }}>
+        <div style={{ fontSize: '.8rem', fontWeight: 700, color: '#334155', marginBottom: 6 }}>
+          <i className="fa-solid fa-paperclip" style={{ color: 'var(--primary)' }} /> Vos fichiers de référence envoyés
+        </div>
+        <div style={{ display: 'grid', gap: 6 }}>
+          {dbRefs.map(f => (
+            <div
+              key={f.id}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                background: '#f8fafc',
+                border: '1px solid #e2e8f0',
+                borderRadius: 8,
+                padding: '6px 10px',
+                fontSize: '.82rem'
+              }}
+            >
+              <i className={`fa-solid ${FileKit.iconFor(f.file_ext)}`} style={{ color: 'var(--primary)' }} />
+              <span style={{ flex: 1, fontWeight: 600, wordBreak: 'break-all' }}>{f.file_name}</span>
+              <small style={{ color: '#64748b' }}>{FileKit.fmtSize(f.file_size || 0)}</small>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                style={{ padding: '4px 9px', fontSize: '.76rem' }}
+                onClick={() => handleDownloadClientRefFile(f)}
+              >
+                <i className="fa-solid fa-download" /> Ouvrir
+              </button>
+            </div>
+          ))}
+          {fallbackRefs.map((f, idx) => (
+            <div
+              key={idx}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                background: '#f8fafc',
+                border: '1px solid #e2e8f0',
+                borderRadius: 8,
+                padding: '6px 10px',
+                fontSize: '.82rem'
+              }}
+            >
+              <i className={`fa-solid ${FileKit.iconFor(f.file_ext)}`} style={{ color: 'var(--primary)' }} />
+              <span style={{ flex: 1, fontWeight: 600, wordBreak: 'break-all' }}>{f.file_name}</span>
+              <small style={{ color: '#64748b' }}>{FileKit.fmtSize(f.file_size || 0)}</small>
+              {f.file_data && (
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  style={{ padding: '4px 9px', fontSize: '.76rem' }}
+                  onClick={() => FileKit.download(f.file_data, f.file_name)}
+                >
+                  <i className="fa-solid fa-download" /> Ouvrir
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  };
+
   const renderDeliveredFiles = (order: Order | CustomOrder) => {
-    const files = myFiles.filter(f => f.order_id === order.id).sort((a, b) => (b.uploaded_at || 0) - (a.uploaded_at || 0));
+    const files = myFiles
+      .filter(f => f.order_id === order.id && f.order_kind !== 'custom_ref')
+      .sort((a, b) => (b.uploaded_at || 0) - (a.uploaded_at || 0));
     if (!files.length) return null;
     const limit = maxDlFor(order);
     return (
@@ -1012,7 +1103,9 @@ export default function EspaceClientPage() {
                           </div>
                           <div className="dash-metric-big">
                             <span>{fmtPrice(spent)}</span>
-                            <span className="dash-metric-note">· {myFiles.length} livrable(s)</span>
+                            <span className="dash-metric-note">
+                              · {myFiles.filter(f => f.order_kind !== 'custom_ref').length} livrable(s)
+                            </span>
                           </div>
                           <div className="dash-chart-box" style={{ height: 170 }}>
                             {monthlySeries.hasAmounts ? (
@@ -1294,17 +1387,24 @@ export default function EspaceClientPage() {
                         </div>
                       ) : (
                         filteredCustom.map(o => {
-                          const idx = CUSTOM_STEPS.indexOf(o.status);
+                          const normalizedStep = o.status === 'paiement confirmé' ? 'reçue' : o.status;
+                          const idx = CUSTOM_STEPS.indexOf(normalizedStep);
+                          const { meta, consignes, readableText } = parseCustomOrderMeta(o);
+                          const statusMeta = getCustomOrderStatusMeta(o.status);
+                          const displayPrice = meta?.confirmedPrice ?? o.estimated_price ?? 0;
                           return (
                             <div key={o.id} className="dash-order-block">
                               <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginBottom: 6 }}>
                                 <strong style={{ fontSize: '.98rem', color: '#0f172a' }}>
                                   {o.order_number} — {o.doc_type}
                                 </strong>
-                                {statusIndicator(o.status)}
+                                <span className={`dash-status ${statusMeta.badgeClass === 'b-green' ? 'is-success' : statusMeta.badgeClass === 'b-amber' ? 'is-warning' : statusMeta.badgeClass === 'b-violet' ? 'is-violet' : statusMeta.badgeClass === 'b-red' ? 'is-danger' : 'is-info'}`}>
+                                  {statusMeta.clientLabel}
+                                </span>
                               </div>
                               <p style={{ margin: '0 0 10px', fontSize: '.89rem', color: '#64748b' }}>
-                                {o.subject} · {o.pages || '—'} pages · {o.deadline || 'Délai standard'}
+                                {o.subject}
+                                {o.pages ? ` · ${o.pages} pages` : ''} · {o.deadline || 'Délai standard'}
                               </p>
                               <div className="dash-step-progress" aria-label="Étapes de réalisation">
                                 {CUSTOM_STEPS.map((s, i) => (
@@ -1324,15 +1424,61 @@ export default function EspaceClientPage() {
                               </div>
                               <div className="summary-line" style={{ paddingTop: 10, borderTop: '1px solid #f1f5f9', margin: 0 }}>
                                 <span>
-                                  {o.payment_status === 'payée' ? 'Tarif payé' : 'Tarif sur mesure'}
+                                  {meta?.confirmedPrice !== undefined
+                                    ? 'Tarif confirmé'
+                                    : o.payment_status === 'payée'
+                                      ? 'Tarif payé'
+                                      : meta?.indicativeQuote
+                                        ? 'Estimation indicative'
+                                        : 'Tarif sur mesure'}
                                   {o.payment_status ? (
                                     <small style={{ marginLeft: 8, color: o.payment_status === 'payée' ? '#059669' : '#d97706', fontWeight: 700 }}>
                                       ({o.payment_status === 'payée' ? 'Payée via FedaPay' : `Paiement : ${o.payment_status}`})
                                     </small>
                                   ) : null}
                                 </span>
-                                <strong style={{ fontVariantNumeric: 'tabular-nums' }}>{fmtPrice(o.estimated_price || 0)}</strong>
+                                <strong style={{ fontVariantNumeric: 'tabular-nums' }}>{fmtPrice(displayPrice)}</strong>
                               </div>
+
+                              {(meta?.sectionsSnapshot?.length || consignes || readableText || meta?.referenceFiles?.length || myFiles.some(f => f.order_id === o.id && f.order_kind === 'custom_ref')) && (
+                                <details style={{ marginTop: 10, background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: '8px 12px' }}>
+                                  <summary style={{ cursor: 'pointer', fontSize: '.84rem', fontWeight: 700, color: '#0f172a' }}>
+                                    <i className="fa-regular fa-rectangle-list" style={{ color: 'var(--primary)', marginRight: 6 }} />
+                                    Détails de ma demande &amp; pièces envoyées
+                                  </summary>
+                                  <div style={{ marginTop: 10, display: 'grid', gap: 10 }}>
+                                    {meta?.sectionsSnapshot && meta.sectionsSnapshot.length > 0 ? (
+                                      meta.sectionsSnapshot.map(sec => (
+                                        <div key={sec.sectionId} style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 8, padding: '8px 10px' }}>
+                                          <div style={{ fontSize: '.78rem', fontWeight: 800, color: '#0369a1', marginBottom: 4 }}>{sec.title}</div>
+                                          {sec.items.map(it => (
+                                            <div key={it.fieldId} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: '.81rem', padding: '2px 0' }}>
+                                              <span style={{ color: '#64748b' }}>{it.label}</span>
+                                              <b style={{ color: '#0f172a', textAlign: 'right', maxWidth: '58%', wordBreak: 'break-word' }}>{it.displayValue}</b>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      ))
+                                    ) : readableText ? (
+                                      <pre style={{ margin: 0, whiteSpace: 'pre-wrap', fontFamily: 'inherit', fontSize: '.82rem', color: '#334155', background: '#ffffff', padding: 10, borderRadius: 8, border: '1px solid #e2e8f0' }}>
+                                        {readableText}
+                                      </pre>
+                                    ) : null}
+
+                                    {consignes && (
+                                      <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 8, padding: '8px 10px' }}>
+                                        <div style={{ fontSize: '.77rem', fontWeight: 700, color: '#475569', marginBottom: 3 }}>
+                                          Consignes complémentaires
+                                        </div>
+                                        <div style={{ fontSize: '.82rem', color: '#0f172a', whiteSpace: 'pre-wrap' }}>{consignes}</div>
+                                      </div>
+                                    )}
+
+                                    {renderClientReferenceFiles(o, meta)}
+                                  </div>
+                                </details>
+                              )}
+
                               {(o.status === 'en attente de paiement' || (o.payment_status && o.payment_status !== 'payée')) && (
                                 <div style={{ marginTop: 10, display: 'flex', justifyContent: 'flex-end' }}>
                                   <button

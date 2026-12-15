@@ -21,6 +21,7 @@ import {
   CategoryModal,
   ClientModal,
   ConversationModal,
+  CustomOrderInspectorModal,
   DeliveryModal,
   ProductModal,
   TestimonialModal
@@ -35,9 +36,12 @@ import { API, fmtPrice, slugify } from '../lib/api';
 import { Auth } from '../lib/auth';
 import {
   buildDefaultDocTypeConfig,
+  CUSTOM_ORDER_STATUS_OPTIONS,
   DOC_TYPE_ICON_CHOICES,
+  parseCustomOrderMeta,
   parseDocTypeConfigsMap,
   resolveDocTypeConfig,
+  SCHEMA_VERSION,
   SUR_MESURE_DOC_CONFIGS_KEY,
   type DocTypeCustomConfig
 } from '../lib/customConfig';
@@ -88,17 +92,7 @@ Chart.register(
 );
 
 const ORDER_STATUSES = ['en attente', 'payée', 'remboursée', 'annulée'];
-const CUSTOM_STATUSES = [
-  'en attente de paiement',
-  'reçue',
-  'en analyse',
-  'attribuée',
-  'en rédaction',
-  'en révision',
-  'livrée',
-  'terminée',
-  'annulée'
-];
+const CUSTOM_STATUSES = CUSTOM_ORDER_STATUS_OPTIONS.map(s => s.value);
 
 type PanelId =
   | 'admin-dashboard'
@@ -150,14 +144,16 @@ function isAdminInputFocused(): boolean {
 
 function PricingRow({
   docType,
-  detailsCount,
+  sectionsCount,
+  questionsCount,
   optionsCount,
   onSave,
   onConfigure,
   onDelete
 }: {
   docType: DocType;
-  detailsCount: number;
+  sectionsCount: number;
+  questionsCount: number;
   optionsCount: number;
   onSave: (id: string, data: Partial<DocType>) => Promise<void>;
   onConfigure: (docType: DocType) => void;
@@ -277,7 +273,7 @@ function PricingRow({
           onClick={() => onConfigure(docType)}
           title="Ajouter ou supprimer des détails et options pour ce document"
         >
-          <i className="fa-solid fa-sliders" /> {detailsCount} dét. · {optionsCount} opt.
+          <i className="fa-solid fa-sliders" /> {sectionsCount} sect. · {questionsCount} q. · {optionsCount} opt.
         </button>
       </td>
       <td>
@@ -499,6 +495,7 @@ export default function AdminPage() {
   const [categoryModalOpen, setCategoryModalOpen] = useState(false);
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
   const [deliveryOrder, setDeliveryOrder] = useState<CustomOrder | null>(null);
+  const [inspectingCustomOrder, setInspectingCustomOrder] = useState<CustomOrder | null>(null);
   const [blogModalOpen, setBlogModalOpen] = useState(false);
   const [editingBlog, setEditingBlog] = useState<BlogPost | null>(null);
   const [testimonialModalOpen, setTestimonialModalOpen] = useState(false);
@@ -533,6 +530,7 @@ export default function AdminPage() {
       blogModalOpen ||
       testimonialModalOpen ||
       deliveryOrder ||
+      inspectingCustomOrder ||
       selectedClient ||
       conversationMsg ||
       editingDocTypeConfig ||
@@ -1431,9 +1429,9 @@ export default function AdminPage() {
     logAction(
       'Configuration sur mesure',
       docType.id,
-      `${docType.name} (${nextConfig.details.length} détails, ${nextConfig.extras.length} options)`
+      `${docType.name} (${nextConfig.sections?.length || 0} sections, ${nextConfig.extras.length} options)`
     );
-    toast(`Détails et options enregistrés pour « ${docType.name} ».`);
+    toast(`Configuration enregistrée pour « ${docType.name} ».`);
   };
 
   const handleSaveDocType = async (id: string, data: Partial<DocType>) => {
@@ -1519,8 +1517,21 @@ export default function AdminPage() {
   const handleGenerateDefaultDocTypes = async () => {
     setSeedingDocTypes(true);
     try {
-      const existingIds = new Set(docTypes.map(d => d.id));
-      const existingNames = new Set(docTypes.map(d => (d.name || '').trim().toLowerCase()));
+      let updatedDocTypes = [...docTypes];
+
+      // Align legacy dt-devis label with the unified Facture / Devis prestation
+      const legacyDevis = updatedDocTypes.find(
+        d => d.id === 'dt-devis' && (d.name || '').trim() === 'Devis / Facture / Attestation'
+      );
+      if (legacyDevis) {
+        await API.update('doc_types', legacyDevis.id, { name: 'Facture / Devis' });
+        updatedDocTypes = updatedDocTypes.map(d =>
+          d.id === legacyDevis.id ? { ...d, name: 'Facture / Devis' } : d
+        );
+      }
+
+      const existingIds = new Set(updatedDocTypes.map(d => d.id));
+      const existingNames = new Set(updatedDocTypes.map(d => (d.name || '').trim().toLowerCase()));
       const missingDefaults = SITE_DOC_TYPES.filter(
         d => !existingIds.has(d.id) && !existingNames.has(d.name.trim().toLowerCase())
       );
@@ -1531,33 +1542,45 @@ export default function AdminPage() {
         createdRows.push(created);
       }
 
-      const allTypes = [...docTypes, ...createdRows].sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+      const allTypes = [...updatedDocTypes, ...createdRows].sort(
+        (a, b) => (a.sort_order || 0) - (b.sort_order || 0)
+      );
       const nextMap = { ...docTypeConfigsMap };
-      let configsAdded = 0;
+      let configsUpdated = 0;
       for (const dt of allTypes) {
-        if (!nextMap[dt.id]) {
-          nextMap[dt.id] = buildDefaultDocTypeConfig(dt.id, dt.name);
-          configsAdded++;
+        const currentCfg = nextMap[dt.id];
+        if (!currentCfg || (currentCfg.schemaVersion || 0) < SCHEMA_VERSION || !currentCfg.sections?.length) {
+          const defCfg = buildDefaultDocTypeConfig(dt.id, dt.name);
+          nextMap[dt.id] = {
+            ...defCfg,
+            ...(currentCfg?.levels?.length ? { levels: currentCfg.levels } : {}),
+            ...(currentCfg?.languages?.length ? { languages: currentCfg.languages } : {}),
+            ...(currentCfg?.formats?.length ? { formats: currentCfg.formats } : {}),
+            ...(currentCfg?.extras?.length ? { extras: currentCfg.extras } : {}),
+            ...(currentCfg?.details?.length ? { details: currentCfg.details } : {}),
+            schemaVersion: SCHEMA_VERSION
+          };
+          configsUpdated++;
         }
       }
-      if (configsAdded > 0) {
+      if (configsUpdated > 0) {
         await saveDocTypeConfigsMap(nextMap);
       }
 
-      if (createdRows.length > 0) {
+      if (createdRows.length > 0 || legacyDevis) {
         setDocTypes(allTypes);
       }
       logAction(
         'Génération types sur mesure',
         'doc_types',
-        `${createdRows.length} type(s) généré(s), ${configsAdded} config(s) initialisée(s)`
+        `${createdRows.length} prestation(s) créée(s), ${configsUpdated} questionnaire(s) mis à jour`
       );
-      if (createdRows.length > 0) {
-        toast(`${createdRows.length} type(s) généré(s) avec leurs détails et options.`);
-      } else if (configsAdded > 0) {
-        toast(`Détails et options générés pour ${configsAdded} type(s) de document.`);
+      if (createdRows.length > 0 || configsUpdated > 0) {
+        toast(
+          `${createdRows.length} prestation(s) ajoutée(s) et ${configsUpdated} questionnaire(s) initialisé(s).`
+        );
       } else {
-        toast('Tous les types de documents et leurs détails/options sont déjà générés.');
+        toast('Les 16 prestations et leurs questionnaires dynamiques sont déjà à jour.');
       }
     } catch {
       toast('Erreur lors de la génération des types de documents.', 'error');
@@ -1724,7 +1747,7 @@ export default function AdminPage() {
 
   const recentDownloadsList = useMemo(() => {
     const deliveredItems = orderFiles
-      .filter(f => (f.downloads_used || 0) > 0)
+      .filter(f => f.order_kind !== 'custom_ref' && (f.downloads_used || 0) > 0)
       .map(f => {
         const ord =
           f.order_kind === 'catalog'
@@ -2435,12 +2458,12 @@ export default function AdminPage() {
                         <div className="adm-pipeline-list">
                           {activeCustomList.map(co => (
                             <div key={co.id} className="adm-pipeline-row">
-                              <div className="adm-pipeline-main">
+                              <div className="adm-pipeline-main" style={{ cursor: 'pointer' }} onClick={() => setInspectingCustomOrder(co)}>
                                 <strong>
                                   {co.doc_type} · {co.customer_name || co.order_number}
                                 </strong>
                                 <span>
-                                  {co.pages} p. · {co.assigned_to ? `Rédacteur : ${co.assigned_to}` : 'Non attribué'}
+                                  {co.pages ? `${co.pages} p. · ` : ''}{co.assigned_to ? `Rédacteur : ${co.assigned_to}` : 'Non attribué'}
                                 </span>
                               </div>
                               <div className="adm-pipeline-actions">
@@ -3411,11 +3434,14 @@ export default function AdminPage() {
                           <tbody>
                             {docTypes.map(d => {
                               const resolvedCfg = resolveDocTypeConfig(d.id, docTypeConfigsMap, d.name);
+                              const secCount = resolvedCfg.sections?.length || 0;
+                              const qCount = (resolvedCfg.sections || []).reduce((sum, s) => sum + s.fields.length, 0);
                               return (
                                 <PricingRow
                                   key={d.id}
                                   docType={d}
-                                  detailsCount={resolvedCfg.details.length}
+                                  sectionsCount={secCount}
+                                  questionsCount={qCount}
                                   optionsCount={resolvedCfg.extras.length}
                                   onSave={handleSaveDocType}
                                   onConfigure={dt => setEditingDocTypeConfig(dt)}
@@ -3691,11 +3717,29 @@ export default function AdminPage() {
                         </thead>
                         <tbody>
                           {filteredAdminCustom.map(o => {
-                            const nbFiles = orderFiles.filter(f => f.order_id === o.id && f.is_current).length;
+                            const nbDelivered = orderFiles.filter(
+                              f => f.order_id === o.id && f.order_kind !== 'custom_ref' && f.is_current
+                            ).length;
+                            const parsedMeta = parseCustomOrderMeta(o);
+                            const nbClientFiles =
+                              orderFiles.filter(f => f.order_id === o.id && f.order_kind === 'custom_ref').length ||
+                              (parsedMeta.meta?.referenceFiles?.length || 0);
+                            const displayPrice = parsedMeta.meta?.confirmedPrice ?? o.estimated_price ?? 0;
                             return (
                               <tr key={o.id}>
                                 <td>
-                                  <b>{o.order_number}</b>
+                                  <button
+                                    type="button"
+                                    onClick={() => setInspectingCustomOrder(o)}
+                                    style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: 'var(--primary)', fontWeight: 800, textAlign: 'left' }}
+                                  >
+                                    {o.order_number}
+                                  </button>
+                                  {nbClientFiles > 0 && (
+                                    <small style={{ display: 'block', color: '#475569' }}>
+                                      <i className="fa-solid fa-paperclip" /> {nbClientFiles} pj client
+                                    </small>
+                                  )}
                                 </td>
                                 <td>
                                   {o.customer_name}
@@ -3705,10 +3749,10 @@ export default function AdminPage() {
                                 <td style={{ maxWidth: 220 }}>
                                   {o.doc_type}
                                   <br />
-                                  <small style={{ color: 'var(--text-muted)' }}>{(o.subject || '').slice(0, 46)}…</small>
+                                  <small style={{ color: 'var(--text-muted)' }}>{(o.subject || '').slice(0, 46)}</small>
                                 </td>
                                 <td style={{ textAlign: 'right', whiteSpace: 'nowrap', fontWeight: 700 }}>
-                                  {fmtPrice(o.estimated_price || 0)}
+                                  {fmtPrice(displayPrice)}
                                   {o.payment_status ? (
                                     <small
                                       style={{
@@ -3748,16 +3792,26 @@ export default function AdminPage() {
                                     ))}
                                   </select>
                                 </td>
-                                <td>
-                                  <button
-                                    type="button"
-                                    className={`btn ${nbFiles ? 'btn-outline' : 'btn-primary'} btn-sm`}
-                                    style={{ whiteSpace: 'nowrap' }}
-                                    onClick={() => setDeliveryOrder(o)}
-                                  >
-                                    <i className="fa-solid fa-file-arrow-up" />{' '}
-                                    {nbFiles ? `${nbFiles} fichier${nbFiles > 1 ? 's' : ''}` : 'Déposer le document final'}
-                                  </button>
+                                <td style={{ whiteSpace: 'nowrap' }}>
+                                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                    <button
+                                      type="button"
+                                      className="btn btn-outline btn-sm"
+                                      onClick={() => setInspectingCustomOrder(o)}
+                                      title="Voir le questionnaire complet, les fichiers envoyés et les notes"
+                                    >
+                                      <i className="fa-regular fa-eye" /> Détails
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className={`btn ${nbDelivered ? 'btn-outline' : 'btn-primary'} btn-sm`}
+                                      style={{ whiteSpace: 'nowrap' }}
+                                      onClick={() => setDeliveryOrder(o)}
+                                    >
+                                      <i className="fa-solid fa-file-arrow-up" />{' '}
+                                      {nbDelivered ? `${nbDelivered} livré${nbDelivered > 1 ? 's' : ''}` : 'Livrer'}
+                                    </button>
+                                  </div>
                                 </td>
                               </tr>
                             );
@@ -4742,6 +4796,20 @@ export default function AdminPage() {
         }
         onClose={() => setEditingDocTypeConfig(null)}
         onSave={handleSaveDocTypeConfig}
+      />
+
+      <CustomOrderInspectorModal
+        order={inspectingCustomOrder}
+        orderFiles={orderFiles}
+        logs={logs}
+        onClose={() => setInspectingCustomOrder(null)}
+        onOrderUpdated={updated => {
+          setCustomOrders(prev => prev.map(o => (o.id === updated.id ? updated : o)));
+          setInspectingCustomOrder(updated);
+        }}
+        onOpenDelivery={o => setDeliveryOrder(o)}
+        toast={toast}
+        logAction={logAction}
       />
 
       {/* Confirmation dialog */}

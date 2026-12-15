@@ -19,6 +19,7 @@ import type { DocType, Product, Testimonial } from '../types';
 
 const HIDDEN_KICKER_IDS = new Set([
   'dt-expose',
+  'dt-expose-livre',
   'dt-mini-memoire',
   'dt-memoire',
   'dt-these',

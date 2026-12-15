@@ -23,14 +23,16 @@ $allowedFolders = [
     'blog/images' => 'image',
     'blog/gallery' => 'image',
     'testimonials/photos' => 'image',
-    'orders/files' => 'doc',
+    'orders/files' => 'order_doc',
 ];
 
 $imageExts = ['jpg', 'jpeg', 'png', 'webp', 'svg'];
 $docExts = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'odp', 'rtf', 'txt', 'zip', 'rar'];
+$orderDocExts = array_merge($docExts, ['jpg', 'jpeg', 'png', 'webp']);
 
 $maxImageBytes = 8 * 1024 * 1024;
 $maxDocBytes = 10 * 1024 * 1024;
+$maxOrderDocBytes = 20 * 1024 * 1024;
 
 function sanitizeBaseName(string $filename): string {
     $base = pathinfo($filename, PATHINFO_FILENAME);
@@ -119,13 +121,13 @@ if (!isset($allowedFolders[$folder])) {
 
 $kind = $allowedFolders[$folder];
 $ext = strtolower((string)pathinfo($originalName, PATHINFO_EXTENSION));
-$allowedExts = ($kind === 'image') ? $imageExts : $docExts;
+$allowedExts = ($kind === 'image') ? $imageExts : (($kind === 'order_doc') ? $orderDocExts : $docExts);
 
 if ($ext === '' || !in_array($ext, $allowedExts, true)) {
     sendUploadJson(400, ['error' => 'Extension « .' . $ext . ' » non autorisée.']);
 }
 
-$maxBytes = ($kind === 'image') ? $maxImageBytes : $maxDocBytes;
+$maxBytes = ($kind === 'image') ? $maxImageBytes : (($kind === 'order_doc') ? $maxOrderDocBytes : $maxDocBytes);
 if ($size <= 0) {
     sendUploadJson(400, ['error' => 'Le fichier est vide.']);
 }

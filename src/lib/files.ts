@@ -26,6 +26,13 @@ const IMG_EXTS: Record<string, { mime: string[] }> = {
   svg: { mime: ['image/svg+xml'] }
 };
 
+const CLIENT_ORDER_IMAGE_EXTS: Record<string, { mime: string[]; icon: string; label: string }> = {
+  jpg: { mime: ['image/jpeg'], icon: 'fa-file-image', label: 'JPG' },
+  jpeg: { mime: ['image/jpeg'], icon: 'fa-file-image', label: 'JPEG' },
+  png: { mime: ['image/png'], icon: 'fa-file-image', label: 'PNG' },
+  webp: { mime: ['image/webp'], icon: 'fa-file-image', label: 'WEBP' }
+};
+
 export type UploadFolder =
   | 'products/images'
   | 'products/thumbs'
@@ -49,6 +56,7 @@ export const FileKit = {
   DOC_EXTS,
   IMG_EXTS,
   MAX_DOC_SIZE: 10 * 1024 * 1024,
+  MAX_CLIENT_ORDER_DOC_SIZE: 20 * 1024 * 1024,
   MAX_IMG_SIZE: 8 * 1024 * 1024,
 
   ext(name: string): string {
@@ -64,12 +72,14 @@ export const FileKit = {
   },
 
   iconFor(extension: string): string {
-    const d = DOC_EXTS[extension];
+    const ext = String(extension || '').toLowerCase();
+    const d = DOC_EXTS[ext] || CLIENT_ORDER_IMAGE_EXTS[ext];
     return d ? d.icon : 'fa-file';
   },
 
   labelFor(extension: string): string {
-    const d = DOC_EXTS[extension];
+    const ext = String(extension || '').toLowerCase();
+    const d = DOC_EXTS[ext] || CLIENT_ORDER_IMAGE_EXTS[ext];
     return d ? d.label : (extension || '').toUpperCase();
   },
 
@@ -84,6 +94,31 @@ export const FileKit = {
     }
     if (file.size > this.MAX_DOC_SIZE) {
       return { ok: false, error: `« ${file.name} » dépasse la limite maximale de ${this.fmtSize(this.MAX_DOC_SIZE)}.` };
+    }
+    if (file.size === 0) return { ok: false, error: `« ${file.name} » est vide.` };
+    return { ok: true, ext: extension };
+  },
+
+  validateClientOrderFile(file: File): { ok: boolean; ext?: string; error?: string } {
+    const extension = this.ext(file.name);
+    const spec = DOC_EXTS[extension] || CLIENT_ORDER_IMAGE_EXTS[extension];
+    if (!spec) {
+      return {
+        ok: false,
+        error: `Format « .${extension || '?'} » non autorisé. Formats acceptés : PDF, Word, Excel, PowerPoint, TXT, ZIP, RAR et images (PNG, JPG, WEBP).`
+      };
+    }
+    if (file.type && !spec.mime.includes(file.type) && file.type !== 'application/octet-stream') {
+      return {
+        ok: false,
+        error: `Le contenu de « ${file.name} » ne correspond pas à son extension (type détecté : ${file.type}).`
+      };
+    }
+    if (file.size > this.MAX_CLIENT_ORDER_DOC_SIZE) {
+      return {
+        ok: false,
+        error: `« ${file.name} » dépasse la limite maximale de ${this.fmtSize(this.MAX_CLIENT_ORDER_DOC_SIZE)}.`
+      };
     }
     if (file.size === 0) return { ok: false, error: `« ${file.name} » est vide.` };
     return { ok: true, ext: extension };

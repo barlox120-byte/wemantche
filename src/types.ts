@@ -121,7 +121,7 @@ export interface CustomOrder {
 export interface OrderFile {
   id: string;
   order_id: string;
-  order_kind: 'custom' | 'catalog';
+  order_kind: 'custom' | 'custom_ref' | 'catalog';
   file_name: string;
   file_ext: string;
   file_size: number;

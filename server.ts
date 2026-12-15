@@ -12,7 +12,7 @@ import { registerFedaPayRoutes, registerFedaPayWebhookRoute } from './server/fed
 const gzipAsync = promisify(gzip);
 const UPLOADS_DIR = path.resolve(process.cwd(), 'uploads');
 
-const ALLOWED_UPLOAD_FOLDERS: Record<string, 'image' | 'doc'> = {
+const ALLOWED_UPLOAD_FOLDERS: Record<string, 'image' | 'doc' | 'order_doc'> = {
   'products/images': 'image',
   'products/thumbs': 'image',
   'products/gallery': 'image',
@@ -21,7 +21,7 @@ const ALLOWED_UPLOAD_FOLDERS: Record<string, 'image' | 'doc'> = {
   'blog/images': 'image',
   'blog/gallery': 'image',
   'testimonials/photos': 'image',
-  'orders/files': 'doc',
+  'orders/files': 'order_doc',
 };
 
 const UPLOAD_IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'webp', 'svg']);
@@ -41,6 +41,7 @@ const UPLOAD_DOC_EXTS = new Set([
   'zip',
   'rar',
 ]);
+const UPLOAD_ORDER_DOC_EXTS = new Set([...UPLOAD_DOC_EXTS, 'jpg', 'jpeg', 'png', 'webp']);
 
 function sanitizeUploadBaseName(fileName: string): string {
   const base = path.basename(fileName, path.extname(fileName));
@@ -224,12 +225,22 @@ async function startServer() {
         }
 
         const ext = path.extname(fileName).replace(/^\./, '').toLowerCase();
-        const allowedExts = kind === 'image' ? UPLOAD_IMAGE_EXTS : UPLOAD_DOC_EXTS;
+        const allowedExts =
+          kind === 'image'
+            ? UPLOAD_IMAGE_EXTS
+            : kind === 'order_doc'
+              ? UPLOAD_ORDER_DOC_EXTS
+              : UPLOAD_DOC_EXTS;
         if (!ext || !allowedExts.has(ext)) {
           return res.status(400).json({ error: `Extension « .${ext} » non autorisée.` });
         }
 
-        const maxBytes = kind === 'image' ? 8 * 1024 * 1024 : 10 * 1024 * 1024;
+        const maxBytes =
+          kind === 'image'
+            ? 8 * 1024 * 1024
+            : kind === 'order_doc'
+              ? 20 * 1024 * 1024
+              : 10 * 1024 * 1024;
         if (!buffer || buffer.length === 0) {
           return res.status(400).json({ error: 'Le fichier est vide.' });
         }

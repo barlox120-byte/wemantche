@@ -1,28 +1,133 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { SITE_DOC_TYPES } from '../data/configuratorData.ts';
 import {
   buildDefaultDocTypeConfig,
+  buildSectionsSnapshot,
+  calculateDynamicQuote,
+  getVisibleFields,
+  getVisibleSections,
+  parseCustomOrderMeta,
   parseDocTypeConfigsMap,
   resolveDocTypeConfig,
-  SUR_MESURE_DOC_CONFIGS_KEY
+  serializeCustomOrderInstructions,
+  SUR_MESURE_DOC_CONFIGS_KEY,
+  validateVisibleQuestionnaire
 } from './customConfig.ts';
 import { calculateConfiguratorQuote } from './metrics.ts';
 
-test('buildDefaultDocTypeConfig returns contextual details and extras per document type', () => {
-  const memoire = buildDefaultDocTypeConfig('dt-memoire', 'Mémoire');
-  assert.ok(memoire.details.some(d => d.id === 'filiere' && d.required));
-  assert.ok(memoire.extras.length === 4);
-
-  const cv = buildDefaultDocTypeConfig('dt-cv', 'CV professionnel');
-  assert.ok(cv.details.some(d => d.id === 'poste_vise'));
-  assert.ok(cv.formats.includes('PDF + Word'));
-
-  const custom = buildDefaultDocTypeConfig('dt-custom-123', 'Article scientifique');
-  assert.ok(custom.details.length >= 1);
-  assert.ok(custom.extras.length === 4);
+test('all 16 SITE_DOC_TYPES have dedicated questionnaires and file suggestions', () => {
+  assert.equal(SITE_DOC_TYPES.length, 16);
+  for (const dt of SITE_DOC_TYPES) {
+    const cfg = buildDefaultDocTypeConfig(dt.id, dt.name);
+    assert.ok(cfg.sections && cfg.sections.length >= 1, `${dt.id} should have sections`);
+    assert.ok(cfg.fileSuggestions && cfg.fileSuggestions.length >= 1, `${dt.id} should have fileSuggestions`);
+    assert.equal(cfg.extras.length, 4);
+  }
 });
 
-test('resolveDocTypeConfig preserves explicit empty arrays when admin deletes all details or options', () => {
+test('conditional sections adapt dynamically for CV, Contrat, Business Plan and Projet', () => {
+  const cvCfg = buildDefaultDocTypeConfig('dt-cv', 'CV');
+  const cvInit = getVisibleFields(cvCfg, {});
+  assert.equal(cvInit.length, 1);
+  assert.equal(cvInit[0].id, 'prestation_cv');
+
+  const cvCreation = getVisibleFields(cvCfg, { prestation_cv: "Création d'un nouveau CV" });
+  assert.ok(cvCreation.some(f => f.id === 'cv_nom_prenoms'));
+  assert.ok(!cvCreation.some(f => f.id === 'cv_langue_source'));
+
+  const cvTrad = getVisibleFields(cvCfg, { prestation_cv: 'Traduction du CV' });
+  assert.ok(cvTrad.some(f => f.id === 'cv_langue_source'));
+  assert.ok(!cvTrad.some(f => f.id === 'cv_nom_prenoms'));
+
+  // Business Plan multi-sector + conditional sector sections
+  const bpCfg = buildDefaultDocTypeConfig('dt-bp', 'Business plan');
+  const bpMulti = getVisibleSections(bpCfg, {
+    secteurs_activite: ['Agriculture et élevage', 'Technologies et numérique']
+  });
+  assert.ok(bpMulti.some(s => s.id === 'bp-sec-agri'));
+  assert.ok(bpMulti.some(s => s.id === 'bp-sec-tech'));
+  assert.ok(!bpMulti.some(s => s.id === 'bp-sec-btp'));
+
+  // Projet 18 categories
+  const projCfg = buildDefaultDocTypeConfig('dt-projet', 'Projet');
+  const projEco = getVisibleSections(projCfg, {
+    types_projet: ['Projet éducatif et pédagogique', 'Projet environnemental et climatique']
+  });
+  assert.ok(projEco.some(s => s.id === 'proj-g2-educatif'));
+  assert.ok(projEco.some(s => s.id === 'proj-g5-env'));
+  assert.ok(!projEco.some(s => s.id === 'proj-g13-sportif'));
+});
+
+test('unknown/non-blocking financial statuses pass validation without inventing amounts', () => {
+  const bpCfg = buildDefaultDocTypeConfig('dt-bp', 'Business plan');
+  const answers = {
+    secteurs_activite: ['Commerce et distribution'],
+    bp_nom_entreprise: 'Marché Plus',
+    bp_statut_activite: 'Nouveau projet (création)',
+    bp_implantation: 'Cotonou',
+    bp_promoteur: 'Jean K.',
+    bp_idee: 'Distribution alimentaire urbaine',
+    bp_offres: 'Produits vivriers conditionnés',
+    bp_clients_cibles: 'Ménages urbains',
+    bp_destinataire: 'Banque ou institution financière',
+    bp_niveau_document: 'Business plan destiné à une demande de financement',
+    bp_niveau_accompagnement: "J'ai seulement une idée",
+    bp_inv_terrain: { status: 'À déterminer' }
+  };
+  const validation = validateVisibleQuestionnaire(bpCfg, answers);
+  assert.equal(validation.valid, true);
+  assert.equal(validation.missingFields.length, 0);
+
+  const quote = calculateDynamicQuote(
+    { fixed_price: 65000, page_threshold: 35, extra_page_fee: 1000 },
+    35,
+    { fee_percent: 0, fee_fixed: 0 },
+    [],
+    bpCfg,
+    answers
+  );
+  assert.ok(quote);
+  assert.equal(quote.rulesFee, 40000);
+  assert.equal(quote.total, 105000);
+});
+
+test('order metadata serialize and parse round-trip cleanly without leaking markers', () => {
+  const cfg = buildDefaultDocTypeConfig('dt-expose', 'Exposé');
+  const answers = {
+    classe_filiere: 'Terminale D',
+    matiere: 'SVT',
+    plan_impose: 'Non',
+    souhaite_ppt: 'Oui',
+    ppt_slides: '12'
+  };
+  const snapshot = buildSectionsSnapshot(cfg, answers);
+  const encoded = serializeCustomOrderInstructions('Merci de soigner les schémas.', {
+    schemaVersion: 2,
+    city: 'Abomey-Calavi',
+    preferredContact: 'WhatsApp',
+    consent: true,
+    indicativeQuote: false,
+    sectionsSnapshot: snapshot,
+    referenceFiles: [
+      {
+        file_name: 'consignes.pdf',
+        file_ext: 'pdf',
+        file_size: 120000,
+        file_data: '/uploads/orders/files/consignes_123.pdf'
+      }
+    ]
+  });
+
+  const decoded = parseCustomOrderMeta(encoded);
+  assert.ok(decoded.meta);
+  assert.equal(decoded.meta.city, 'Abomey-Calavi');
+  assert.equal(decoded.consignes, 'Merci de soigner les schémas.');
+  assert.ok(!decoded.readableText.includes('WM_CUSTOM_META'));
+  assert.equal(decoded.meta.referenceFiles?.[0].file_name, 'consignes.pdf');
+});
+
+test('resolveDocTypeConfig preserves legacy custom edits while upgrading missing sections', () => {
   const map = parseDocTypeConfigsMap([
     {
       id: 'st-1',
@@ -43,8 +148,7 @@ test('resolveDocTypeConfig preserves explicit empty arrays when admin deletes al
   assert.deepEqual(resolved.details, []);
   assert.deepEqual(resolved.extras, []);
   assert.deepEqual(resolved.levels, ['Master']);
-  assert.deepEqual(resolved.languages, ['Français']);
-  assert.deepEqual(resolved.formats, ['PDF uniquement']);
+  assert.ok(resolved.sections && resolved.sections.length > 0);
 });
 
 test('custom per-doc-type extras integrate cleanly with calculateConfiguratorQuote', () => {
