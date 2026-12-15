@@ -88,6 +88,14 @@ function getSchema(): array {
             'max_pages' => 'int', 'sort_order' => 'int', 'active' => 'bool',
             'created_at' => 'int', 'updated_at' => 'int', 'deleted' => 'bool',
         ],
+        'doc_type_configs' => [
+            'id' => 'text', 'doc_type_id' => 'text', 'doc_type_name' => 'text', 'schema_version' => 'int',
+            'description' => 'text', 'indicative_quote' => 'bool', 'show_subject_field' => 'bool',
+            'subject_label' => 'text', 'subject_placeholder' => 'text', 'show_page_count' => 'bool',
+            'file_suggestions' => 'jsonb', 'levels' => 'jsonb', 'languages' => 'jsonb', 'formats' => 'jsonb',
+            'details' => 'jsonb', 'sections' => 'jsonb', 'extras' => 'jsonb', 'pricing_rules' => 'jsonb',
+            'created_at' => 'int', 'updated_at' => 'int', 'deleted' => 'bool',
+        ],
         'deadlines' => [
             'id' => 'text', 'label' => 'text', 'icon' => 'text', 'fee_percent' => 'int',
             'fee_fixed' => 'int', 'sort_order' => 'int', 'active' => 'bool',
@@ -101,9 +109,12 @@ function getSchema(): array {
         ],
         'custom_orders' => [
             'id' => 'text', 'order_number' => 'text', 'customer_name' => 'text', 'customer_email' => 'text',
-            'phone' => 'text', 'doc_type' => 'text', 'subject' => 'text', 'level' => 'text',
-            'language' => 'text', 'pages' => 'int', 'deadline' => 'text', 'format' => 'text',
-            'options' => 'jsonb', 'instructions' => 'text', 'estimated_price' => 'int', 'status' => 'text',
+            'phone' => 'text', 'doc_type_id' => 'text', 'doc_type' => 'text', 'subject' => 'text', 'level' => 'text',
+            'language' => 'text', 'pages' => 'int', 'deadline_id' => 'text', 'deadline' => 'text', 'format' => 'text',
+            'options' => 'jsonb', 'instructions' => 'text', 'city' => 'text', 'preferred_contact' => 'text',
+            'indicative_quote' => 'bool', 'answers' => 'jsonb', 'sections_snapshot' => 'jsonb',
+            'applied_rules' => 'jsonb', 'status_history' => 'jsonb',
+            'estimated_price' => 'int', 'status' => 'text',
             'payment_status' => 'text', 'payment_method' => 'text', 'payment_ref' => 'text',
             'assigned_to' => 'text', 'max_downloads' => 'int',
             'created_at' => 'int', 'updated_at' => 'int', 'deleted' => 'bool',
@@ -299,6 +310,35 @@ function ensureSiteVisitsTable(PDO $pdo): void {
     $pdo->exec('CREATE INDEX IF NOT EXISTS "idx_site_visits_path" ON "site_visits" USING btree ("path")');
 }
 
+function ensureDocTypeConfigsTable(PDO $pdo): void {
+    $pdo->exec('
+        CREATE TABLE IF NOT EXISTS "doc_type_configs" (
+            "id" text PRIMARY KEY NOT NULL,
+            "doc_type_id" text NOT NULL,
+            "doc_type_name" text DEFAULT \'\',
+            "schema_version" integer DEFAULT 2 NOT NULL,
+            "description" text DEFAULT \'\',
+            "indicative_quote" boolean DEFAULT false NOT NULL,
+            "show_subject_field" boolean DEFAULT true NOT NULL,
+            "subject_label" text DEFAULT \'\',
+            "subject_placeholder" text DEFAULT \'\',
+            "show_page_count" boolean DEFAULT true NOT NULL,
+            "file_suggestions" jsonb DEFAULT \'[]\'::jsonb NOT NULL,
+            "levels" jsonb DEFAULT \'[]\'::jsonb NOT NULL,
+            "languages" jsonb DEFAULT \'[]\'::jsonb NOT NULL,
+            "formats" jsonb DEFAULT \'[]\'::jsonb NOT NULL,
+            "details" jsonb DEFAULT \'[]\'::jsonb NOT NULL,
+            "sections" jsonb DEFAULT \'[]\'::jsonb NOT NULL,
+            "extras" jsonb DEFAULT \'[]\'::jsonb NOT NULL,
+            "pricing_rules" jsonb DEFAULT \'[]\'::jsonb NOT NULL,
+            "created_at" bigint,
+            "updated_at" bigint,
+            "deleted" boolean DEFAULT false
+        )
+    ');
+    $pdo->exec('CREATE INDEX IF NOT EXISTS "idx_doc_type_configs_doc_type" ON "doc_type_configs" USING btree ("doc_type_id")');
+}
+
 function getExistingDbColumns(PDO $pdo, string $table, bool $refresh = false): array {
     static $cache = [];
     if (!$refresh && isset($cache[$table])) {
@@ -336,6 +376,15 @@ function tryAddMissingColumns(PDO $pdo, string $table): void {
         ];
     } elseif ($table === 'custom_orders') {
         $statements = [
+            'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "doc_type_id" text DEFAULT \'\'',
+            'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "deadline_id" text DEFAULT \'\'',
+            'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "city" text DEFAULT \'\'',
+            'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "preferred_contact" text DEFAULT \'\'',
+            'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "indicative_quote" boolean DEFAULT false',
+            'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "answers" jsonb DEFAULT \'{}\'::jsonb NOT NULL',
+            'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "sections_snapshot" jsonb DEFAULT \'[]\'::jsonb NOT NULL',
+            'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "applied_rules" jsonb DEFAULT \'[]\'::jsonb NOT NULL',
+            'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "status_history" jsonb DEFAULT \'[]\'::jsonb NOT NULL',
             'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "payment_status" text DEFAULT \'\'',
             'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "payment_method" text DEFAULT \'\'',
             'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "payment_ref" text DEFAULT \'\'',
@@ -425,6 +474,10 @@ function executeWithCategorySchemaRetry(PDO $pdo, string $table, callable $op, ?
         }
         if ($table === 'site_visits' && ($sqlState === '42P01' || $sqlState === '42703')) {
             ensureSiteVisitsTable($pdo);
+            return $op();
+        }
+        if ($table === 'doc_type_configs' && ($sqlState === '42P01' || $sqlState === '42703')) {
+            ensureDocTypeConfigsTable($pdo);
             return $op();
         }
         throw $e;

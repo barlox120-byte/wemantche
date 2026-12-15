@@ -170,6 +170,33 @@ function ensureOrderPaymentColumns(PDO $pdo): void {
     if (!isset($orderCols['payment_ref'])) {
         $alters[] = ['orders', 'ALTER TABLE "orders" ADD COLUMN IF NOT EXISTS "payment_ref" text DEFAULT \'\''];
     }
+    if (!isset($customCols['doc_type_id'])) {
+        $alters[] = ['custom_orders', 'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "doc_type_id" text DEFAULT \'\''];
+    }
+    if (!isset($customCols['deadline_id'])) {
+        $alters[] = ['custom_orders', 'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "deadline_id" text DEFAULT \'\''];
+    }
+    if (!isset($customCols['city'])) {
+        $alters[] = ['custom_orders', 'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "city" text DEFAULT \'\''];
+    }
+    if (!isset($customCols['preferred_contact'])) {
+        $alters[] = ['custom_orders', 'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "preferred_contact" text DEFAULT \'\''];
+    }
+    if (!isset($customCols['indicative_quote'])) {
+        $alters[] = ['custom_orders', 'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "indicative_quote" boolean DEFAULT false'];
+    }
+    if (!isset($customCols['answers'])) {
+        $alters[] = ['custom_orders', 'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "answers" jsonb DEFAULT \'{}\'::jsonb NOT NULL'];
+    }
+    if (!isset($customCols['sections_snapshot'])) {
+        $alters[] = ['custom_orders', 'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "sections_snapshot" jsonb DEFAULT \'[]\'::jsonb NOT NULL'];
+    }
+    if (!isset($customCols['applied_rules'])) {
+        $alters[] = ['custom_orders', 'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "applied_rules" jsonb DEFAULT \'[]\'::jsonb NOT NULL'];
+    }
+    if (!isset($customCols['status_history'])) {
+        $alters[] = ['custom_orders', 'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "status_history" jsonb DEFAULT \'[]\'::jsonb NOT NULL'];
+    }
     if (!isset($customCols['payment_status'])) {
         $alters[] = ['custom_orders', 'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "payment_status" text DEFAULT \'\''];
     }
@@ -430,7 +457,7 @@ function insertFilteredRow(PDO $pdo, string $table, array $values, array $jsonbC
     $stmt->execute();
 }
 
-function updateFilteredRow(PDO $pdo, string $table, string $id, array $values, array $boolCols = []): void {
+function updateFilteredRow(PDO $pdo, string $table, string $id, array $values, array $boolCols = [], array $jsonbCols = []): void {
     $existing = getExistingColumns($pdo, $table);
     $sets = [];
     $binds = [];
@@ -441,7 +468,11 @@ function updateFilteredRow(PDO $pdo, string $table, string $id, array $values, a
         if (!empty($existing) && !isset($existing[$col])) {
             continue;
         }
-        $sets[] = sprintf('"%s" = :%s', $col, $col);
+        if (in_array($col, $jsonbCols, true)) {
+            $sets[] = sprintf('"%s" = CAST(:%s AS jsonb)', $col, $col);
+        } else {
+            $sets[] = sprintf('"%s" = :%s', $col, $col);
+        }
         $binds[$col] = $val;
     }
     if (empty($sets)) {
@@ -1015,12 +1046,34 @@ function applyVerifiedTransactionToCustomOrder(PDO $pdo, array $order, array $tx
     $finalRef = $txId !== '' ? $txId : (string)(($order['payment_ref'] ?? '') ?: ($txRec['tx_id'] ?? ''));
     $pm = (string)(($order['payment_method'] ?? '') ?: ($txRec['payment_method'] ?? '') ?: 'FedaPay');
 
-    updateFilteredRow($pdo, 'custom_orders', (string)$order['id'], [
+    $rawHistory = $order['status_history'] ?? '[]';
+    $history = is_array($rawHistory) ? $rawHistory : (json_decode((string)$rawHistory, true) ?: []);
+    if (!is_array($history)) {
+        $history = [];
+    }
+    $historyChanged = false;
+    if ($nextPaymentStatus === 'payée' && !$wasPaid) {
+        $history[] = ['status' => 'paiement confirmé', 'at' => $nowMs, 'by' => 'fedapay'];
+        $historyChanged = true;
+    }
+    if ($nextCustomStatus !== (string)($order['status'] ?? '')) {
+        $history[] = ['status' => $nextCustomStatus, 'at' => $nowMs, 'by' => 'fedapay'];
+        $historyChanged = true;
+    }
+
+    $updatePayload = [
         'status' => $nextCustomStatus,
         'payment_status' => $nextPaymentStatus,
         'payment_ref' => $finalRef,
         'updated_at' => $nowMs,
-    ]);
+    ];
+    $jsonbUpdateCols = [];
+    if ($historyChanged) {
+        $updatePayload['status_history'] = json_encode($history, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '[]';
+        $jsonbUpdateCols[] = 'status_history';
+    }
+
+    updateFilteredRow($pdo, 'custom_orders', (string)$order['id'], $updatePayload, [], $jsonbUpdateCols);
     recordFedaPayTx(
         $pdo,
         (string)$order['id'],
@@ -1157,8 +1210,58 @@ function loadDocTypeConfigPhp(PDO $pdo, string $docTypeId): array {
         'extras' => $defaultCatalog,
         'showPageCount' => $defaults['showPageCount'],
         'showSubjectField' => $defaults['showSubjectField'],
+        'indicativeQuote' => false,
         'pricingRules' => $defaults['pricingRules'],
     ];
+
+    // 1. Prefer dedicated SQL table doc_type_configs when present
+    try {
+        $dtcStmt = $pdo->prepare('SELECT "show_page_count", "show_subject_field", "indicative_quote", "pricing_rules", "extras" FROM "doc_type_configs" WHERE "doc_type_id" = :id AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1');
+        $dtcStmt->execute([':id' => $docTypeId]);
+        $dtcRow = $dtcStmt->fetch();
+        if ($dtcRow) {
+            if (array_key_exists('show_page_count', $dtcRow) && $dtcRow['show_page_count'] !== null) {
+                $v = $dtcRow['show_page_count'];
+                $res['showPageCount'] = ($v === true || $v === 't' || $v === 'true' || $v === 1 || $v === '1');
+            }
+            if (array_key_exists('show_subject_field', $dtcRow) && $dtcRow['show_subject_field'] !== null) {
+                $v = $dtcRow['show_subject_field'];
+                $res['showSubjectField'] = ($v === true || $v === 't' || $v === 'true' || $v === 1 || $v === '1');
+            }
+            if (array_key_exists('indicative_quote', $dtcRow) && $dtcRow['indicative_quote'] !== null) {
+                $v = $dtcRow['indicative_quote'];
+                $res['indicativeQuote'] = ($v === true || $v === 't' || $v === 'true' || $v === 1 || $v === '1');
+            }
+            $rulesVal = is_array($dtcRow['pricing_rules'] ?? null)
+                ? $dtcRow['pricing_rules']
+                : json_decode((string)($dtcRow['pricing_rules'] ?? '[]'), true);
+            if (is_array($rulesVal)) {
+                $res['pricingRules'] = $rulesVal;
+            }
+            $extrasVal = is_array($dtcRow['extras'] ?? null)
+                ? $dtcRow['extras']
+                : json_decode((string)($dtcRow['extras'] ?? '[]'), true);
+            if (is_array($extrasVal)) {
+                $customCatalog = [];
+                foreach ($extrasVal as $ex) {
+                    if (!is_array($ex)) {
+                        continue;
+                    }
+                    $lbl = trim((string)($ex['label'] ?? ''));
+                    if ($lbl === '') {
+                        continue;
+                    }
+                    $customCatalog[$lbl] = max(0, (int)round((float)($ex['price'] ?? 0)));
+                }
+                $res['extras'] = $customCatalog;
+            }
+            return $res;
+        }
+    } catch (Throwable $ignored) {
+        // Fallback to settings['sur_mesure_doc_configs'] if table not created yet
+    }
+
+    // 2. Fallback to legacy settings JSON map
     try {
         $stmt = $pdo->prepare('SELECT "value" FROM "settings" WHERE "key" = :key AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1');
         $stmt->execute([':key' => 'sur_mesure_doc_configs']);
@@ -1176,6 +1279,9 @@ function loadDocTypeConfigPhp(PDO $pdo, string $docTypeId): array {
         }
         if (array_key_exists('showSubjectField', $docCfg) && is_bool($docCfg['showSubjectField'])) {
             $res['showSubjectField'] = $docCfg['showSubjectField'];
+        }
+        if (array_key_exists('indicativeQuote', $docCfg) && is_bool($docCfg['indicativeQuote'])) {
+            $res['indicativeQuote'] = $docCfg['indicativeQuote'];
         }
         if (array_key_exists('pricingRules', $docCfg) && is_array($docCfg['pricingRules'])) {
             $res['pricingRules'] = $docCfg['pricingRules'];
@@ -1227,6 +1333,7 @@ function computeCustomQuote(PDO $pdo, array $docType, int $pages, array $deadlin
     }
 
     $rulesFee = 0;
+    $appliedRules = [];
     foreach ($cfg['pricingRules'] as $rule) {
         if (!is_array($rule)) {
             continue;
@@ -1238,12 +1345,18 @@ function computeCustomQuote(PDO $pdo, array $docType, int $pages, array $deadlin
         $cond = is_array($rule['condition'] ?? null) ? $rule['condition'] : [];
         if ($addAmount > 0 && !empty($cond) && evalQuestionnaireConditionPhp($cond, $answers)) {
             $rulesFee += $addAmount;
+            $appliedRules[] = [
+                'id' => (string)($rule['id'] ?? ''),
+                'label' => (string)($rule['label'] ?? ''),
+                'amount' => $addAmount,
+            ];
         }
     }
 
     return [
         'total' => (int)(round(($base + $pagesFee + $deadlineFee + $extrasFee + $rulesFee) / 500.0) * 500),
         'valid_extras' => $validExtras,
+        'applied_rules' => $appliedRules,
     ];
 }
 
@@ -1466,6 +1579,8 @@ try {
         $customerName = substr(trim((string)($body['customer_name'] ?? '')), 0, 120);
         $customerEmail = substr(trim((string)($body['customer_email'] ?? '')), 0, 160);
         $phone = substr(trim((string)($body['phone'] ?? '')), 0, 40);
+        $city = substr(trim((string)($body['city'] ?? '')), 0, 120);
+        $preferredContact = substr(trim((string)($body['preferred_contact'] ?? '')), 0, 60);
         $docTypeId = trim((string)($body['doc_type_id'] ?? ''));
         $deadlineId = trim((string)($body['deadline_id'] ?? ''));
         $subject = substr(trim((string)($body['subject'] ?? '')), 0, 300);
@@ -1474,6 +1589,7 @@ try {
         $format = substr(trim((string)($body['format'] ?? 'PDF + Word')), 0, 80);
         $instructions = substr(trim((string)($body['instructions'] ?? '')), 0, 65000);
         $answers = (isset($body['answers']) && is_array($body['answers'])) ? $body['answers'] : [];
+        $sectionsSnapshot = (isset($body['sections_snapshot']) && is_array($body['sections_snapshot'])) ? $body['sections_snapshot'] : [];
         $referenceFiles = [];
         if (!empty($body['reference_files']) && is_array($body['reference_files'])) {
             foreach (array_slice($body['reference_files'], 0, 10) as $rf) {
@@ -1601,27 +1717,38 @@ try {
             $quoteRes = computeCustomQuote($pdo, $docType, $clampedPages, $deadline, $extras, $answers, $docConfig);
             $totalAmount = (int)$quoteRes['total'];
             $validExtras = $quoteRes['valid_extras'];
+            $appliedRules = $quoteRes['applied_rules'] ?? [];
             if ($totalAmount <= 0) {
                 sendJson(400, ['error' => 'Montant de commande sur mesure invalide.']);
             }
 
             $orderId = makeId('custom_orders');
             $orderNumber = sprintf('WM-SM-%s-%d', date('Y'), random_int(1000, 9999));
+            $initialHistory = [['status' => 'en attente de paiement', 'at' => $nowMs, 'by' => $customerEmail]];
             insertFilteredRow($pdo, 'custom_orders', [
                 'id' => $orderId,
                 'order_number' => $orderNumber,
                 'customer_name' => $customerName,
                 'customer_email' => $customerEmail,
                 'phone' => $phone,
+                'doc_type_id' => (string)$docType['id'],
                 'doc_type' => (string)$docType['name'],
                 'subject' => $finalSubject,
                 'level' => $level,
                 'language' => $language,
                 'pages' => $clampedPages,
+                'deadline_id' => (string)($deadline['id'] ?? $deadlineId),
                 'deadline' => (string)($deadline['label'] ?? 'Standard'),
                 'format' => $format,
                 'options' => json_encode($validExtras, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 'instructions' => $instructions,
+                'city' => $city,
+                'preferred_contact' => $preferredContact,
+                'indicative_quote' => !empty($docConfig['indicativeQuote']),
+                'answers' => json_encode($answers, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}',
+                'sections_snapshot' => json_encode($sectionsSnapshot, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '[]',
+                'applied_rules' => json_encode($appliedRules, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '[]',
+                'status_history' => json_encode($initialHistory, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '[]',
                 'estimated_price' => $totalAmount,
                 'status' => 'en attente de paiement',
                 'payment_status' => 'en attente',
@@ -1631,7 +1758,7 @@ try {
                 'created_at' => $nowMs,
                 'updated_at' => $nowMs,
                 'deleted' => false,
-            ], ['options'], ['deleted']);
+            ], ['options', 'answers', 'sections_snapshot', 'applied_rules', 'status_history'], ['indicative_quote', 'deleted']);
 
             foreach ($referenceFiles as $rf) {
                 try {

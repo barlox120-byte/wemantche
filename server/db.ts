@@ -32,9 +32,53 @@ const PG_SCHEMA_UPDATES = [
   'ALTER TABLE "categories" ADD COLUMN IF NOT EXISTS "promo_price" integer DEFAULT 0',
   'ALTER TABLE "orders" ADD COLUMN IF NOT EXISTS "customer_phone" text DEFAULT \'\'',
   'ALTER TABLE "orders" ADD COLUMN IF NOT EXISTS "payment_ref" text DEFAULT \'\'',
+  'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "doc_type_id" text DEFAULT \'\'',
+  'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "deadline_id" text DEFAULT \'\'',
+  'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "city" text DEFAULT \'\'',
+  'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "preferred_contact" text DEFAULT \'\'',
+  'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "indicative_quote" boolean DEFAULT false',
+  'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "answers" jsonb DEFAULT \'{}\'::jsonb NOT NULL',
+  'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "sections_snapshot" jsonb DEFAULT \'[]\'::jsonb NOT NULL',
+  'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "applied_rules" jsonb DEFAULT \'[]\'::jsonb NOT NULL',
+  'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "status_history" jsonb DEFAULT \'[]\'::jsonb NOT NULL',
   'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "payment_status" text DEFAULT \'\'',
   'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "payment_method" text DEFAULT \'\'',
   'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "payment_ref" text DEFAULT \'\'',
+  `CREATE TABLE IF NOT EXISTS "doc_type_configs" (
+    "id" text PRIMARY KEY NOT NULL,
+    "doc_type_id" text NOT NULL,
+    "doc_type_name" text DEFAULT '',
+    "schema_version" integer DEFAULT 2 NOT NULL,
+    "description" text DEFAULT '',
+    "indicative_quote" boolean DEFAULT false NOT NULL,
+    "show_subject_field" boolean DEFAULT true NOT NULL,
+    "subject_label" text DEFAULT '',
+    "subject_placeholder" text DEFAULT '',
+    "show_page_count" boolean DEFAULT true NOT NULL,
+    "file_suggestions" jsonb DEFAULT '[]'::jsonb NOT NULL,
+    "levels" jsonb DEFAULT '[]'::jsonb NOT NULL,
+    "languages" jsonb DEFAULT '[]'::jsonb NOT NULL,
+    "formats" jsonb DEFAULT '[]'::jsonb NOT NULL,
+    "details" jsonb DEFAULT '[]'::jsonb NOT NULL,
+    "sections" jsonb DEFAULT '[]'::jsonb NOT NULL,
+    "extras" jsonb DEFAULT '[]'::jsonb NOT NULL,
+    "pricing_rules" jsonb DEFAULT '[]'::jsonb NOT NULL,
+    "created_at" bigint,
+    "updated_at" bigint,
+    "deleted" boolean DEFAULT false
+  )`,
+  `CREATE TABLE IF NOT EXISTS "fedapay_transactions" (
+    "id" text PRIMARY KEY NOT NULL,
+    "order_id" text NOT NULL,
+    "order_kind" text NOT NULL,
+    "order_number" text DEFAULT '',
+    "tx_id" text DEFAULT '',
+    "amount" integer DEFAULT 0 NOT NULL,
+    "payment_method" text DEFAULT '',
+    "payment_status" text DEFAULT 'en attente',
+    "created_at" bigint,
+    "updated_at" bigint
+  )`,
   `CREATE TABLE IF NOT EXISTS "site_visits" (
     "id" text PRIMARY KEY NOT NULL,
     "session_id" text NOT NULL,
@@ -63,7 +107,12 @@ const PG_PERFORMANCE_INDEXES = [
   'CREATE INDEX IF NOT EXISTS "idx_blog_posts_published" ON "blog_posts" USING btree ("published", "is_draft")',
   'CREATE INDEX IF NOT EXISTS "idx_deadlines_active_sort" ON "deadlines" USING btree ("active", "sort_order")',
   'CREATE INDEX IF NOT EXISTS "idx_doc_types_active_sort" ON "doc_types" USING btree ("active", "sort_order")',
+  'CREATE INDEX IF NOT EXISTS "idx_doc_type_configs_doc_type" ON "doc_type_configs" USING btree ("doc_type_id")',
   'CREATE INDEX IF NOT EXISTS "idx_custom_orders_email_lower" ON "custom_orders" USING btree (LOWER("customer_email"))',
+  'CREATE INDEX IF NOT EXISTS "idx_custom_orders_doc_type" ON "custom_orders" USING btree ("doc_type_id")',
+  'CREATE INDEX IF NOT EXISTS "idx_custom_orders_deadline" ON "custom_orders" USING btree ("deadline_id")',
+  'CREATE INDEX IF NOT EXISTS "idx_fedapay_tx_order" ON "fedapay_transactions" USING btree ("order_id", "order_kind")',
+  'CREATE INDEX IF NOT EXISTS "idx_fedapay_tx_txid" ON "fedapay_transactions" USING btree ("tx_id")',
   'CREATE INDEX IF NOT EXISTS "idx_messages_email_lower" ON "messages" USING btree (LOWER("email"))',
   'CREATE INDEX IF NOT EXISTS "idx_notifications_email_lower" ON "notifications" USING btree (LOWER("user_email"))',
   'CREATE INDEX IF NOT EXISTS "idx_order_files_order" ON "order_files" USING btree ("order_id", "is_current")',
@@ -251,7 +300,13 @@ function ensureJsonDb(): DbSchema {
     try {
       const raw = fs.readFileSync(DB_FILE, 'utf-8');
       memoryDb = JSON.parse(raw);
+      if (!Array.isArray(memoryDb!.doc_type_configs) || memoryDb!.doc_type_configs.length === 0) {
+        const seed = createSeedData();
+        memoryDb!.doc_type_configs = seed.doc_type_configs;
+        jsonDirty = true;
+      }
       rebuildJsonIndexes(memoryDb!);
+      if (jsonDirty) flushJsonDbSync();
       return memoryDb!;
     } catch {
       // If corrupted, re-seed
@@ -333,6 +388,26 @@ function projectJsonRows(rows: any[], filters: Array<[string, string]>, omitSet:
   return matched;
 }
 
+async function ensurePgDocTypeConfigsBackfilled(): Promise<void> {
+  try {
+    const db = getDb();
+    const tbl = TABLE_REGISTRY.doc_type_configs;
+    const existing = await db.select({ id: tbl.id }).from(tbl).limit(1);
+    if (existing.length > 0) return;
+
+    const seed = createSeedData();
+    const rows = Array.isArray(seed.doc_type_configs) ? seed.doc_type_configs : [];
+    if (rows.length === 0) return;
+    const normalized = rows.map(row => pickTableColumns(tbl, row));
+    await db
+      .insert(tbl as any)
+      .values(normalized)
+      .onConflictDoNothing();
+  } catch {
+    // Non-fatal if doc_type_configs cannot be backfilled by a restricted DB role
+  }
+}
+
 async function ensurePgPerformanceIndexes(): Promise<void> {
   try {
     const pgPool = getPool();
@@ -350,6 +425,7 @@ async function ensurePgSeeded(): Promise<void> {
     pgSeedPromise = (async () => {
       const seeded = await seedPostgresIfEmpty();
       await ensurePgPerformanceIndexes();
+      await ensurePgDocTypeConfigsBackfilled();
       return seeded;
     })().catch(err => {
       pgSeedPromise = null;

@@ -62,6 +62,30 @@ export interface DocType {
   deleted?: boolean;
 }
 
+export interface DocTypeConfigRecord {
+  id: string;
+  doc_type_id: string;
+  doc_type_name?: string;
+  schema_version: number;
+  description?: string;
+  indicative_quote: boolean;
+  show_subject_field: boolean;
+  subject_label?: string;
+  subject_placeholder?: string;
+  show_page_count: boolean;
+  file_suggestions: string[];
+  levels: string[];
+  languages: string[];
+  formats: string[];
+  details: Array<Record<string, any>>;
+  sections: Array<Record<string, any>>;
+  extras: Array<Record<string, any>>;
+  pricing_rules: Array<Record<string, any>>;
+  created_at?: number;
+  updated_at?: number;
+  deleted?: boolean;
+}
+
 export interface Deadline {
   id: string;
   label: string;
@@ -98,15 +122,24 @@ export interface CustomOrder {
   customer_name: string;
   customer_email: string;
   phone: string;
+  doc_type_id?: string;
   doc_type: string;
   subject: string;
   level: string;
   language: string;
   pages: number;
+  deadline_id?: string;
   deadline: string;
   format: string;
   options: string[];
   instructions: string;
+  city?: string;
+  preferred_contact?: string;
+  indicative_quote?: boolean;
+  answers?: Record<string, any>;
+  sections_snapshot?: Array<Record<string, any>>;
+  applied_rules?: Array<{ id: string; label: string; amount: number }>;
+  status_history?: Array<{ status: string; at: number; by?: string; note?: string }>;
   estimated_price: number;
   status: string;
   payment_status?: string;

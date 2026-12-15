@@ -2,13 +2,14 @@ import crypto from 'node:crypto';
 import express, { type Express, type Request, type Response } from 'express';
 import { SITE_DEADLINES, SITE_DOC_TYPES } from '../src/data/configuratorData.ts';
 import {
+  buildSectionsSnapshot,
   calculateDynamicQuote,
   parseDocTypeConfigsMap,
   resolveDocTypeConfig,
   type QuestionnaireAnswers
 } from '../src/lib/customConfig.ts';
 import { computeOrderQuote, type RequestedOrderItem } from '../src/lib/pricing.ts';
-import type { Category, Deadline, DocType, Product, SettingItem } from '../src/types.ts';
+import type { Category, Deadline, DocType, DocTypeConfigRecord, Product, SettingItem } from '../src/types.ts';
 import { Db } from './db.ts';
 
 type FedaPayMode = 'sandbox' | 'live';
@@ -366,6 +367,20 @@ async function applyVerifiedTransactionToCustomOrder(
   if (nextPaymentStatus !== order.payment_status) patch.payment_status = nextPaymentStatus;
   if (nextCustomStatus !== order.status) patch.status = nextCustomStatus;
 
+  const existingHistory = Array.isArray(order.status_history) ? [...order.status_history] : [];
+  let historyChanged = false;
+  if (nextPaymentStatus === 'payée' && !wasPaid) {
+    existingHistory.push({ status: 'paiement confirmé', at: Date.now(), by: 'fedapay' });
+    historyChanged = true;
+  }
+  if (nextCustomStatus !== order.status) {
+    existingHistory.push({ status: nextCustomStatus, at: Date.now(), by: 'fedapay' });
+    historyChanged = true;
+  }
+  if (historyChanged) {
+    patch.status_history = existingHistory;
+  }
+
   if (Object.keys(patch).length > 0) {
     await Db.update('custom_orders', order.id, patch);
   }
@@ -649,7 +664,9 @@ export function registerFedaPayRoutes(app: Express): void {
       const existingOrderId = String(body.existing_order_id || '').trim();
       const customerName = String(body.customer_name || '').trim().slice(0, 120);
       const customerEmail = String(body.customer_email || '').trim().slice(0, 160);
-      const phone = String(body.phone || '').trim().slice(0, 40);
+      const customerPhone = String(body.phone || '').trim().slice(0, 40);
+      const city = String(body.city || '').trim().slice(0, 120);
+      const preferredContact = String(body.preferred_contact || '').trim().slice(0, 60);
       const docTypeId = String(body.doc_type_id || '').trim();
       const deadlineId = String(body.deadline_id || '').trim();
       const subject = String(body.subject || '').trim().slice(0, 300);
@@ -661,6 +678,7 @@ export function registerFedaPayRoutes(app: Express): void {
         body.answers && typeof body.answers === 'object' && !Array.isArray(body.answers)
           ? (body.answers as QuestionnaireAnswers)
           : {};
+      const phone = customerPhone;
       const rawRefFiles: unknown[] = Array.isArray(body.reference_files) ? body.reference_files.slice(0, 10) : [];
       const referenceFiles = rawRefFiles
         .map((item: unknown) => {
@@ -722,8 +740,9 @@ export function registerFedaPayRoutes(app: Express): void {
           return res.status(400).json({ error: 'Veuillez compléter les informations du document sur mesure.' });
         }
 
-        const [dbDocTypes, dbDeadlines, dbSettings] = await Promise.all([
+        const [dbDocTypes, dbDocTypeConfigs, dbDeadlines, dbSettings] = await Promise.all([
           Db.list('doc_types', { limit: 500 }) as Promise<DocType[]>,
+          Db.list('doc_type_configs', { limit: 500 }).catch(() => []) as Promise<DocTypeConfigRecord[]>,
           Db.list('deadlines', { limit: 500 }) as Promise<Deadline[]>,
           Db.list('settings', { limit: 2000 }) as Promise<SettingItem[]>
         ]);
@@ -735,7 +754,7 @@ export function registerFedaPayRoutes(app: Express): void {
           return res.status(400).json({ error: 'Type de document invalide.' });
         }
 
-        const docConfigsMap = parseDocTypeConfigsMap(dbSettings);
+        const docConfigsMap = parseDocTypeConfigsMap(dbSettings, dbDocTypeConfigs);
         const docConfig = resolveDocTypeConfig(docType.id, docConfigsMap, docType.name);
         const finalSubject = subject || (docConfig.showSubjectField === false ? docType.name : '');
         if (!finalSubject) {
@@ -745,7 +764,7 @@ export function registerFedaPayRoutes(app: Express): void {
         const deadline =
           deadlinesPool.find(d => !d.deleted && d.active !== false && d.id === deadlineId) ||
           deadlinesPool.find(d => !d.deleted && d.active !== false) ||
-          { label: 'Standard', fee_percent: 0, fee_fixed: 0 };
+          { id: '', label: 'Standard', fee_percent: 0, fee_fixed: 0 };
 
         const minPages = Math.max(1, Number(docType.min_pages) || 1);
         const maxPages = Math.max(minPages, Number(docType.max_pages) || 150);
@@ -770,6 +789,14 @@ export function registerFedaPayRoutes(app: Express): void {
           return res.status(400).json({ error: 'Montant de commande sur mesure invalide.' });
         }
 
+        const computedSections = buildSectionsSnapshot(docConfig, answers);
+        const sectionsSnapshot =
+          computedSections.length > 0
+            ? computedSections
+            : Array.isArray(body.sections_snapshot)
+              ? body.sections_snapshot
+              : [];
+
         totalAmount = quote.total;
         const orderNumber = `WM-SM-${new Date().getFullYear()}-${crypto.randomInt(1000, 10000)}`;
         order = await Db.create('custom_orders', {
@@ -777,15 +804,24 @@ export function registerFedaPayRoutes(app: Express): void {
           customer_name: customerName,
           customer_email: customerEmail,
           phone,
+          doc_type_id: docType.id,
           doc_type: docType.name,
           subject: finalSubject,
           level,
           language,
           pages: clampedPages,
+          deadline_id: String((deadline as any).id || deadlineId || ''),
           deadline: deadline.label,
           format,
           options: validExtras,
           instructions,
+          city,
+          preferred_contact: preferredContact,
+          indicative_quote: Boolean(docConfig.indicativeQuote),
+          answers,
+          sections_snapshot: sectionsSnapshot,
+          applied_rules: quote.appliedRules,
+          status_history: [{ status: 'en attente de paiement', at: Date.now(), by: customerEmail }],
           estimated_price: totalAmount,
           status: 'en attente de paiement',
           payment_status: 'en attente',

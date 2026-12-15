@@ -97,6 +97,34 @@ export const docTypes = pgTable(
   t => [index('idx_doc_types_active_sort').on(t.active, t.sort_order)]
 );
 
+export const docTypeConfigs = pgTable(
+  'doc_type_configs',
+  {
+    id: text('id').primaryKey(),
+    doc_type_id: text('doc_type_id').notNull(),
+    doc_type_name: text('doc_type_name').default(''),
+    schema_version: integer('schema_version').notNull().default(2),
+    description: text('description').default(''),
+    indicative_quote: boolean('indicative_quote').notNull().default(false),
+    show_subject_field: boolean('show_subject_field').notNull().default(true),
+    subject_label: text('subject_label').default(''),
+    subject_placeholder: text('subject_placeholder').default(''),
+    show_page_count: boolean('show_page_count').notNull().default(true),
+    file_suggestions: jsonb('file_suggestions').$type<string[]>().notNull().default([]),
+    levels: jsonb('levels').$type<string[]>().notNull().default([]),
+    languages: jsonb('languages').$type<string[]>().notNull().default([]),
+    formats: jsonb('formats').$type<string[]>().notNull().default([]),
+    details: jsonb('details').$type<Record<string, any>[]>().notNull().default([]),
+    sections: jsonb('sections').$type<Record<string, any>[]>().notNull().default([]),
+    extras: jsonb('extras').$type<Record<string, any>[]>().notNull().default([]),
+    pricing_rules: jsonb('pricing_rules').$type<Record<string, any>[]>().notNull().default([]),
+    created_at: bigint('created_at', { mode: 'number' }),
+    updated_at: bigint('updated_at', { mode: 'number' }),
+    deleted: boolean('deleted').default(false),
+  },
+  t => [index('idx_doc_type_configs_doc_type').on(t.doc_type_id)]
+);
+
 export const deadlines = pgTable(
   'deadlines',
   {
@@ -150,15 +178,24 @@ export const customOrders = pgTable(
     customer_name: text('customer_name').notNull(),
     customer_email: text('customer_email').notNull(),
     phone: text('phone').notNull(),
+    doc_type_id: text('doc_type_id').default(''),
     doc_type: text('doc_type').notNull(),
     subject: text('subject').notNull(),
     level: text('level').notNull(),
     language: text('language').notNull().default('Français'),
     pages: integer('pages').notNull().default(1),
+    deadline_id: text('deadline_id').default(''),
     deadline: text('deadline').notNull(),
     format: text('format').notNull().default('PDF + Word'),
     options: jsonb('options').$type<string[]>().notNull().default([]),
     instructions: text('instructions').notNull().default(''),
+    city: text('city').default(''),
+    preferred_contact: text('preferred_contact').default(''),
+    indicative_quote: boolean('indicative_quote').default(false),
+    answers: jsonb('answers').$type<Record<string, any>>().notNull().default({}),
+    sections_snapshot: jsonb('sections_snapshot').$type<Record<string, any>[]>().notNull().default([]),
+    applied_rules: jsonb('applied_rules').$type<Record<string, any>[]>().notNull().default([]),
+    status_history: jsonb('status_history').$type<Record<string, any>[]>().notNull().default([]),
     estimated_price: integer('estimated_price').notNull().default(0),
     status: text('status').notNull().default('reçue'),
     payment_status: text('payment_status').default(''),
@@ -174,6 +211,8 @@ export const customOrders = pgTable(
     index('idx_custom_orders_number').on(t.order_number),
     index('idx_custom_orders_email').on(t.customer_email),
     index('idx_custom_orders_status').on(t.status),
+    index('idx_custom_orders_doc_type').on(t.doc_type_id),
+    index('idx_custom_orders_deadline').on(t.deadline_id),
   ]
 );
 
@@ -427,10 +466,31 @@ export const siteVisits = pgTable(
   ]
 );
 
+export const fedapayTransactions = pgTable(
+  'fedapay_transactions',
+  {
+    id: text('id').primaryKey(),
+    order_id: text('order_id').notNull(),
+    order_kind: text('order_kind').notNull(),
+    order_number: text('order_number').default(''),
+    tx_id: text('tx_id').default(''),
+    amount: integer('amount').notNull().default(0),
+    payment_method: text('payment_method').default(''),
+    payment_status: text('payment_status').default('en attente'),
+    created_at: bigint('created_at', { mode: 'number' }),
+    updated_at: bigint('updated_at', { mode: 'number' }),
+  },
+  t => [
+    index('idx_fedapay_tx_order').on(t.order_id, t.order_kind),
+    index('idx_fedapay_tx_txid').on(t.tx_id),
+  ]
+);
+
 export const TABLE_REGISTRY = {
   products,
   categories,
   doc_types: docTypes,
+  doc_type_configs: docTypeConfigs,
   deadlines,
   orders,
   custom_orders: customOrders,

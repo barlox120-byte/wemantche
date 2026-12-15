@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { buildDefaultDocTypeConfig, docTypeConfigToRecord } from '../src/lib/customConfig.ts';
 
 function hashPassword(password: string): string {
   return crypto.createHash('sha256').update('wemantche::' + password).digest('hex');
@@ -72,6 +73,13 @@ export function createSeedData(): Record<string, any[]> {
     { id: 'dt-mise-en-forme', name: 'Mise en forme', icon: 'fa-wand-magic-sparkles', fixed_price: 12000, page_threshold: 20, extra_page_fee: 400, min_pages: 1, max_pages: 250, sort_order: 15, active: true },
     { id: 'dt-expose-livre', name: 'Exposé (Livre / Œuvre)', icon: 'fa-book-open', fixed_price: 10000, page_threshold: 15, extra_page_fee: 500, min_pages: 1, max_pages: 30, sort_order: 16, active: true }
   ];
+
+  const doc_type_configs = doc_types.map(dt => ({
+    ...docTypeConfigToRecord(dt.id, buildDefaultDocTypeConfig(dt.id, dt.name), dt.name),
+    created_at: now,
+    updated_at: now,
+    deleted: false
+  }));
 
   const deadlines = [
     { id: 'dl-6h', label: '6 heures', icon: 'fa-bolt', fee_percent: 100, fee_fixed: 0, sort_order: 1, active: true },
@@ -642,6 +650,7 @@ export function createSeedData(): Record<string, any[]> {
     products,
     categories,
     doc_types,
+    doc_type_configs,
     deadlines,
     order_files: [],
     notifications,

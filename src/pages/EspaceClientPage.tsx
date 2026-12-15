@@ -925,13 +925,6 @@ export default function EspaceClientPage() {
             {/* Page Title & Primary Action */}
             <header className="dash-page-head">
               <div>
-                <div className="dash-breadcrumb">
-                  <Link to="/">Accueil</Link>
-                  <span aria-hidden="true">/</span>
-                  <span>Espace client</span>
-                  <span aria-hidden="true">/</span>
-                  <span>{activeNavItem.label}</span>
-                </div>
                 <h1>{activeNavItem.label}</h1>
                 <p className="dash-topbar-sub">{panelSubtitles[panel]}</p>
               </div>

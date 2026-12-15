@@ -1,6 +1,6 @@
 import { CUSTOM_EXTRAS_CATALOG } from '../data/configuratorData';
 import { getDefaultQuestionnaireTemplate } from '../data/questionnairesData';
-import type { CustomOrder, Deadline, DocType, SettingItem } from '../types';
+import type { CustomOrder, Deadline, DocType, DocTypeConfigRecord, SettingItem } from '../types';
 import { calculateConfiguratorQuote, type ConfiguratorQuote, type ExtraOptionSpec } from './metrics';
 
 export const SCHEMA_VERSION = 2;
@@ -508,54 +508,117 @@ function sanitizeExtras(value: unknown): ExtraOptionSpec[] {
   return out;
 }
 
+export function buildDocTypeConfigRecordId(docTypeId: string): string {
+  return `dtc-${String(docTypeId || '').trim()}`;
+}
+
+export function docTypeConfigToRecord(
+  docTypeId: string,
+  config: DocTypeCustomConfig,
+  docTypeName = ''
+): DocTypeConfigRecord {
+  const cleanId = String(docTypeId || '').trim();
+  return {
+    id: buildDocTypeConfigRecordId(cleanId),
+    doc_type_id: cleanId,
+    doc_type_name: String(docTypeName || '').trim(),
+    schema_version: config.schemaVersion ?? SCHEMA_VERSION,
+    description: config.description || '',
+    indicative_quote: Boolean(config.indicativeQuote),
+    show_subject_field: config.showSubjectField !== false,
+    subject_label: config.subjectLabel || '',
+    subject_placeholder: config.subjectPlaceholder || '',
+    show_page_count: config.showPageCount !== false,
+    file_suggestions: sanitizeStringArray(config.fileSuggestions || []),
+    levels: sanitizeStringArray(config.levels || []),
+    languages: sanitizeStringArray(config.languages || []),
+    formats: sanitizeStringArray(config.formats || []),
+    details: sanitizeDetails(config.details || []),
+    sections: sanitizeQuestionnaireSections(config.sections || []),
+    extras: sanitizeExtras(config.extras || []),
+    pricing_rules: sanitizePricingRules(config.pricingRules || [])
+  };
+}
+
+export function recordToDocTypeConfig(rec: DocTypeConfigRecord): Partial<DocTypeCustomConfig> {
+  const cfg: Partial<DocTypeCustomConfig> = {};
+  if (typeof rec.schema_version === 'number') cfg.schemaVersion = rec.schema_version;
+  if (typeof rec.description === 'string') cfg.description = rec.description.trim().slice(0, 400);
+  if (typeof rec.indicative_quote === 'boolean') cfg.indicativeQuote = rec.indicative_quote;
+  if (typeof rec.show_subject_field === 'boolean') cfg.showSubjectField = rec.show_subject_field;
+  if (typeof rec.subject_label === 'string') cfg.subjectLabel = rec.subject_label.trim().slice(0, 120);
+  if (typeof rec.subject_placeholder === 'string') cfg.subjectPlaceholder = rec.subject_placeholder.trim().slice(0, 180);
+  if (typeof rec.show_page_count === 'boolean') cfg.showPageCount = rec.show_page_count;
+  if (Array.isArray(rec.file_suggestions)) cfg.fileSuggestions = sanitizeStringArray(rec.file_suggestions);
+  if (Array.isArray(rec.levels)) cfg.levels = sanitizeStringArray(rec.levels);
+  if (Array.isArray(rec.languages)) cfg.languages = sanitizeStringArray(rec.languages);
+  if (Array.isArray(rec.formats)) cfg.formats = sanitizeStringArray(rec.formats);
+  if (Array.isArray(rec.details)) cfg.details = sanitizeDetails(rec.details);
+  if (Array.isArray(rec.sections)) cfg.sections = sanitizeQuestionnaireSections(rec.sections);
+  if (Array.isArray(rec.extras)) cfg.extras = sanitizeExtras(rec.extras);
+  if (Array.isArray(rec.pricing_rules)) cfg.pricingRules = sanitizePricingRules(rec.pricing_rules);
+  return cfg;
+}
+
 export function parseDocTypeConfigsMap(
-  source: SettingItem[] | string | Record<string, unknown> | null | undefined
+  source: SettingItem[] | string | Record<string, unknown> | null | undefined,
+  docTypeConfigRows?: DocTypeConfigRecord[] | null
 ): DocTypeConfigsMap {
   let parsed: unknown = null;
   if (Array.isArray(source)) {
     const found = source.find(s => !s.deleted && s.key === SUR_MESURE_DOC_CONFIGS_KEY);
-    if (!found || !found.value) return {};
-    try {
-      parsed = JSON.parse(found.value);
-    } catch {
-      return {};
+    if (found && found.value) {
+      try {
+        parsed = JSON.parse(found.value);
+      } catch {
+        parsed = null;
+      }
     }
   } else if (typeof source === 'string') {
-    if (!source.trim()) return {};
-    try {
-      parsed = JSON.parse(source);
-    } catch {
-      return {};
+    if (source.trim()) {
+      try {
+        parsed = JSON.parse(source);
+      } catch {
+        parsed = null;
+      }
     }
   } else if (source && typeof source === 'object') {
     parsed = source;
   }
 
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
-
   const out: DocTypeConfigsMap = {};
-  for (const [docTypeId, entry] of Object.entries(parsed as Record<string, unknown>)) {
-    const key = String(docTypeId || '').trim();
-    if (!key || !entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
-    const obj = entry as Record<string, unknown>;
-    const cfg: Partial<DocTypeCustomConfig> = {};
-    if (typeof obj.schemaVersion === 'number') cfg.schemaVersion = obj.schemaVersion;
-    if (typeof obj.description === 'string') cfg.description = obj.description.trim().slice(0, 400);
-    if (typeof obj.indicativeQuote === 'boolean') cfg.indicativeQuote = obj.indicativeQuote;
-    if (typeof obj.showSubjectField === 'boolean') cfg.showSubjectField = obj.showSubjectField;
-    if (typeof obj.subjectLabel === 'string') cfg.subjectLabel = obj.subjectLabel.trim().slice(0, 120);
-    if (typeof obj.subjectPlaceholder === 'string') cfg.subjectPlaceholder = obj.subjectPlaceholder.trim().slice(0, 180);
-    if (typeof obj.showPageCount === 'boolean') cfg.showPageCount = obj.showPageCount;
-    if (Array.isArray(obj.fileSuggestions)) cfg.fileSuggestions = sanitizeStringArray(obj.fileSuggestions);
-    if (Array.isArray(obj.levels)) cfg.levels = sanitizeStringArray(obj.levels);
-    if (Array.isArray(obj.languages)) cfg.languages = sanitizeStringArray(obj.languages);
-    if (Array.isArray(obj.formats)) cfg.formats = sanitizeStringArray(obj.formats);
-    if (Array.isArray(obj.details)) cfg.details = sanitizeDetails(obj.details);
-    if (Array.isArray(obj.sections)) cfg.sections = sanitizeQuestionnaireSections(obj.sections);
-    if (Array.isArray(obj.extras)) cfg.extras = sanitizeExtras(obj.extras);
-    if (Array.isArray(obj.pricingRules)) cfg.pricingRules = sanitizePricingRules(obj.pricingRules);
-    out[key] = cfg;
+  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+    for (const [docTypeId, entry] of Object.entries(parsed as Record<string, unknown>)) {
+      const key = String(docTypeId || '').trim();
+      if (!key || !entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+      const obj = entry as Record<string, unknown>;
+      const cfg: Partial<DocTypeCustomConfig> = {};
+      if (typeof obj.schemaVersion === 'number') cfg.schemaVersion = obj.schemaVersion;
+      if (typeof obj.description === 'string') cfg.description = obj.description.trim().slice(0, 400);
+      if (typeof obj.indicativeQuote === 'boolean') cfg.indicativeQuote = obj.indicativeQuote;
+      if (typeof obj.showSubjectField === 'boolean') cfg.showSubjectField = obj.showSubjectField;
+      if (typeof obj.subjectLabel === 'string') cfg.subjectLabel = obj.subjectLabel.trim().slice(0, 120);
+      if (typeof obj.subjectPlaceholder === 'string') cfg.subjectPlaceholder = obj.subjectPlaceholder.trim().slice(0, 180);
+      if (typeof obj.showPageCount === 'boolean') cfg.showPageCount = obj.showPageCount;
+      if (Array.isArray(obj.fileSuggestions)) cfg.fileSuggestions = sanitizeStringArray(obj.fileSuggestions);
+      if (Array.isArray(obj.levels)) cfg.levels = sanitizeStringArray(obj.levels);
+      if (Array.isArray(obj.languages)) cfg.languages = sanitizeStringArray(obj.languages);
+      if (Array.isArray(obj.formats)) cfg.formats = sanitizeStringArray(obj.formats);
+      if (Array.isArray(obj.details)) cfg.details = sanitizeDetails(obj.details);
+      if (Array.isArray(obj.sections)) cfg.sections = sanitizeQuestionnaireSections(obj.sections);
+      if (Array.isArray(obj.extras)) cfg.extras = sanitizeExtras(obj.extras);
+      if (Array.isArray(obj.pricingRules)) cfg.pricingRules = sanitizePricingRules(obj.pricingRules);
+      out[key] = cfg;
+    }
   }
+
+  if (Array.isArray(docTypeConfigRows)) {
+    for (const row of docTypeConfigRows) {
+      if (!row || row.deleted || !row.doc_type_id) continue;
+      out[String(row.doc_type_id).trim()] = recordToDocTypeConfig(row);
+    }
+  }
+
   return out;
 }
 
@@ -918,58 +981,101 @@ export function serializeCustomOrderInstructions(
 }
 
 export function parseCustomOrderMeta(
-  orderOrInstructions: Pick<CustomOrder, 'instructions'> | string | null | undefined
+  orderOrInstructions:
+    | (Pick<CustomOrder, 'instructions'> &
+        Partial<
+          Pick<
+            CustomOrder,
+            | 'city'
+            | 'preferred_contact'
+            | 'indicative_quote'
+            | 'answers'
+            | 'sections_snapshot'
+            | 'applied_rules'
+            | 'status_history'
+          >
+        >)
+    | string
+    | null
+    | undefined
 ): {
   meta: CustomOrderMetadata | null;
   consignes: string;
   readableText: string;
 } {
+  const orderObj =
+    orderOrInstructions && typeof orderOrInstructions === 'object' ? orderOrInstructions : null;
   const raw =
     typeof orderOrInstructions === 'string'
       ? orderOrInstructions
       : String(orderOrInstructions?.instructions || '');
 
   const startIdx = raw.lastIndexOf(META_MARKER_START);
-  if (startIdx === -1) {
-    return {
-      meta: null,
-      consignes: raw.trim(),
-      readableText: raw.trim()
-    };
+  let parsedMeta: CustomOrderMetadata | null = null;
+  let before = raw.trim();
+  let consignes = raw.trim();
+
+  if (startIdx !== -1) {
+    const endIdx = raw.indexOf(META_MARKER_END, startIdx + META_MARKER_START.length);
+    if (endIdx === -1) {
+      before = raw.slice(0, startIdx).trim();
+      consignes = before;
+    } else {
+      before = raw.slice(0, startIdx).trim();
+      const jsonStr = raw
+        .slice(startIdx + META_MARKER_START.length, endIdx)
+        .replace(/--&gt;/g, '-->');
+      try {
+        parsedMeta = JSON.parse(jsonStr) as CustomOrderMetadata;
+        consignes =
+          parsedMeta.consignes !== undefined ? String(parsedMeta.consignes || '').trim() : before;
+      } catch {
+        parsedMeta = null;
+        consignes = before;
+      }
+    }
   }
 
-  const endIdx = raw.indexOf(META_MARKER_END, startIdx + META_MARKER_START.length);
-  if (endIdx === -1) {
-    return {
-      meta: null,
-      consignes: raw.slice(0, startIdx).trim(),
-      readableText: raw.slice(0, startIdx).trim()
-    };
+  if (orderObj) {
+    const hasSqlFields =
+      Boolean(orderObj.city) ||
+      Boolean(orderObj.preferred_contact) ||
+      typeof orderObj.indicative_quote === 'boolean' ||
+      (orderObj.answers && Object.keys(orderObj.answers).length > 0) ||
+      (Array.isArray(orderObj.sections_snapshot) && orderObj.sections_snapshot.length > 0) ||
+      (Array.isArray(orderObj.applied_rules) && orderObj.applied_rules.length > 0) ||
+      (Array.isArray(orderObj.status_history) && orderObj.status_history.length > 0);
+
+    if (hasSqlFields) {
+      parsedMeta = {
+        schemaVersion: parsedMeta?.schemaVersion || SCHEMA_VERSION,
+        ...(parsedMeta || {}),
+        ...(orderObj.city ? { city: orderObj.city } : {}),
+        ...(orderObj.preferred_contact ? { preferredContact: orderObj.preferred_contact } : {}),
+        ...(typeof orderObj.indicative_quote === 'boolean'
+          ? { indicativeQuote: orderObj.indicative_quote }
+          : {}),
+        ...(orderObj.answers && Object.keys(orderObj.answers).length > 0
+          ? { answers: orderObj.answers as QuestionnaireAnswers }
+          : {}),
+        ...(Array.isArray(orderObj.sections_snapshot) && orderObj.sections_snapshot.length > 0
+          ? { sectionsSnapshot: orderObj.sections_snapshot as CustomOrderSectionSnapshot[] }
+          : {}),
+        ...(Array.isArray(orderObj.applied_rules) && orderObj.applied_rules.length > 0
+          ? { appliedRules: orderObj.applied_rules }
+          : {}),
+        ...(Array.isArray(orderObj.status_history) && orderObj.status_history.length > 0
+          ? { statusHistory: orderObj.status_history }
+          : {})
+      };
+    }
   }
 
-  const before = raw.slice(0, startIdx).trim();
-  const jsonStr = raw
-    .slice(startIdx + META_MARKER_START.length, endIdx)
-    .replace(/--&gt;/g, '-->');
-
-  try {
-    const parsed = JSON.parse(jsonStr) as CustomOrderMetadata;
-    const consignes =
-      parsed.consignes !== undefined
-        ? String(parsed.consignes || '').trim()
-        : before;
-    return {
-      meta: parsed,
-      consignes,
-      readableText: before
-    };
-  } catch {
-    return {
-      meta: null,
-      consignes: before,
-      readableText: before
-    };
-  }
+  return {
+    meta: parsedMeta,
+    consignes,
+    readableText: before
+  };
 }
 
 export function getCustomOrderStatusMeta(status: string): {

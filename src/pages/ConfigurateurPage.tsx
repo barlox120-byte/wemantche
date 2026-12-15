@@ -21,7 +21,7 @@ import {
 } from '../lib/customConfig';
 import { FileKit } from '../lib/files';
 import { CUSTOM_EXTRAS_CATALOG, SITE_DEADLINES, SITE_DOC_TYPES } from '../data/configuratorData';
-import type { Deadline, DocType, SettingItem } from '../types';
+import type { Deadline, DocType, DocTypeConfigRecord, SettingItem } from '../types';
 
 const CUSTOM_DRAFT_KEY = 'wm_custom_draft';
 const MAX_REFERENCE_FILES = 10;
@@ -121,6 +121,7 @@ export default function ConfigurateurPage() {
   const initialDraft = useMemo(() => (requestedTypeId ? null : readCustomDraft()), [requestedTypeId]);
 
   const [docTypes, setDocTypes] = useState<DocType[]>(SITE_DOC_TYPES);
+  const [docTypeConfigs, setDocTypeConfigs] = useState<DocTypeConfigRecord[]>([]);
   const [deadlines, setDeadlines] = useState<Deadline[]>(SITE_DEADLINES);
   const [settings, setSettings] = useState<SettingItem[]>([]);
   const [step, setStep] = useState(() =>
@@ -221,13 +222,22 @@ export default function ConfigurateurPage() {
       setSettings((stRes.data || []).filter(s => !s.deleted));
     };
 
+    const applyDocTypeConfigs = (dtcRes: { data: DocTypeConfigRecord[] }) => {
+      if (cancelled) return;
+      setDocTypeConfigs((dtcRes.data || []).filter(c => !c.deleted));
+    };
+
     Promise.all([
       API.list<DocType>('doc_types', { limit: 2000 }, { onRevalidate: applyDocTypes }),
+      API.list<DocTypeConfigRecord>('doc_type_configs', { limit: 500 }, { onRevalidate: applyDocTypeConfigs }).catch(
+        () => ({ data: [] as DocTypeConfigRecord[] })
+      ),
       API.list<Deadline>('deadlines', { limit: 2000 }, { onRevalidate: applyDeadlines }),
       API.list<SettingItem>('settings', { limit: 2000 }, { onRevalidate: applySettings })
     ])
-      .then(([dtRes, dlRes, stRes]) => {
+      .then(([dtRes, dtcRes, dlRes, stRes]) => {
         applyDocTypes(dtRes);
+        applyDocTypeConfigs(dtcRes);
         applyDeadlines(dlRes);
         applySettings(stRes);
       })
@@ -258,7 +268,10 @@ export default function ConfigurateurPage() {
     }
   }, [requestedTypeId, docTypes]);
 
-  const docTypeConfigsMap = useMemo(() => parseDocTypeConfigsMap(settings), [settings]);
+  const docTypeConfigsMap = useMemo(
+    () => parseDocTypeConfigsMap(settings, docTypeConfigs),
+    [settings, docTypeConfigs]
+  );
 
   const activeDocConfig = useMemo(
     () =>
@@ -579,6 +592,8 @@ export default function ConfigurateurPage() {
           customer_name: name.trim(),
           customer_email: email.trim(),
           phone: phone.trim(),
+          city: city.trim(),
+          preferred_contact: preferredContact,
           doc_type_id: selectedDocType.id,
           deadline_id: activeDeadline.id || '',
           pages: effectivePages,
@@ -589,6 +604,8 @@ export default function ConfigurateurPage() {
           instructions: fullInstructions,
           extras,
           answers: combinedAnswers,
+          sections_snapshot: sectionsSnapshot,
+          applied_rules: pricing.appliedRules,
           reference_files: referenceFiles,
           payment_method: selectedPM
         })

@@ -36,8 +36,10 @@ import { API, fmtPrice, slugify } from '../lib/api';
 import { Auth } from '../lib/auth';
 import {
   buildDefaultDocTypeConfig,
+  buildDocTypeConfigRecordId,
   CUSTOM_ORDER_STATUS_OPTIONS,
   DOC_TYPE_ICON_CHOICES,
+  docTypeConfigToRecord,
   parseCustomOrderMeta,
   parseDocTypeConfigsMap,
   resolveDocTypeConfig,
@@ -62,6 +64,7 @@ import type {
   CustomOrder,
   Deadline,
   DocType,
+  DocTypeConfigRecord,
   Message,
   MessageReply,
   NotificationItem,
@@ -443,6 +446,7 @@ export default function AdminPage() {
   const [blogPosts, setBlogPosts] = useState<BlogPost[]>([]);
   const [testimonials, setTestimonials] = useState<Testimonial[]>([]);
   const [docTypes, setDocTypes] = useState<DocType[]>([]);
+  const [docTypeConfigs, setDocTypeConfigs] = useState<DocTypeConfigRecord[]>([]);
   const [deadlines, setDeadlines] = useState<Deadline[]>([]);
   const [orderFiles, setOrderFiles] = useState<OrderFile[]>([]);
   const [settings, setSettings] = useState<SettingItem[]>([]);
@@ -737,7 +741,7 @@ export default function AdminPage() {
       }
       try {
         const listOpts = { force: manual || silent };
-        const [p, c, o, co, r, m, b, t, dt, dl, of_, st, us, pfl, mr, nt, lg, sv] = await Promise.all([
+        const [p, c, o, co, r, m, b, t, dt, dtc, dl, of_, st, us, pfl, mr, nt, lg, sv] = await Promise.all([
           API.list<Product>('products', { limit: 2000 }, listOpts),
           API.list<Category>('categories', { limit: 2000 }, listOpts),
           API.list<Order>('orders', { limit: 2000 }, listOpts),
@@ -747,6 +751,9 @@ export default function AdminPage() {
           API.list<BlogPost>('blog_posts', { limit: 2000 }, listOpts),
           API.list<Testimonial>('testimonials', { limit: 2000 }, listOpts),
           API.list<DocType>('doc_types', { limit: 2000 }, listOpts),
+          API.list<DocTypeConfigRecord>('doc_type_configs', { limit: 2000 }, listOpts).catch(() => ({
+            data: [] as DocTypeConfigRecord[]
+          })),
           API.list<Deadline>('deadlines', { limit: 2000 }, listOpts),
           API.list<OrderFile>('order_files', { limit: 2000 }, listOpts),
           API.list<SettingItem>('settings', { limit: 2000 }, listOpts),
@@ -792,6 +799,7 @@ export default function AdminPage() {
           keep(dt).sort((a, b2) => (a.sort_order || 0) - (b2.sort_order || 0)),
           setDocTypes
         );
+        commitIfChanged('doc_type_configs', keep(dtc), setDocTypeConfigs);
         commitIfChanged(
           'deadlines',
           keep(dl).sort((a, b2) => (a.sort_order || 0) - (b2.sort_order || 0)),
@@ -1399,28 +1407,44 @@ export default function AdminPage() {
     );
   };
 
-  const docTypeConfigsMap = useMemo(() => parseDocTypeConfigsMap(settings), [settings]);
+  const docTypeConfigsMap = useMemo(
+    () => parseDocTypeConfigsMap(settings, docTypeConfigs),
+    [settings, docTypeConfigs]
+  );
 
   const saveDocTypeConfigsMap = useCallback(
     async (nextMap: Record<string, Partial<DocTypeCustomConfig>>) => {
-      const serialized = JSON.stringify(nextMap);
       const existing = settings.find(x => x.key === SUR_MESURE_DOC_CONFIGS_KEY);
-      if (existing) {
-        await API.update('settings', existing.id, { value: serialized });
-        setSettings(prev => prev.map(x => (x.id === existing.id ? { ...x, value: serialized } : x)));
-      } else {
-        const created = await API.create<SettingItem>('settings', {
-          key: SUR_MESURE_DOC_CONFIGS_KEY,
-          value: serialized,
-          label: 'Détails et options par type de document (sur mesure)'
-        });
-        setSettings(prev => [...prev, created]);
-      }
+      if (!existing) return;
+      const serialized = JSON.stringify(nextMap);
+      await API.update('settings', existing.id, { value: serialized });
+      setSettings(prev => prev.map(x => (x.id === existing.id ? { ...x, value: serialized } : x)));
     },
     [settings]
   );
 
+  const saveDocTypeConfigRow = useCallback(
+    async (docTypeId: string, nextConfig: DocTypeCustomConfig, docTypeName = '') => {
+      const record = docTypeConfigToRecord(docTypeId, nextConfig, docTypeName);
+      const existing = docTypeConfigs.find(
+        c => !c.deleted && (c.doc_type_id === docTypeId || c.id === record.id)
+      );
+      if (existing) {
+        const updated = await API.update<DocTypeConfigRecord>('doc_type_configs', existing.id, record);
+        setDocTypeConfigs(prev => prev.map(c => (c.id === existing.id ? { ...c, ...record, ...updated } : c)));
+      } else {
+        const created = await API.create<DocTypeConfigRecord>('doc_type_configs', {
+          ...record,
+          id: buildDocTypeConfigRecordId(docTypeId)
+        });
+        setDocTypeConfigs(prev => [...prev.filter(c => c.id !== created.id), created]);
+      }
+    },
+    [docTypeConfigs]
+  );
+
   const handleSaveDocTypeConfig = async (docType: DocType, nextConfig: DocTypeCustomConfig) => {
+    await saveDocTypeConfigRow(docType.id, nextConfig, docType.name);
     const nextMap = {
       ...docTypeConfigsMap,
       [docType.id]: nextConfig
@@ -1442,6 +1466,15 @@ export default function AdminPage() {
     try {
       await API.update('doc_types', id, data);
       setDocTypes(prev => prev.map(d => (d.id === id ? { ...d, ...data } : d)));
+      if (data.name) {
+        const cfgRow = docTypeConfigs.find(c => !c.deleted && c.doc_type_id === id);
+        if (cfgRow) {
+          API.update('doc_type_configs', cfgRow.id, { doc_type_name: data.name }).catch(() => {});
+          setDocTypeConfigs(prev =>
+            prev.map(c => (c.id === cfgRow.id ? { ...c, doc_type_name: data.name } : c))
+          );
+        }
+      }
       const target = docTypes.find(d => d.id === id);
       logAction('Modification tarif', id, `${target?.name || id} (${data.fixed_price ?? 0} FCFA)`);
       toast('Tarif mis à jour.');
@@ -1483,6 +1516,7 @@ export default function AdminPage() {
         active: true
       });
       const starterConfig = buildDefaultDocTypeConfig(created.id, created.name);
+      await saveDocTypeConfigRow(created.id, starterConfig, created.name);
       const nextMap = { ...docTypeConfigsMap, [created.id]: starterConfig };
       await saveDocTypeConfigsMap(nextMap);
 
@@ -1501,6 +1535,11 @@ export default function AdminPage() {
       try {
         await API.remove('doc_types', docType.id);
         setDocTypes(prev => prev.filter(d => d.id !== docType.id));
+        const cfgRow = docTypeConfigs.find(c => !c.deleted && c.doc_type_id === docType.id);
+        if (cfgRow) {
+          await API.remove('doc_type_configs', cfgRow.id).catch(() => {});
+          setDocTypeConfigs(prev => prev.filter(c => c.id !== cfgRow.id));
+        }
         if (docTypeConfigsMap[docType.id]) {
           const nextMap = { ...docTypeConfigsMap };
           delete nextMap[docType.id];
@@ -1546,20 +1585,30 @@ export default function AdminPage() {
         (a, b) => (a.sort_order || 0) - (b.sort_order || 0)
       );
       const nextMap = { ...docTypeConfigsMap };
+      const existingSqlConfigIds = new Set(docTypeConfigs.filter(c => !c.deleted).map(c => c.doc_type_id));
       let configsUpdated = 0;
       for (const dt of allTypes) {
         const currentCfg = nextMap[dt.id];
-        if (!currentCfg || (currentCfg.schemaVersion || 0) < SCHEMA_VERSION || !currentCfg.sections?.length) {
+        const needsConfigUpgrade =
+          !currentCfg ||
+          (currentCfg.schemaVersion || 0) < SCHEMA_VERSION ||
+          !currentCfg.sections?.length ||
+          !existingSqlConfigIds.has(dt.id);
+        if (needsConfigUpgrade) {
           const defCfg = buildDefaultDocTypeConfig(dt.id, dt.name);
-          nextMap[dt.id] = {
+          const mergedCfg: DocTypeCustomConfig = {
             ...defCfg,
             ...(currentCfg?.levels?.length ? { levels: currentCfg.levels } : {}),
             ...(currentCfg?.languages?.length ? { languages: currentCfg.languages } : {}),
             ...(currentCfg?.formats?.length ? { formats: currentCfg.formats } : {}),
             ...(currentCfg?.extras?.length ? { extras: currentCfg.extras } : {}),
             ...(currentCfg?.details?.length ? { details: currentCfg.details } : {}),
+            ...(currentCfg?.sections?.length ? { sections: currentCfg.sections } : {}),
+            ...(currentCfg?.pricingRules?.length ? { pricingRules: currentCfg.pricingRules } : {}),
             schemaVersion: SCHEMA_VERSION
           };
+          nextMap[dt.id] = mergedCfg;
+          await saveDocTypeConfigRow(dt.id, mergedCfg, dt.name);
           configsUpdated++;
         }
       }
@@ -1688,9 +1737,17 @@ export default function AdminPage() {
 
   const handleCustomStatusChange = async (id: string, status: string) => {
     try {
-      await API.update('custom_orders', id, { status });
-      setCustomOrders(prev => prev.map(o => (o.id === id ? { ...o, status } : o)));
       const co = customOrders.find(o => o.id === id);
+      const s = Auth.session();
+      const prevHistory = Array.isArray(co?.status_history) ? co.status_history : [];
+      const nextHistory =
+        co && status !== co.status
+          ? [...prevHistory, { status, at: Date.now(), by: s?.email || 'admin' }]
+          : prevHistory;
+      await API.update('custom_orders', id, { status, status_history: nextHistory });
+      setCustomOrders(prev =>
+        prev.map(o => (o.id === id ? { ...o, status, status_history: nextHistory } : o))
+      );
       logAction('Changement statut sur mesure', id, `${co?.order_number || id} → ${status}`);
       if (co?.customer_email) {
         Notify.send(
@@ -1964,24 +2021,15 @@ export default function AdminPage() {
         <div className="adm-main">
           {/* Sticky Top Command Bar */}
           <header className="adm-topbar">
-            <div className="adm-topbar-left">
-              <button
-                type="button"
-                className="adm-mobile-menu-btn"
-                aria-label="Ouvrir le menu d'administration"
-                onClick={() => setMobileNavOpen(true)}
-              >
-                <i className="fa-solid fa-bars" />
-                {unreadAdminNotifs + unreadMessagesCount > 0 && <span className="dash-menu-dot" aria-hidden="true" />}
-              </button>
-              <nav className="adm-breadcrumb" aria-label="Fil d'Ariane">
-                <Link to="/">Site</Link>
-                <span aria-hidden="true">/</span>
-                <span>Administration</span>
-                <span aria-hidden="true">/</span>
-                <strong>{activeNavItem.label}</strong>
-              </nav>
-            </div>
+            <button
+              type="button"
+              className="adm-mobile-menu-btn"
+              aria-label="Ouvrir le menu d'administration"
+              onClick={() => setMobileNavOpen(true)}
+            >
+              <i className="fa-solid fa-bars" />
+              {unreadAdminNotifs + unreadMessagesCount > 0 && <span className="dash-menu-dot" aria-hidden="true" />}
+            </button>
 
             <div className="adm-topbar-search">
               <i className="fa-solid fa-magnifying-glass" />
@@ -4715,8 +4763,17 @@ export default function AdminPage() {
         onClose={() => setDeliveryOrder(null)}
         onOrderFilesChange={setOrderFiles}
         onOrderStatusUpdated={(orderId, status) => {
-          setCustomOrders(prev => prev.map(o => (o.id === orderId ? { ...o, status } : o)));
-          setDeliveryOrder(prev => (prev && prev.id === orderId ? { ...prev, status } : prev));
+          const appendHistory = (o: CustomOrder) => {
+            const cur = Array.isArray(o.status_history) ? o.status_history : [];
+            if (o.status === status) return cur;
+            return [...cur, { status, at: Date.now(), by: session?.email || 'admin' }];
+          };
+          setCustomOrders(prev =>
+            prev.map(o => (o.id === orderId ? { ...o, status, status_history: appendHistory(o) } : o))
+          );
+          setDeliveryOrder(prev =>
+            prev && prev.id === orderId ? { ...prev, status, status_history: appendHistory(prev) } : prev
+          );
         }}
         toast={toast}
         logAction={logAction}

@@ -5,10 +5,12 @@ import {
   buildDefaultDocTypeConfig,
   buildSectionsSnapshot,
   calculateDynamicQuote,
+  docTypeConfigToRecord,
   getVisibleFields,
   getVisibleSections,
   parseCustomOrderMeta,
   parseDocTypeConfigsMap,
+  recordToDocTypeConfig,
   resolveDocTypeConfig,
   serializeCustomOrderInstructions,
   SUR_MESURE_DOC_CONFIGS_KEY,
@@ -177,4 +179,72 @@ test('custom per-doc-type extras integrate cleanly with calculateConfiguratorQuo
   assert.ok(quote);
   assert.equal(quote.extrasFee, 12000);
   assert.equal(quote.total, 77000);
+});
+
+test('doc_type_configs SQL rows round-trip and override legacy settings JSON', () => {
+  const defaultMemoire = buildDefaultDocTypeConfig('dt-memoire', 'Mémoire');
+  const customizedMemoire = {
+    ...defaultMemoire,
+    description: 'Configuration SQL dédiée aux mémoires',
+    indicativeQuote: true,
+    levels: ['Master', 'Doctorat']
+  };
+  const sqlRecord = docTypeConfigToRecord('dt-memoire', customizedMemoire, 'Mémoire');
+  assert.equal(sqlRecord.id, 'dtc-dt-memoire');
+  assert.equal(sqlRecord.doc_type_id, 'dt-memoire');
+  assert.equal(sqlRecord.indicative_quote, true);
+
+  const partial = recordToDocTypeConfig(sqlRecord);
+  assert.equal(partial.description, 'Configuration SQL dédiée aux mémoires');
+  assert.deepEqual(partial.levels, ['Master', 'Doctorat']);
+
+  const map = parseDocTypeConfigsMap(
+    [
+      {
+        id: 'st-legacy',
+        key: SUR_MESURE_DOC_CONFIGS_KEY,
+        value: JSON.stringify({
+          'dt-memoire': {
+            description: 'Ancienne configuration settings',
+            levels: ['Licence']
+          }
+        })
+      }
+    ],
+    [sqlRecord]
+  );
+
+  const resolved = resolveDocTypeConfig('dt-memoire', map, 'Mémoire');
+  assert.equal(resolved.description, 'Configuration SQL dédiée aux mémoires');
+  assert.equal(resolved.indicativeQuote, true);
+  assert.deepEqual(resolved.levels, ['Master', 'Doctorat']);
+});
+
+test('parseCustomOrderMeta hydrates structured SQL columns even without HTML meta marker', () => {
+  const parsed = parseCustomOrderMeta({
+    instructions: 'Merci de livrer en PDF et Word.',
+    city: 'Parakou',
+    preferred_contact: 'Téléphone',
+    indicative_quote: true,
+    answers: { classe_filiere: 'Licence 3', matiere: 'Économie' },
+    sections_snapshot: [
+      {
+        sectionId: 'sec-general',
+        title: 'Informations générales',
+        items: [{ fieldId: 'matiere', label: 'Matière', displayValue: 'Économie' }]
+      }
+    ],
+    applied_rules: [{ id: 'rule-1', label: 'Analyse statistique', amount: 15000 }],
+    status_history: [{ status: 'reçue', at: 1700000000000, by: 'client' }]
+  });
+
+  assert.ok(parsed.meta);
+  assert.equal(parsed.consignes, 'Merci de livrer en PDF et Word.');
+  assert.equal(parsed.meta.city, 'Parakou');
+  assert.equal(parsed.meta.preferredContact, 'Téléphone');
+  assert.equal(parsed.meta.indicativeQuote, true);
+  assert.equal(parsed.meta.answers?.matiere, 'Économie');
+  assert.equal(parsed.meta.sectionsSnapshot?.[0].items[0].displayValue, 'Économie');
+  assert.equal(parsed.meta.appliedRules?.[0].amount, 15000);
+  assert.equal(parsed.meta.statusHistory?.[0].status, 'reçue');
 });

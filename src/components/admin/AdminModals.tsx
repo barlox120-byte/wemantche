@@ -1260,7 +1260,18 @@ export function DeliveryModal({
 
     if (!hadFiles || order.status !== 'terminée') {
       try {
-        await API.update('custom_orders', order.id, { status: 'terminée' });
+        const nextHistory = Array.isArray(order.status_history) ? [...order.status_history] : [];
+        if (order.status !== 'terminée') {
+          nextHistory.push({
+            status: 'terminée',
+            at: Date.now(),
+            by: session?.email || 'admin'
+          });
+        }
+        await API.update('custom_orders', order.id, {
+          status: 'terminée',
+          ...(nextHistory.length > 0 ? { status_history: nextHistory } : {})
+        });
         onOrderStatusUpdated(order.id, 'terminée');
         toast('Statut de la commande → terminée.');
       } catch {
@@ -3515,16 +3526,21 @@ export function CustomOrderInspectorModal({
       const nextAssigned = assignedTo.trim();
       const s = Auth.session();
 
+      const baseHistory =
+        Array.isArray(order.status_history) && order.status_history.length > 0
+          ? order.status_history
+          : meta?.statusHistory || [];
+      const nextHistory = [...baseHistory];
+      if (nextStatus !== order.status) {
+        nextHistory.push({
+          status: nextStatus,
+          at: Date.now(),
+          by: s?.email || 'admin'
+        });
+      }
+
       let nextInstructions = order.instructions || '';
       if (meta) {
-        const nextHistory = [...(meta.statusHistory || [])];
-        if (nextStatus !== order.status) {
-          nextHistory.push({
-            status: nextStatus,
-            at: Date.now(),
-            by: s?.email || 'admin'
-          });
-        }
         nextInstructions = serializeCustomOrderInstructions(consignes, {
           ...meta,
           schemaVersion: meta.schemaVersion || SCHEMA_VERSION,
@@ -3537,7 +3553,23 @@ export function CustomOrderInspectorModal({
         status: nextStatus,
         assigned_to: nextAssigned,
         estimated_price: nextPriceNum,
-        instructions: nextInstructions
+        instructions: nextInstructions,
+        status_history: nextHistory,
+        ...(!order.city && meta?.city ? { city: meta.city } : {}),
+        ...(!order.preferred_contact && meta?.preferredContact
+          ? { preferred_contact: meta.preferredContact }
+          : {}),
+        ...(typeof order.indicative_quote !== 'boolean' && meta?.indicativeQuote !== undefined
+          ? { indicative_quote: Boolean(meta.indicativeQuote) }
+          : {}),
+        ...((!Array.isArray(order.sections_snapshot) || order.sections_snapshot.length === 0) &&
+        meta?.sectionsSnapshot
+          ? { sections_snapshot: meta.sectionsSnapshot }
+          : {}),
+        ...((!Array.isArray(order.applied_rules) || order.applied_rules.length === 0) &&
+        meta?.appliedRules
+          ? { applied_rules: meta.appliedRules }
+          : {})
       };
 
       await API.update('custom_orders', order.id, patch);
