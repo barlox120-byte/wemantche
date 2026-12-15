@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Layout } from '../components/Layout';
 import { useApp } from '../context/AppContext';
-import { API, COUPONS, fmtPrice, Store, TVA_RATE } from '../lib/api';
+import { API, COUPONS, fmtPrice, Store } from '../lib/api';
 import { Auth } from '../lib/auth';
 import type { Category, Product } from '../types';
 
@@ -63,9 +63,7 @@ export default function PanierPage() {
       ? (cartSubtotal * coupon.value) / 100
       : Math.min(coupon.value, cartSubtotal)
     : 0;
-  const taxable = Math.max(0, cartSubtotal - discount);
-  const tax = taxable * TVA_RATE;
-  const total = taxable + tax;
+  const total = Math.max(0, cartSubtotal - discount);
   const roundedTotal = Math.round(total);
 
   const applyCoupon = () => {
@@ -283,10 +281,6 @@ export default function PanierPage() {
                       <b>− {fmtPrice(discount)}</b>
                     </div>
                   )}
-                  <div className="summary-line">
-                    <span>TVA (18 %)</span>
-                    <b>{fmtPrice(tax)}</b>
-                  </div>
                 </div>
                 <div className="summary-total">
                   <span>Total</span>
@@ -451,10 +445,6 @@ export default function PanierPage() {
                     <b>− {fmtPrice(discount)}</b>
                   </div>
                 )}
-                <div className="summary-line">
-                  <span>TVA (18 %)</span>
-                  <b>{fmtPrice(tax)}</b>
-                </div>
                 <div className="summary-total">
                   <span>Total à payer</span>
                   <span>{fmtPrice(total)}</span>

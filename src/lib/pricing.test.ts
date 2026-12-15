@@ -89,7 +89,7 @@ test('resolveProductPricing preserves free products and falls back to product pr
   assert.equal(reverted.hasPromo, false);
 });
 
-test('computeOrderQuote recalculates prices, coupons, and TVA server-side and filters invalid items', () => {
+test('computeOrderQuote recalculates prices and coupons server-side without TVA and filters invalid items', () => {
   const p1 = makeProduct({ id: 'p1', title: 'Doc 1', category: 'exposes', price: 10000 });
   const p2 = makeProduct({ id: 'p2', title: 'Doc 2', category: 'memoires', price: 9000 }); // category promo = 2000
   const draft = makeProduct({ id: 'p3', title: 'Draft', category: 'exposes', price: 5000, status: 'brouillon' });
@@ -111,9 +111,9 @@ test('computeOrderQuote recalculates prices, coupons, and TVA server-side and fi
   assert.equal(quote.subtotal, 14000);
   assert.equal(quote.couponCode, 'WELCOME10');
   assert.equal(quote.discount, 1400);
-  // taxable = 12600, TVA 18% = 2268, total = 14868
-  assert.equal(quote.tax, 2268);
-  assert.equal(quote.total, 14868);
+  // sans TVA : total = 12600
+  assert.equal(quote.tax, 0);
+  assert.equal(quote.total, 12600);
   assert.equal(quote.items.length, 2);
 
   const freeQuote = computeOrderQuote([{ id: 'p4', qty: 1 }], [freeDoc], [catPromo], 'FAKECODE');

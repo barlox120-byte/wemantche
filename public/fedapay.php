@@ -711,15 +711,15 @@ function computeOrderQuote(PDO $pdo, array $requestedItems, string $couponInput)
     }
 
     $taxable = max(0.0, $rawSubtotal - $rawDiscount);
-    $rawTax = $taxable * 0.18;
-    $rawTotal = $taxable + $rawTax;
+    $rawTax = 0.0;
+    $rawTotal = $taxable;
 
     return [
         'items' => $items,
         'serialized_items' => $serializedItems,
         'subtotal' => (int)round($rawSubtotal),
         'discount' => (int)round($rawDiscount),
-        'tax' => (int)round($rawTax),
+        'tax' => 0,
         'total' => (int)round($rawTotal),
         'coupon_code' => $couponDef !== null ? $normalizedCoupon : '',
     ];

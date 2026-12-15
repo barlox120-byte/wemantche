@@ -392,7 +392,7 @@ export default function ProductPage() {
                   <span className="price" style={{ fontSize: '2rem' }}>
                     {fmtPrice(pricing.effectivePrice)}
                   </span>
-                  <span style={{ color: 'var(--text-muted)', fontSize: '.88rem' }}>TVA incluse au paiement</span>
+                  <span style={{ color: 'var(--text-muted)', fontSize: '.88rem' }}>Téléchargement immédiat après paiement</span>
                 </>
               )}
             </div>

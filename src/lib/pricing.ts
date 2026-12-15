@@ -104,7 +104,7 @@ export const COUPONS: Record<string, CouponDefinition> = {
   WEMA5000: { type: 'fixed', value: 5000, label: '-5 000 FCFA' }
 };
 
-export const TVA_RATE = 0.18;
+export const TVA_RATE = 0;
 
 export interface RequestedOrderItem {
   id: string;
@@ -174,15 +174,15 @@ export function computeOrderQuote(
       : Math.min(couponDef.value, rawSubtotal)
     : 0;
   const taxable = Math.max(0, rawSubtotal - rawDiscount);
-  const rawTax = taxable * TVA_RATE;
-  const rawTotal = taxable + rawTax;
+  const rawTax = 0;
+  const rawTotal = taxable;
 
   return {
     items,
     serializedItems: items.map(i => JSON.stringify(i)),
     subtotal: Math.round(rawSubtotal),
     discount: Math.round(rawDiscount),
-    tax: Math.round(rawTax),
+    tax: rawTax,
     total: Math.round(rawTotal),
     couponCode: couponDef ? normalizedCoupon : ''
   };
