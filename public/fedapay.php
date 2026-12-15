@@ -42,6 +42,7 @@ function loadEnvFiles(): void {
 }
 
 loadEnvFiles();
+require_once __DIR__ . '/mailer_lib.php';
 
 function sendJson(int $status, array $payload): void {
     http_response_code($status);
@@ -962,6 +963,11 @@ function applyVerifiedTransactionToOrder(PDO $pdo, array $order, array $tx, stri
 
     if ($nextOrderStatus === 'payée' && !$wasPaid) {
         notifyAdminOrderPaid($pdo, $order, false);
+        try {
+            $mergedOrder = array_merge($order, ['status' => $nextOrderStatus, 'payment_ref' => $finalRef]);
+            wmSendCatalogOrderConfirmationEmail($pdo, $mergedOrder, false);
+        } catch (Throwable $ignored) {
+        }
     }
 
     return [
@@ -1087,6 +1093,11 @@ function applyVerifiedTransactionToCustomOrder(PDO $pdo, array $order, array $tx
 
     if ($nextPaymentStatus === 'payée' && !$wasPaid) {
         notifyAdminCustomOrderPaid($pdo, $order, $txRec);
+        try {
+            $mergedCustom = array_merge($order, ['status' => $nextCustomStatus, 'payment_status' => $nextPaymentStatus, 'payment_ref' => $finalRef]);
+            wmSendCustomOrderConfirmationEmail($pdo, $mergedCustom);
+        } catch (Throwable $ignored) {
+        }
     }
 
     return [
@@ -1434,15 +1445,21 @@ try {
                 'deleted' => false,
             ], ['items'], ['deleted']);
             recordFedaPayTx($pdo, $orderId, 'catalog', $orderNumber, 0, 'Gratuit', 'payée', $freeRef);
-            notifyAdminOrderPaid($pdo, [
+            $freeOrderEmailPayload = [
                 'id' => $orderId,
                 'order_number' => $orderNumber,
                 'customer_name' => $customerName,
                 'customer_email' => $customerEmail,
                 'items' => $quote['serialized_items'],
                 'total' => 0,
+                'status' => 'payée',
                 'payment_method' => 'Gratuit',
-            ], true);
+            ];
+            notifyAdminOrderPaid($pdo, $freeOrderEmailPayload, true);
+            try {
+                wmSendCatalogOrderConfirmationEmail($pdo, $freeOrderEmailPayload, true);
+            } catch (Throwable $ignored) {
+            }
             sendJson(201, [
                 'ok' => true,
                 'free' => true,

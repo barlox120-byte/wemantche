@@ -93,6 +93,11 @@ export default function EspaceClientPage() {
   const [profPhone, setProfPhone] = useState(profile?.phone || '');
   const [pwCurrent, setPwCurrent] = useState('');
   const [pwNext, setPwNext] = useState('');
+  const [pwConfirm, setPwConfirm] = useState('');
+  const [showPwCurrent, setShowPwCurrent] = useState(false);
+  const [showPwNext, setShowPwNext] = useState(false);
+  const [showPwConfirm, setShowPwConfirm] = useState(false);
+  const [pwBusy, setPwBusy] = useState(false);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -689,14 +694,30 @@ export default function EspaceClientPage() {
 
   const handlePasswordSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (pwNext.length < 6) {
+      toast('Le nouveau mot de passe doit contenir au moins 6 caractères.', 'error');
+      return;
+    }
+    if (pwNext !== pwConfirm) {
+      toast('La confirmation ne correspond pas au nouveau mot de passe.', 'error');
+      return;
+    }
+    setPwBusy(true);
     try {
-      await Auth.changePassword(pwCurrent, pwNext);
-      toast('Mot de passe mis à jour.');
+      const res = await Auth.changePassword(pwCurrent, pwNext);
+      toast(
+        res.emailSent
+          ? 'Mot de passe mis à jour. Un email de confirmation vous a été envoyé.'
+          : 'Mot de passe mis à jour.'
+      );
       setPwCurrent('');
       setPwNext('');
+      setPwConfirm('');
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Erreur';
       toast(message, 'error');
+    } finally {
+      setPwBusy(false);
     }
   };
 
@@ -1814,7 +1835,9 @@ export default function EspaceClientPage() {
                             <h3>
                               <i className="fa-solid fa-key" /> Sécurité du compte
                             </h3>
-                            <p className="dash-card-sub">Mettez à jour votre mot de passe</p>
+                            <p className="dash-card-sub">
+                              Mettez à jour votre mot de passe (confirmation envoyée par email)
+                            </p>
                           </div>
                         </div>
                         <form onSubmit={handlePasswordSave}>
@@ -1822,33 +1845,110 @@ export default function EspaceClientPage() {
                             <label className="form-label" htmlFor="pw-current">
                               Mot de passe actuel
                             </label>
-                            <input
-                              className="form-input"
-                              type="password"
-                              id="pw-current"
-                              required
-                              autoComplete="current-password"
-                              value={pwCurrent}
-                              onChange={e => setPwCurrent(e.target.value)}
-                            />
+                            <div style={{ position: 'relative' }}>
+                              <input
+                                className="form-input"
+                                type={showPwCurrent ? 'text' : 'password'}
+                                id="pw-current"
+                                required
+                                autoComplete="current-password"
+                                style={{ paddingRight: '40px' }}
+                                value={pwCurrent}
+                                onChange={e => setPwCurrent(e.target.value)}
+                              />
+                              <button
+                                type="button"
+                                aria-label={showPwCurrent ? 'Masquer' : 'Afficher'}
+                                onClick={() => setShowPwCurrent(v => !v)}
+                                style={{
+                                  position: 'absolute',
+                                  right: 10,
+                                  top: '50%',
+                                  transform: 'translateY(-50%)',
+                                  background: 'none',
+                                  border: 'none',
+                                  color: 'var(--text-muted)',
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                <i className={`fa-regular ${showPwCurrent ? 'fa-eye' : 'fa-eye-slash'}`} />
+                              </button>
+                            </div>
                           </div>
                           <div className="form-group">
                             <label className="form-label" htmlFor="pw-next">
                               Nouveau mot de passe
                             </label>
-                            <input
-                              className="form-input"
-                              type="password"
-                              id="pw-next"
-                              required
-                              minLength={6}
-                              autoComplete="new-password"
-                              value={pwNext}
-                              onChange={e => setPwNext(e.target.value)}
-                            />
+                            <div style={{ position: 'relative' }}>
+                              <input
+                                className="form-input"
+                                type={showPwNext ? 'text' : 'password'}
+                                id="pw-next"
+                                required
+                                minLength={6}
+                                autoComplete="new-password"
+                                placeholder="6 caractères minimum"
+                                style={{ paddingRight: '40px' }}
+                                value={pwNext}
+                                onChange={e => setPwNext(e.target.value)}
+                              />
+                              <button
+                                type="button"
+                                aria-label={showPwNext ? 'Masquer' : 'Afficher'}
+                                onClick={() => setShowPwNext(v => !v)}
+                                style={{
+                                  position: 'absolute',
+                                  right: 10,
+                                  top: '50%',
+                                  transform: 'translateY(-50%)',
+                                  background: 'none',
+                                  border: 'none',
+                                  color: 'var(--text-muted)',
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                <i className={`fa-regular ${showPwNext ? 'fa-eye' : 'fa-eye-slash'}`} />
+                              </button>
+                            </div>
                           </div>
-                          <button type="submit" className="btn btn-outline">
-                            <i className="fa-solid fa-key" /> Mettre à jour
+                          <div className="form-group">
+                            <label className="form-label" htmlFor="pw-confirm">
+                              Confirmer le nouveau mot de passe
+                            </label>
+                            <div style={{ position: 'relative' }}>
+                              <input
+                                className="form-input"
+                                type={showPwConfirm ? 'text' : 'password'}
+                                id="pw-confirm"
+                                required
+                                minLength={6}
+                                autoComplete="new-password"
+                                placeholder="Retapez le nouveau mot de passe"
+                                style={{ paddingRight: '40px' }}
+                                value={pwConfirm}
+                                onChange={e => setPwConfirm(e.target.value)}
+                              />
+                              <button
+                                type="button"
+                                aria-label={showPwConfirm ? 'Masquer' : 'Afficher'}
+                                onClick={() => setShowPwConfirm(v => !v)}
+                                style={{
+                                  position: 'absolute',
+                                  right: 10,
+                                  top: '50%',
+                                  transform: 'translateY(-50%)',
+                                  background: 'none',
+                                  border: 'none',
+                                  color: 'var(--text-muted)',
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                <i className={`fa-regular ${showPwConfirm ? 'fa-eye' : 'fa-eye-slash'}`} />
+                              </button>
+                            </div>
+                          </div>
+                          <button type="submit" className="btn btn-outline" disabled={pwBusy}>
+                            <i className="fa-solid fa-key" /> {pwBusy ? 'Mise à jour…' : 'Mettre à jour'}
                           </button>
                         </form>
                       </div>

@@ -486,6 +486,73 @@ export const fedapayTransactions = pgTable(
   ]
 );
 
+export const authOtps = pgTable(
+  'auth_otps',
+  {
+    id: text('id').primaryKey(),
+    user_id: text('user_id').notNull(),
+    email: text('email').notNull(),
+    purpose: text('purpose').notNull().default('login'),
+    code_hash: text('code_hash').notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    expires_at: bigint('expires_at', { mode: 'number' }).notNull(),
+    consumed: boolean('consumed').notNull().default(false),
+    created_at: bigint('created_at', { mode: 'number' }),
+    updated_at: bigint('updated_at', { mode: 'number' }),
+  },
+  t => [
+    index('idx_auth_otps_email').on(t.email, t.purpose),
+    index('idx_auth_otps_user').on(t.user_id),
+  ]
+);
+
+export const emailCampaigns = pgTable(
+  'email_campaigns',
+  {
+    id: text('id').primaryKey(),
+    subject: text('subject').notNull(),
+    audience: text('audience').notNull().default('all_clients'),
+    recipient_emails: jsonb('recipient_emails').$type<string[]>().notNull().default([]),
+    body_html: text('body_html').notNull().default(''),
+    body_text: text('body_text').default(''),
+    cta_label: text('cta_label').default(''),
+    cta_url: text('cta_url').default(''),
+    recipients_count: integer('recipients_count').notNull().default(0),
+    sent_count: integer('sent_count').notNull().default(0),
+    failed_count: integer('failed_count').notNull().default(0),
+    status: text('status').notNull().default('brouillon'),
+    sent_by: text('sent_by').default(''),
+    sent_at: bigint('sent_at', { mode: 'number' }),
+    created_at: bigint('created_at', { mode: 'number' }),
+    updated_at: bigint('updated_at', { mode: 'number' }),
+    deleted: boolean('deleted').default(false),
+  },
+  t => [index('idx_email_campaigns_sent_at').on(t.sent_at)]
+);
+
+export const emailLogs = pgTable(
+  'email_logs',
+  {
+    id: text('id').primaryKey(),
+    campaign_id: text('campaign_id').default(''),
+    recipient_email: text('recipient_email').notNull(),
+    recipient_name: text('recipient_name').default(''),
+    template: text('template').notNull().default('custom'),
+    subject: text('subject').notNull(),
+    status: text('status').notNull().default('envoyé'),
+    error_message: text('error_message').default(''),
+    sent_at: bigint('sent_at', { mode: 'number' }).notNull(),
+    created_at: bigint('created_at', { mode: 'number' }),
+    updated_at: bigint('updated_at', { mode: 'number' }),
+    deleted: boolean('deleted').default(false),
+  },
+  t => [
+    index('idx_email_logs_recipient').on(t.recipient_email),
+    index('idx_email_logs_campaign').on(t.campaign_id),
+    index('idx_email_logs_sent_at').on(t.sent_at),
+  ]
+);
+
 export const TABLE_REGISTRY = {
   products,
   categories,
@@ -506,6 +573,8 @@ export const TABLE_REGISTRY = {
   admin_logs: adminLogs,
   settings,
   site_visits: siteVisits,
+  email_campaigns: emailCampaigns,
+  email_logs: emailLogs,
 } as const;
 
 export type TableName = keyof typeof TABLE_REGISTRY;

@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import { createServer as createViteServer } from 'vite';
 import { Db } from './server/db.ts';
 import { registerFedaPayRoutes, registerFedaPayWebhookRoute } from './server/fedapay.ts';
+import { registerAuthAndMailRoutes } from './server/authRoutes.ts';
 
 const gzipAsync = promisify(gzip);
 const UPLOADS_DIR = path.resolve(process.cwd(), 'uploads');
@@ -184,6 +185,9 @@ async function startServer() {
 
   // FedaPay JSON API endpoints (/api/fedapay/config, /create-transaction, /verify)
   registerFedaPayRoutes(app);
+
+  // Auth (OTP, password management) & SMTP Mail endpoints (/api/auth/*, /api/mail/*)
+  registerAuthAndMailRoutes(app);
 
   // Serve uploaded files from /uploads
   app.use('/uploads', express.static(UPLOADS_DIR, { maxAge: '7d' }));
@@ -379,7 +383,10 @@ async function startServer() {
         }
       }
 
-      const data = await Db.list(req.params.table, { limit, filters, omit });
+      const effectiveOmit = req.params.table === 'users'
+        ? Array.from(new Set([...omit, 'password_hash', 'reset_code']))
+        : omit;
+      const data = await Db.list(req.params.table, { limit, filters, omit: effectiveOmit });
       await sendCompressedJson(req, res, 200, { data, total: data.length });
     } catch {
       res.status(500).json({ error: 'Erreur serveur lors de la lecture.' });
@@ -393,6 +400,11 @@ async function startServer() {
     try {
       const item = await Db.get(req.params.table, req.params.id);
       if (!item) return res.status(404).json({ error: 'Introuvable' });
+      if (req.params.table === 'users') {
+        const { password_hash: _ph, reset_code: _rc, ...safeItem } = item as Record<string, any>;
+        await sendCompressedJson(req, res, 200, safeItem);
+        return;
+      }
       await sendCompressedJson(req, res, 200, item);
     } catch {
       res.status(500).json({ error: 'Erreur serveur lors de la lecture.' });

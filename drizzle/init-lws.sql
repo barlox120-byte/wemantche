@@ -1,5 +1,5 @@
 -- ============================================================================
--- WEMANTCHE REDACTION - Script SQL complet (20 tables + donnees initiales)
+-- WEMANTCHE REDACTION - Script SQL complet (23 tables + donnees initiales)
 -- Base cible : c2723721c_redaction (PostgreSQL / phpPgAdmin LWS)
 -- ============================================================================
 
@@ -552,3 +552,58 @@ ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "payment_method" text DEFAU
 ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "payment_ref" text DEFAULT '';
 CREATE INDEX IF NOT EXISTS "idx_custom_orders_doc_type" ON "custom_orders" USING btree ("doc_type_id");
 CREATE INDEX IF NOT EXISTS "idx_custom_orders_deadline" ON "custom_orders" USING btree ("deadline_id");
+
+CREATE TABLE IF NOT EXISTS "auth_otps" (
+	"id" text PRIMARY KEY NOT NULL,
+	"user_id" text NOT NULL,
+	"email" text NOT NULL,
+	"purpose" text DEFAULT 'login' NOT NULL,
+	"code_hash" text NOT NULL,
+	"attempts" integer DEFAULT 0 NOT NULL,
+	"expires_at" bigint NOT NULL,
+	"consumed" boolean DEFAULT false NOT NULL,
+	"created_at" bigint,
+	"updated_at" bigint
+);
+CREATE INDEX IF NOT EXISTS "idx_auth_otps_email" ON "auth_otps" USING btree ("email", "purpose");
+CREATE INDEX IF NOT EXISTS "idx_auth_otps_user" ON "auth_otps" USING btree ("user_id");
+
+CREATE TABLE IF NOT EXISTS "email_campaigns" (
+	"id" text PRIMARY KEY NOT NULL,
+	"subject" text NOT NULL,
+	"audience" text DEFAULT 'all_clients' NOT NULL,
+	"recipient_emails" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"body_html" text DEFAULT '' NOT NULL,
+	"body_text" text DEFAULT '',
+	"cta_label" text DEFAULT '',
+	"cta_url" text DEFAULT '',
+	"recipients_count" integer DEFAULT 0 NOT NULL,
+	"sent_count" integer DEFAULT 0 NOT NULL,
+	"failed_count" integer DEFAULT 0 NOT NULL,
+	"status" text DEFAULT 'brouillon' NOT NULL,
+	"sent_by" text DEFAULT '',
+	"sent_at" bigint,
+	"created_at" bigint,
+	"updated_at" bigint,
+	"deleted" boolean DEFAULT false
+);
+CREATE INDEX IF NOT EXISTS "idx_email_campaigns_sent_at" ON "email_campaigns" USING btree ("sent_at");
+
+CREATE TABLE IF NOT EXISTS "email_logs" (
+	"id" text PRIMARY KEY NOT NULL,
+	"campaign_id" text DEFAULT '',
+	"recipient_email" text NOT NULL,
+	"recipient_name" text DEFAULT '',
+	"template" text DEFAULT 'custom' NOT NULL,
+	"subject" text NOT NULL,
+	"status" text DEFAULT 'envoyé' NOT NULL,
+	"error_message" text DEFAULT '',
+	"sent_at" bigint NOT NULL,
+	"created_at" bigint,
+	"updated_at" bigint,
+	"deleted" boolean DEFAULT false
+);
+CREATE INDEX IF NOT EXISTS "idx_email_logs_recipient" ON "email_logs" USING btree ("recipient_email");
+CREATE INDEX IF NOT EXISTS "idx_email_logs_campaign" ON "email_logs" USING btree ("campaign_id");
+CREATE INDEX IF NOT EXISTS "idx_email_logs_sent_at" ON "email_logs" USING btree ("sent_at");
+

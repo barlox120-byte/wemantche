@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { and, desc, eq, getTableColumns, isNull, or, sql } from 'drizzle-orm';
 import { getDb, getPool, isPostgresConfigured } from '../src/db/index.ts';
-import { TABLE_REGISTRY, type TableName } from '../src/db/schema.ts';
+import { authOtps, TABLE_REGISTRY, type TableName } from '../src/db/schema.ts';
 import { seedPostgresIfEmpty } from '../src/db/seed.ts';
 import { createSeedData } from './seed.ts';
 
@@ -101,6 +101,51 @@ const PG_SCHEMA_UPDATES = [
     "updated_at" bigint,
     "deleted" boolean DEFAULT false
   )`,
+  `CREATE TABLE IF NOT EXISTS "auth_otps" (
+    "id" text PRIMARY KEY NOT NULL,
+    "user_id" text NOT NULL,
+    "email" text NOT NULL,
+    "purpose" text DEFAULT 'login' NOT NULL,
+    "code_hash" text NOT NULL,
+    "attempts" integer DEFAULT 0 NOT NULL,
+    "expires_at" bigint NOT NULL,
+    "consumed" boolean DEFAULT false NOT NULL,
+    "created_at" bigint,
+    "updated_at" bigint
+  )`,
+  `CREATE TABLE IF NOT EXISTS "email_campaigns" (
+    "id" text PRIMARY KEY NOT NULL,
+    "subject" text NOT NULL,
+    "audience" text DEFAULT 'all_clients' NOT NULL,
+    "recipient_emails" jsonb DEFAULT '[]'::jsonb NOT NULL,
+    "body_html" text DEFAULT '' NOT NULL,
+    "body_text" text DEFAULT '',
+    "cta_label" text DEFAULT '',
+    "cta_url" text DEFAULT '',
+    "recipients_count" integer DEFAULT 0 NOT NULL,
+    "sent_count" integer DEFAULT 0 NOT NULL,
+    "failed_count" integer DEFAULT 0 NOT NULL,
+    "status" text DEFAULT 'brouillon' NOT NULL,
+    "sent_by" text DEFAULT '',
+    "sent_at" bigint,
+    "created_at" bigint,
+    "updated_at" bigint,
+    "deleted" boolean DEFAULT false
+  )`,
+  `CREATE TABLE IF NOT EXISTS "email_logs" (
+    "id" text PRIMARY KEY NOT NULL,
+    "campaign_id" text DEFAULT '',
+    "recipient_email" text NOT NULL,
+    "recipient_name" text DEFAULT '',
+    "template" text DEFAULT 'custom' NOT NULL,
+    "subject" text NOT NULL,
+    "status" text DEFAULT 'envoyé' NOT NULL,
+    "error_message" text DEFAULT '',
+    "sent_at" bigint NOT NULL,
+    "created_at" bigint,
+    "updated_at" bigint,
+    "deleted" boolean DEFAULT false
+  )`,
 ];
 
 const PG_PERFORMANCE_INDEXES = [
@@ -127,6 +172,12 @@ const PG_PERFORMANCE_INDEXES = [
   'CREATE INDEX IF NOT EXISTS "idx_site_visits_ts" ON "site_visits" USING btree ("visited_ts")',
   'CREATE INDEX IF NOT EXISTS "idx_site_visits_country" ON "site_visits" USING btree ("country_code")',
   'CREATE INDEX IF NOT EXISTS "idx_site_visits_path" ON "site_visits" USING btree ("path")',
+  'CREATE INDEX IF NOT EXISTS "idx_auth_otps_email" ON "auth_otps" USING btree ("email", "purpose")',
+  'CREATE INDEX IF NOT EXISTS "idx_auth_otps_user" ON "auth_otps" USING btree ("user_id")',
+  'CREATE INDEX IF NOT EXISTS "idx_email_campaigns_sent_at" ON "email_campaigns" USING btree ("sent_at")',
+  'CREATE INDEX IF NOT EXISTS "idx_email_logs_recipient" ON "email_logs" USING btree ("recipient_email")',
+  'CREATE INDEX IF NOT EXISTS "idx_email_logs_campaign" ON "email_logs" USING btree ("campaign_id")',
+  'CREATE INDEX IF NOT EXISTS "idx_email_logs_sent_at" ON "email_logs" USING btree ("sent_at")',
 ];
 
 function getTableEpoch(table: string): number {
@@ -304,6 +355,12 @@ function ensureJsonDb(): DbSchema {
         const seed = createSeedData();
         memoryDb!.doc_type_configs = seed.doc_type_configs;
         jsonDirty = true;
+      }
+      for (const tbl of ['auth_otps', 'email_campaigns', 'email_logs']) {
+        if (!Array.isArray(memoryDb![tbl])) {
+          memoryDb![tbl] = [];
+          jsonDirty = true;
+        }
       }
       rebuildJsonIndexes(memoryDb!);
       if (jsonDirty) flushJsonDbSync();
@@ -760,5 +817,146 @@ export const Db = {
       console.error('[Db.remove] Database delete failed');
       throw new Error('Erreur de suppression en base de données.', { cause: error });
     }
+  },
+
+  otps: {
+    async create(payload: {
+      user_id: string;
+      email: string;
+      purpose: string;
+      code_hash: string;
+      expires_at: number;
+    }) {
+      const now = Date.now();
+      const row = {
+        id: makeId('otp'),
+        user_id: payload.user_id,
+        email: payload.email.toLowerCase(),
+        purpose: payload.purpose,
+        code_hash: payload.code_hash,
+        attempts: 0,
+        expires_at: payload.expires_at,
+        consumed: false,
+        created_at: now,
+        updated_at: now,
+      };
+      if (!shouldUsePostgres()) {
+        const db = ensureJsonDb();
+        if (!Array.isArray(db.auth_otps)) db.auth_otps = [];
+        for (const r of db.auth_otps) {
+          if (r.user_id === row.user_id && r.purpose === row.purpose && !r.consumed) {
+            r.consumed = true;
+            r.updated_at = now;
+          }
+        }
+        db.auth_otps.push(row);
+        if (db.auth_otps.length > 500) {
+          db.auth_otps = db.auth_otps.filter(r => !r.consumed || (r.expires_at || 0) > now);
+        }
+        scheduleJsonSave();
+        return row;
+      }
+      try {
+        await ensurePgSeeded();
+        const db = getDb();
+        await db
+          .update(authOtps)
+          .set({ consumed: true, updated_at: now })
+          .where(and(eq(authOtps.user_id, row.user_id), eq(authOtps.purpose, row.purpose), eq(authOtps.consumed, false)));
+        const inserted = await db.insert(authOtps).values(row).returning();
+        return inserted[0] || row;
+      } catch (error) {
+        if (handleDevFallback(error)) {
+          const db = ensureJsonDb();
+          if (!Array.isArray(db.auth_otps)) db.auth_otps = [];
+          db.auth_otps.push(row);
+          scheduleJsonSave();
+          return row;
+        }
+        throw new Error('Erreur création OTP.', { cause: error });
+      }
+    },
+
+    async get(id: string) {
+      if (!shouldUsePostgres()) {
+        const db = ensureJsonDb();
+        return (db.auth_otps || []).find(r => r.id === id) || null;
+      }
+      try {
+        await ensurePgSeeded();
+        const db = getDb();
+        const rows = await db.select().from(authOtps).where(eq(authOtps.id, id)).limit(1);
+        return rows[0] || null;
+      } catch (error) {
+        if (handleDevFallback(error)) {
+          const db = ensureJsonDb();
+          return (db.auth_otps || []).find(r => r.id === id) || null;
+        }
+        throw new Error('Erreur lecture OTP.', { cause: error });
+      }
+    },
+
+    async findLatestActive(email: string, purpose: string) {
+      const cleanEmail = email.trim().toLowerCase();
+      if (!shouldUsePostgres()) {
+        const db = ensureJsonDb();
+        const list = (db.auth_otps || [])
+          .filter(r => String(r.email || '').toLowerCase() === cleanEmail && r.purpose === purpose && !r.consumed)
+          .sort((a, b) => (Number(b.created_at) || 0) - (Number(a.created_at) || 0));
+        return list[0] || null;
+      }
+      try {
+        await ensurePgSeeded();
+        const db = getDb();
+        const rows = await db
+          .select()
+          .from(authOtps)
+          .where(and(sql`lower(${authOtps.email}) = ${cleanEmail}`, eq(authOtps.purpose, purpose), eq(authOtps.consumed, false)))
+          .orderBy(desc(authOtps.created_at))
+          .limit(1);
+        return rows[0] || null;
+      } catch (error) {
+        if (handleDevFallback(error)) {
+          const db = ensureJsonDb();
+          const list = (db.auth_otps || [])
+            .filter(r => String(r.email || '').toLowerCase() === cleanEmail && r.purpose === purpose && !r.consumed)
+            .sort((a, b) => (Number(b.created_at) || 0) - (Number(a.created_at) || 0));
+          return list[0] || null;
+        }
+        throw new Error('Erreur recherche OTP.', { cause: error });
+      }
+    },
+
+    async update(id: string, patch: { attempts?: number; consumed?: boolean }) {
+      const now = Date.now();
+      if (!shouldUsePostgres()) {
+        const db = ensureJsonDb();
+        const item = (db.auth_otps || []).find(r => r.id === id);
+        if (!item) return null;
+        Object.assign(item, patch, { updated_at: now });
+        scheduleJsonSave();
+        return item;
+      }
+      try {
+        await ensurePgSeeded();
+        const db = getDb();
+        const rows = await db
+          .update(authOtps)
+          .set({ ...patch, updated_at: now })
+          .where(eq(authOtps.id, id))
+          .returning();
+        return rows[0] || null;
+      } catch (error) {
+        if (handleDevFallback(error)) {
+          const db = ensureJsonDb();
+          const item = (db.auth_otps || []).find(r => r.id === id);
+          if (!item) return null;
+          Object.assign(item, patch, { updated_at: now });
+          scheduleJsonSave();
+          return item;
+        }
+        throw new Error('Erreur mise à jour OTP.', { cause: error });
+      }
+    },
   },
 };

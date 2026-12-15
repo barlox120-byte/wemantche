@@ -186,6 +186,18 @@ function getSchema(): array {
             'os' => 'text', 'language' => 'text', 'screen' => 'text', 'user_email' => 'text',
             'visited_ts' => 'int', 'created_at' => 'int', 'updated_at' => 'int', 'deleted' => 'bool',
         ],
+        'email_campaigns' => [
+            'id' => 'text', 'subject' => 'text', 'audience' => 'text', 'recipient_emails' => 'jsonb',
+            'body_html' => 'text', 'body_text' => 'text', 'cta_label' => 'text', 'cta_url' => 'text',
+            'recipients_count' => 'int', 'sent_count' => 'int', 'failed_count' => 'int',
+            'status' => 'text', 'sent_by' => 'text', 'sent_at' => 'int',
+            'created_at' => 'int', 'updated_at' => 'int', 'deleted' => 'bool',
+        ],
+        'email_logs' => [
+            'id' => 'text', 'campaign_id' => 'text', 'recipient_email' => 'text', 'recipient_name' => 'text',
+            'template' => 'text', 'subject' => 'text', 'status' => 'text', 'error_message' => 'text',
+            'sent_at' => 'int', 'created_at' => 'int', 'updated_at' => 'int', 'deleted' => 'bool',
+        ],
     ];
 }
 
@@ -339,6 +351,50 @@ function ensureDocTypeConfigsTable(PDO $pdo): void {
     $pdo->exec('CREATE INDEX IF NOT EXISTS "idx_doc_type_configs_doc_type" ON "doc_type_configs" USING btree ("doc_type_id")');
 }
 
+function ensureEmailTables(PDO $pdo): void {
+    $pdo->exec('
+        CREATE TABLE IF NOT EXISTS "email_campaigns" (
+            "id" text PRIMARY KEY NOT NULL,
+            "subject" text NOT NULL,
+            "audience" text DEFAULT \'all_clients\' NOT NULL,
+            "recipient_emails" jsonb DEFAULT \'[]\'::jsonb NOT NULL,
+            "body_html" text DEFAULT \'\' NOT NULL,
+            "body_text" text DEFAULT \'\',
+            "cta_label" text DEFAULT \'\',
+            "cta_url" text DEFAULT \'\',
+            "recipients_count" integer DEFAULT 0 NOT NULL,
+            "sent_count" integer DEFAULT 0 NOT NULL,
+            "failed_count" integer DEFAULT 0 NOT NULL,
+            "status" text DEFAULT \'brouillon\' NOT NULL,
+            "sent_by" text DEFAULT \'\',
+            "sent_at" bigint,
+            "created_at" bigint,
+            "updated_at" bigint,
+            "deleted" boolean DEFAULT false
+        )
+    ');
+    $pdo->exec('CREATE INDEX IF NOT EXISTS "idx_email_campaigns_sent_at" ON "email_campaigns" USING btree ("sent_at")');
+    $pdo->exec('
+        CREATE TABLE IF NOT EXISTS "email_logs" (
+            "id" text PRIMARY KEY NOT NULL,
+            "campaign_id" text DEFAULT \'\',
+            "recipient_email" text NOT NULL,
+            "recipient_name" text DEFAULT \'\',
+            "template" text DEFAULT \'custom\' NOT NULL,
+            "subject" text NOT NULL,
+            "status" text DEFAULT \'envoyé\' NOT NULL,
+            "error_message" text DEFAULT \'\',
+            "sent_at" bigint NOT NULL,
+            "created_at" bigint,
+            "updated_at" bigint,
+            "deleted" boolean DEFAULT false
+        )
+    ');
+    $pdo->exec('CREATE INDEX IF NOT EXISTS "idx_email_logs_recipient" ON "email_logs" USING btree ("recipient_email")');
+    $pdo->exec('CREATE INDEX IF NOT EXISTS "idx_email_logs_campaign" ON "email_logs" USING btree ("campaign_id")');
+    $pdo->exec('CREATE INDEX IF NOT EXISTS "idx_email_logs_sent_at" ON "email_logs" USING btree ("sent_at")');
+}
+
 function getExistingDbColumns(PDO $pdo, string $table, bool $refresh = false): array {
     static $cache = [];
     if (!$refresh && isset($cache[$table])) {
@@ -480,6 +536,10 @@ function executeWithCategorySchemaRetry(PDO $pdo, string $table, callable $op, ?
             ensureDocTypeConfigsTable($pdo);
             return $op();
         }
+        if (($table === 'email_campaigns' || $table === 'email_logs') && ($sqlState === '42P01' || $sqlState === '42703')) {
+            ensureEmailTables($pdo);
+            return $op();
+        }
         throw $e;
     }
 }
@@ -518,13 +578,21 @@ try {
                 sendJson(404, ['error' => 'Introuvable']);
             }
             $enriched = enrichOrderRowsWithFedaPay($pdo, $table, [$row]);
-            sendJson(200, normalizeOutRow($enriched[0], $colTypes));
+            $out = normalizeOutRow($enriched[0], $colTypes);
+            if ($table === 'users') {
+                unset($out['password_hash'], $out['reset_code']);
+            }
+            sendJson(200, $out);
         }
 
         $limit = isset($_GET['limit']) ? (int)$_GET['limit'] : 100;
         $limit = max(1, min(2000, $limit));
 
         $omitSet = [];
+        if ($table === 'users') {
+            $omitSet['password_hash'] = true;
+            $omitSet['reset_code'] = true;
+        }
         if (isset($_GET['omit']) && is_string($_GET['omit']) && $_GET['omit'] !== '') {
             foreach (explode(',', $_GET['omit']) as $rawOmit) {
                 $colName = trim($rawOmit);

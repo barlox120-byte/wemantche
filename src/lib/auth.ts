@@ -1,19 +1,49 @@
 import { API, Store } from './api';
-import { Notify } from './files';
 import type { SessionData, User } from '../types';
 
 export const ADMIN_ROLES = ['admin', 'super_admin', 'moderateur', 'redacteur', 'support'];
+
+let memoryToken = '';
+let inflightSessionRestore: Promise<SessionData | null> | null = null;
+
+async function postJson<T = any>(url: string, body: Record<string, any>, withAuth = false): Promise<T> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'X-Requested-With': 'fetch',
+  };
+  if (withAuth && memoryToken) {
+    headers.Authorization = `Bearer ${memoryToken}`;
+  }
+  const res = await fetch(url, {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+    body: JSON.stringify(body),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(json?.error || `Erreur (${res.status})`);
+  }
+  return json as T;
+}
+
+export interface LoginOtpChallenge {
+  otpRequired: boolean;
+  challengeId: string;
+  maskedEmail: string;
+  expiresInSeconds: number;
+}
 
 export const Auth = {
   SESSION_KEY: 'wm_session',
   SESSION_TTL: 1000 * 60 * 60 * 8, // 8 heures
 
-  async hash(password: string): Promise<string> {
-    const data = new TextEncoder().encode('wemantche::' + password);
-    const buf = await crypto.subtle.digest('SHA-256', data);
-    return Array.from(new Uint8Array(buf))
-      .map(b => b.toString(16).padStart(2, '0'))
-      .join('');
+  getToken(): string {
+    return memoryToken;
+  },
+
+  getAuthHeaders(): Record<string, string> {
+    return memoryToken ? { Authorization: `Bearer ${memoryToken}` } : {};
   },
 
   session(): SessionData | null {
@@ -32,20 +62,60 @@ export const Auth = {
     }
   },
 
-  saveSession(user: User): SessionData {
+  saveSession(user: User, token?: string): SessionData {
+    if (token) {
+      memoryToken = token;
+    }
     const session: SessionData = {
       userId: user.id,
       name: user.name,
       email: user.email,
       role: user.role || 'client',
-      at: Date.now()
+      at: Date.now(),
     };
     localStorage.setItem(this.SESSION_KEY, JSON.stringify(session));
     return session;
   },
 
+  async restoreSession(): Promise<SessionData | null> {
+    if (inflightSessionRestore) return inflightSessionRestore;
+    inflightSessionRestore = (async () => {
+      try {
+        const res = await fetch('/api/auth/session', {
+          credentials: 'include',
+          cache: 'no-store',
+        });
+        if (!res.ok) return this.session();
+        const json = await res.json().catch(() => null);
+        if (json?.authenticated && json.user) {
+          const s = this.saveSession(json.user as User, String(json.token || ''));
+          if (json.user.role === 'client') {
+            Store.set('profile', {
+              name: json.user.name || '',
+              email: json.user.email || '',
+              phone: json.user.phone || '',
+            });
+          }
+          return s;
+        }
+      } catch {
+        // Ignore network errors during background restore
+      }
+      return this.session();
+    })().finally(() => {
+      inflightSessionRestore = null;
+    });
+    return inflightSessionRestore;
+  },
+
   logout() {
+    memoryToken = '';
     localStorage.removeItem(this.SESSION_KEY);
+    fetch('/api/auth/logout', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'X-Requested-With': 'fetch' },
+    }).catch(() => {});
   },
 
   isClient(): boolean {
@@ -64,68 +134,71 @@ export const Auth = {
     return (res.data || []).find(u => !u.deleted && (u.email || '').toLowerCase() === clean) || null;
   },
 
-  async register({ name, email, phone, password }: { name: string; email: string; phone?: string; password: string }): Promise<User> {
-    const existing = await this.findByEmail(email);
-    if (existing) throw new Error('Un compte existe déjà avec cet email.');
+  async register({
+    name,
+    email,
+    phone,
+    password,
+  }: {
+    name: string;
+    email: string;
+    phone?: string;
+    password: string;
+  }): Promise<{ user: User; welcomeEmailSent: boolean }> {
     if (password.length < 6) throw new Error('Le mot de passe doit contenir au moins 6 caractères.');
-    const user = await API.create<User>('users', {
-      name,
-      email: email.toLowerCase(),
-      phone: phone || '',
-      password_hash: await this.hash(password),
-      role: 'client',
-      status: 'actif',
-      reset_code: '',
-      last_login_ts: Date.now(),
-      downloads_count: 0
+    const res = await postJson<{ user: User; token?: string; welcomeEmailSent?: boolean }>(
+      '/api/auth/register',
+      { name, email: email.toLowerCase(), phone: phone || '', password }
+    );
+    this.saveSession(res.user, res.token);
+    Store.set('profile', {
+      name: res.user.name || name,
+      email: res.user.email || email.toLowerCase(),
+      phone: res.user.phone || phone || '',
     });
-    try {
-      await Notify.send(
-        'admin@wemantche.com',
-        'Nouvelle inscription',
-        `${name} (${email.toLowerCase()}) vient de créer un compte client.`,
-        '/admin'
-      );
-    } catch {
-      // non-blocking
+    API.invalidate('users');
+    return { user: res.user, welcomeEmailSent: Boolean(res.welcomeEmailSent) };
+  },
+
+  async login(
+    email: string,
+    password: string,
+    { requireAdmin = false }: { requireAdmin?: boolean } = {}
+  ): Promise<LoginOtpChallenge> {
+    return postJson<LoginOtpChallenge>('/api/auth/login', {
+      email,
+      password,
+      requireAdmin,
+    });
+  },
+
+  async verifyOtp(challengeId: string, code: string): Promise<User> {
+    const res = await postJson<{ user: User; token?: string }>('/api/auth/verify-otp', {
+      challengeId,
+      code,
+    });
+    this.saveSession(res.user, res.token);
+    if (!ADMIN_ROLES.includes(res.user.role)) {
+      Store.set('profile', {
+        name: res.user.name || '',
+        email: res.user.email,
+        phone: res.user.phone || '',
+      });
     }
-    this.saveSession(user);
-    Store.set('profile', { name, email: email.toLowerCase(), phone: phone || '' });
-    return user;
+    return res.user;
   },
 
-  async login(email: string, password: string, { requireAdmin = false }: { requireAdmin?: boolean } = {}): Promise<User> {
-    const user = await this.findByEmail(email);
-    if (!user) throw new Error('Aucun compte trouvé avec cet email.');
-    if (user.status === 'suspendu') throw new Error('Ce compte est suspendu. Contactez le support.');
-    if (user.status === 'désactivé') throw new Error('Ce compte est désactivé. Contactez le support.');
-    const h = await this.hash(password);
-    if (!user.password_hash || user.password_hash !== h) throw new Error('Mot de passe incorrect.');
-    if (requireAdmin && !ADMIN_ROLES.includes(user.role)) {
-      throw new Error("Ce compte n'a pas les droits d'administration.");
-    }
-    const loginTs = Date.now();
-    this.saveSession(user);
-    Store.set('profile', { name: user.name || '', email: user.email, phone: user.phone || '' });
-    await API.update('users', user.id, { last_login_ts: loginTs }).catch(() => {});
-    return { ...user, last_login_ts: loginTs };
+  async resendOtp(challengeId: string): Promise<{ challengeId: string; maskedEmail: string; expiresInSeconds: number }> {
+    return postJson('/api/auth/resend-otp', { challengeId });
   },
 
-  async requestReset(email: string): Promise<{ user: User; code: string }> {
-    const user = await this.findByEmail(email);
-    if (!user) throw new Error('Aucun compte trouvé avec cet email.');
-    const code = String(Math.floor(100000 + Math.random() * 900000));
-    await API.update('users', user.id, { reset_code: code });
-    return { user, code };
+  async requestReset(email: string): Promise<{ ok: boolean; message: string }> {
+    return postJson('/api/auth/forgot-password', { email });
   },
 
-  async confirmReset(email: string, code: string, newPassword: string): Promise<User> {
-    const user = await this.findByEmail(email);
-    if (!user) throw new Error('Compte introuvable.');
-    if (!code || String(user.reset_code) !== String(code)) throw new Error('Code de vérification invalide.');
+  async confirmReset(email: string, code: string, newPassword: string): Promise<{ ok: boolean }> {
     if (newPassword.length < 6) throw new Error('Le mot de passe doit contenir au moins 6 caractères.');
-    await API.update('users', user.id, { password_hash: await this.hash(newPassword), reset_code: '' });
-    return user;
+    return postJson('/api/auth/reset-password', { email, code, newPassword });
   },
 
   async updateProfile(fields: Partial<User>): Promise<User> {
@@ -136,13 +209,35 @@ export const Auth = {
     return user;
   },
 
-  async changePassword(current: string, next: string): Promise<void> {
-    const s = this.session();
-    if (!s) throw new Error('Non connecté.');
-    const user = await API.get<User>('users', s.userId);
-    const h = await this.hash(current);
-    if (user.password_hash && user.password_hash !== h) throw new Error('Mot de passe actuel incorrect.');
-    if (next.length < 6) throw new Error('Le nouveau mot de passe doit contenir au moins 6 caractères.');
-    await API.update('users', s.userId, { password_hash: await this.hash(next) });
-  }
+  async changePassword(currentPassword: string, newPassword: string): Promise<{ ok: boolean; emailSent?: boolean }> {
+    if (newPassword.length < 6) {
+      throw new Error('Le nouveau mot de passe doit contenir au moins 6 caractères.');
+    }
+    if (!memoryToken) {
+      await this.restoreSession();
+    }
+    return postJson('/api/auth/change-password', { currentPassword, newPassword }, true);
+  },
+
+  async adminResetUser(
+    userId: string,
+    action: 'set_password' | 'send_reset_otp',
+    newPassword?: string
+  ): Promise<{ ok: boolean; emailedTo?: string }> {
+    if (!memoryToken) {
+      await this.restoreSession();
+    }
+    return postJson('/api/auth/admin-reset-user', { userId, action, newPassword }, true);
+  },
 };
+
+export async function notifyMailEvent(payload: Record<string, any>): Promise<void> {
+  try {
+    if (!memoryToken) {
+      await Auth.restoreSession();
+    }
+    await postJson('/api/mail/notify-event', payload, true);
+  } catch {
+    // Non-blocking email notification
+  }
+}

@@ -1,13 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Eye, EyeOff, LogIn, UserPlus } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, KeyRound, LogIn, MailCheck, RefreshCw, UserPlus } from 'lucide-react';
 import { Layout } from '../components/Layout';
 import { AuthDeskIllustration } from '../components/AuthDeskIllustration';
 import { useApp } from '../context/AppContext';
-import { API } from '../lib/api';
 import { ADMIN_ROLES, Auth } from '../lib/auth';
 
-type AuthView = 'login' | 'register' | 'forgot' | 'reset';
+type AuthView = 'login' | 'otp' | 'register' | 'forgot' | 'reset';
 
 export default function ConnexionPage() {
   const navigate = useNavigate();
@@ -32,6 +31,13 @@ export default function ConnexionPage() {
   const [liEmail, setLiEmail] = useState('');
   const [liPassword, setLiPassword] = useState('');
 
+  // Login OTP 2FA step
+  const [otpChallengeId, setOtpChallengeId] = useState('');
+  const [otpMaskedEmail, setOtpMaskedEmail] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [otpExpiresSec, setOtpExpiresSec] = useState(600);
+  const [resendCooldown, setResendCooldown] = useState(0);
+
   // Register
   const [rgName, setRgName] = useState('');
   const [rgEmail, setRgEmail] = useState('');
@@ -41,7 +47,6 @@ export default function ConnexionPage() {
 
   // Forgot / Reset
   const [fgEmail, setFgEmail] = useState('');
-  const [resetCode, setResetCode] = useState('');
   const [rsCode, setRsCode] = useState('');
   const [rsPassword, setRsPassword] = useState('');
 
@@ -54,6 +59,15 @@ export default function ConnexionPage() {
     }
   }, [navigate, safeRedirect]);
 
+  useEffect(() => {
+    if (view !== 'otp') return;
+    const timer = window.setInterval(() => {
+      setResendCooldown(prev => (prev > 0 ? prev - 1 : 0));
+      setOtpExpiresSec(prev => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [view]);
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanEmail = liEmail.trim();
@@ -63,31 +77,57 @@ export default function ConnexionPage() {
     }
     setBusy(true);
     try {
-      const candidate = await Auth.findByEmail(cleanEmail);
-      if (candidate && ADMIN_ROLES.includes(candidate.role) && !candidate.password_hash) {
-        if (candidate.status === 'suspendu') throw new Error('Ce compte est suspendu.');
-        if (candidate.status === 'désactivé') throw new Error('Ce compte est désactivé.');
-        if (liPassword.length < 6) {
-          throw new Error('Le mot de passe doit contenir au moins 6 caractères.');
-        }
-        const loginTs = Date.now();
-        await API.update('users', candidate.id, { password_hash: await Auth.hash(liPassword), last_login_ts: loginTs });
-        Auth.saveSession({ ...candidate, last_login_ts: loginTs });
-        toast('Mot de passe administrateur initialisé ! Redirection…');
-        setTimeout(() => navigate(safeRedirect || '/admin', { replace: true }), 550);
-        return;
-      }
-
-      const user = await Auth.login(cleanEmail, liPassword);
-      if (ADMIN_ROLES.includes(user.role)) {
-        toast('Connexion administrateur réussie ! Redirection…');
-        setTimeout(() => navigate(safeRedirect || '/admin', { replace: true }), 550);
-      } else {
-        toast('Connexion réussie ! Redirection…');
-        setTimeout(() => navigate(safeRedirect || '/espace-client', { replace: true }), 550);
-      }
+      const challenge = await Auth.login(cleanEmail, liPassword);
+      setOtpChallengeId(challenge.challengeId);
+      setOtpMaskedEmail(challenge.maskedEmail);
+      setOtpExpiresSec(challenge.expiresInSeconds || 600);
+      setOtpCode('');
+      setResendCooldown(25);
+      setView('otp');
+      toast(`Code de vérification envoyé à ${challenge.maskedEmail}`);
     } catch (err: any) {
       toast(err.message || 'Erreur de connexion', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanCode = otpCode.replace(/\s+/g, '');
+    if (!/^\d{6}$/.test(cleanCode)) {
+      toast('Saisissez le code à 6 chiffres reçu par email.', 'error');
+      return;
+    }
+    setBusy(true);
+    try {
+      const user = await Auth.verifyOtp(otpChallengeId, cleanCode);
+      if (ADMIN_ROLES.includes(user.role)) {
+        toast('Connexion administrateur vérifiée ! Redirection…');
+        setTimeout(() => navigate(safeRedirect || '/admin', { replace: true }), 450);
+      } else {
+        toast('Connexion vérifiée ! Redirection…');
+        setTimeout(() => navigate(safeRedirect || '/espace-client', { replace: true }), 450);
+      }
+    } catch (err: any) {
+      toast(err.message || 'Code OTP invalide', 'error');
+      setBusy(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (resendCooldown > 0 || busy || !otpChallengeId) return;
+    setBusy(true);
+    try {
+      const next = await Auth.resendOtp(otpChallengeId);
+      setOtpChallengeId(next.challengeId);
+      setOtpMaskedEmail(next.maskedEmail);
+      setOtpExpiresSec(next.expiresInSeconds || 600);
+      setResendCooldown(25);
+      toast(`Nouveau code envoyé à ${next.maskedEmail}`);
+    } catch (err: any) {
+      toast(err.message || 'Impossible de renvoyer le code.', 'error');
+    } finally {
       setBusy(false);
     }
   };
@@ -98,29 +138,47 @@ export default function ConnexionPage() {
       toast('Vérifiez votre nom et votre email.', 'error');
       return;
     }
+    if (rgPassword.length < 6) {
+      toast('Le mot de passe doit contenir au moins 6 caractères.', 'error');
+      return;
+    }
     if (rgPassword !== rgPassword2) {
       toast('Les mots de passe ne correspondent pas.', 'error');
       return;
     }
     setBusy(true);
     try {
-      await Auth.register({ name: rgName.trim(), email: rgEmail.trim(), phone: rgPhone.trim(), password: rgPassword });
-      toast(`Compte créé ! Bienvenue ${rgName.trim()}`);
+      const res = await Auth.register({
+        name: rgName.trim(),
+        email: rgEmail.trim(),
+        phone: rgPhone.trim(),
+        password: rgPassword,
+      });
+      toast(
+        res.welcomeEmailSent
+          ? `Compte créé ! Un email de bienvenue a été envoyé à ${rgEmail.trim()}.`
+          : `Compte créé ! Bienvenue ${rgName.trim()}`
+      );
       setTimeout(() => navigate(safeRedirect || '/espace-client'), 650);
     } catch (err: any) {
-      toast(err.message || 'Erreur', 'error');
+      toast(err.message || 'Erreur lors de la création du compte', 'error');
       setBusy(false);
     }
   };
 
   const handleForgot = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(fgEmail.trim())) {
+      toast('Saisissez une adresse email valide.', 'error');
+      return;
+    }
     setBusy(true);
     try {
-      const { code } = await Auth.requestReset(fgEmail.trim());
-      setResetCode(code);
+      const res = await Auth.requestReset(fgEmail.trim());
+      setRsCode('');
+      setRsPassword('');
       setView('reset');
-      toast('Code de vérification généré.');
+      toast(res.message || 'Code de vérification envoyé par email.');
     } catch (err: any) {
       toast(err.message || 'Erreur', 'error');
     } finally {
@@ -135,6 +193,7 @@ export default function ConnexionPage() {
       await Auth.confirmReset(fgEmail.trim(), rsCode.trim(), rsPassword);
       toast('Mot de passe réinitialisé ! Connectez-vous.');
       setLiEmail(fgEmail.trim());
+      setLiPassword('');
       setView('login');
     } catch (err: any) {
       toast(err.message || 'Erreur', 'error');
@@ -148,34 +207,45 @@ export default function ConnexionPage() {
       title: 'Bon retour',
       sub: 'Connectez-vous à votre espace personnel ou d’administration',
       sideTitle: 'Pilotez vos commandes et documents',
-      sideSub: 'Suivez vos rédactions sur mesure, téléchargez vos fichiers et demandez vos révisions en un clic.'
+      sideSub: 'Suivez vos rédactions sur mesure, téléchargez vos fichiers et demandez vos révisions en un clic.',
+    },
+    otp: {
+      title: 'Vérification par email',
+      sub: `Saisissez le code à 6 chiffres envoyé à ${otpMaskedEmail || 'votre adresse email'}`,
+      sideTitle: 'Connexion protégée par code OTP',
+      sideSub: 'Un code unique à usage limité est envoyé via mail.wemantche.com pour protéger l’accès à vos documents.',
     },
     register: {
       title: 'Créer un compte',
       sub: 'Rejoignez WEMANTCHE REDACTION en quelques secondes',
       sideTitle: 'Lancez vos projets en toute sérénité',
-      sideSub: 'Centralisez vos mémoires, business plans et commandes personnalisées depuis un seul tableau de bord.'
+      sideSub: 'Centralisez vos mémoires, business plans et commandes personnalisées depuis un seul tableau de bord.',
     },
     forgot: {
       title: 'Mot de passe oublié',
       sub: 'Saisissez votre email pour recevoir un code de vérification',
       sideTitle: 'Récupérez votre accès rapidement',
-      sideSub: 'Un code sécurisé à 6 chiffres vous permet de réinitialiser votre mot de passe en toute sécurité.'
+      sideSub: 'Un code sécurisé à 6 chiffres vous permet de réinitialiser votre mot de passe en toute sécurité.',
     },
     reset: {
       title: 'Nouveau mot de passe',
-      sub: 'Renseignez le code reçu et votre nouveau mot de passe',
+      sub: 'Renseignez le code reçu par email et votre nouveau mot de passe',
       sideTitle: 'Sécurisez votre espace personnel',
-      sideSub: 'Choisissez un mot de passe d’au moins 6 caractères pour retrouver vos documents.'
-    }
+      sideSub: 'Choisissez un mot de passe d’au moins 6 caractères pour retrouver vos documents.',
+    },
   }[view];
+
+  const formatTimer = (sec: number) => {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${m}:${String(s).padStart(2, '0')}`;
+  };
 
   return (
     <Layout>
       <main className="auth-stage-section">
         <div className="auth-stage-container">
           <div className="auth-split-shell">
-            {/* Panneau gauche bleu avec titre + illustration 3D */}
             <aside className="auth-showcase-panel">
               <div className="auth-showcase-copy">
                 <h2>{panelCopy.sideTitle}</h2>
@@ -186,7 +256,6 @@ export default function ConnexionPage() {
               </div>
             </aside>
 
-            {/* Panneau droit formulaire épuré */}
             <section className="auth-form-panel" aria-label="Authentification client">
               <div className="auth-form-inner">
                 <div className="auth-brand-lockup">
@@ -214,7 +283,7 @@ export default function ConnexionPage() {
                       border: '1px solid rgba(44, 120, 239, 0.22)',
                       color: '#1e3a8a',
                       fontSize: '.85rem',
-                      fontWeight: 600
+                      fontWeight: 600,
                     }}
                   >
                     Connectez-vous ou créez un compte pour commander ou acheter votre document.
@@ -292,8 +361,98 @@ export default function ConnexionPage() {
                     </div>
 
                     <button type="submit" className="auth-primary-btn" disabled={busy}>
-                      {busy ? 'Connexion…' : 'Se connecter'}
+                      {busy ? 'Vérification et envoi du code OTP…' : 'Continuer'}
                     </button>
+                  </form>
+                )}
+
+                {view === 'otp' && (
+                  <form onSubmit={handleVerifyOtp} className="auth-clean-form" noValidate>
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 10,
+                        padding: '12px 14px',
+                        borderRadius: 12,
+                        background: 'rgba(37, 99, 235, 0.08)',
+                        border: '1px solid rgba(37, 99, 235, 0.2)',
+                        color: '#1e3a8a',
+                        fontSize: '.85rem',
+                        fontWeight: 600,
+                      }}
+                    >
+                      <MailCheck size={18} style={{ flexShrink: 0 }} />
+                      <div>
+                        Code envoyé à <strong>{otpMaskedEmail}</strong>
+                        <div style={{ fontSize: '.76rem', opacity: 0.85, marginTop: 2 }}>
+                          {otpExpiresSec > 0
+                            ? `Valable pendant ${formatTimer(otpExpiresSec)}`
+                            : 'Code expiré — demandez un nouveau code.'}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="auth-input-wrap">
+                      <label htmlFor="otp-code" className="sr-only">
+                        Code OTP à 6 chiffres
+                      </label>
+                      <input
+                        id="otp-code"
+                        type="text"
+                        required
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        maxLength={6}
+                        placeholder="••••••"
+                        value={otpCode}
+                        onChange={e => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        style={{
+                          textAlign: 'center',
+                          letterSpacing: '0.45em',
+                          fontWeight: 800,
+                          fontSize: '1.25rem',
+                        }}
+                      />
+                    </div>
+
+                    <button type="submit" className="auth-primary-btn" disabled={busy || otpCode.length !== 6}>
+                      <KeyRound size={16} style={{ marginRight: 6 }} />
+                      {busy ? 'Validation…' : 'Vérifier et me connecter'}
+                    </button>
+
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 12,
+                        flexWrap: 'wrap',
+                        marginTop: 6,
+                      }}
+                    >
+                      <button
+                        type="button"
+                        className="auth-back-link"
+                        onClick={() => {
+                          setView('login');
+                          setOtpCode('');
+                        }}
+                      >
+                        <ArrowLeft size={15} /> Modifier mes identifiants
+                      </button>
+
+                      <button
+                        type="button"
+                        className="auth-text-link"
+                        disabled={resendCooldown > 0 || busy}
+                        onClick={handleResendOtp}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                      >
+                        <RefreshCw size={14} />
+                        {resendCooldown > 0 ? `Renvoyer (${resendCooldown}s)` : 'Renvoyer le code'}
+                      </button>
+                    </div>
                   </form>
                 )}
 
@@ -416,7 +575,7 @@ export default function ConnexionPage() {
                       />
                     </div>
                     <button type="submit" className="auth-primary-btn" disabled={busy}>
-                      {busy ? 'Envoi…' : 'Envoyer le code'}
+                      {busy ? 'Envoi par email…' : 'Envoyer le code par email'}
                     </button>
                     <button type="button" className="auth-back-link" onClick={() => setView('login')}>
                       <ArrowLeft size={15} /> Retour à la connexion
@@ -426,11 +585,19 @@ export default function ConnexionPage() {
 
                 {view === 'reset' && (
                   <form onSubmit={handleReset} className="auth-clean-form" noValidate>
-                    {resetCode && (
-                      <div className="auth-demo-code">
-                        Code de vérification généré : <strong>{resetCode}</strong>
-                      </div>
-                    )}
+                    <div
+                      style={{
+                        padding: '10px 14px',
+                        borderRadius: 12,
+                        background: 'rgba(16, 185, 129, 0.09)',
+                        border: '1px solid rgba(16, 185, 129, 0.25)',
+                        color: '#065f46',
+                        fontSize: '.84rem',
+                        fontWeight: 600,
+                      }}
+                    >
+                      Un code à 6 chiffres vient d’être envoyé à <strong>{fgEmail}</strong> (valable 15 minutes).
+                    </div>
                     <div className="auth-input-wrap">
                       <label htmlFor="rs-code" className="sr-only">
                         Code de vérification
@@ -440,10 +607,11 @@ export default function ConnexionPage() {
                         type="text"
                         required
                         inputMode="numeric"
+                        autoComplete="one-time-code"
                         maxLength={6}
                         placeholder="Code à 6 chiffres"
                         value={rsCode}
-                        onChange={e => setRsCode(e.target.value)}
+                        onChange={e => setRsCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                       />
                     </div>
                     <div className="auth-input-wrap has-toggle">

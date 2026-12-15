@@ -11,6 +11,7 @@ import {
 import { computeOrderQuote, type RequestedOrderItem } from '../src/lib/pricing.ts';
 import type { Category, Deadline, DocType, DocTypeConfigRecord, Product, SettingItem } from '../src/types.ts';
 import { Db } from './db.ts';
+import { sendCatalogOrderConfirmationEmail, sendCustomOrderConfirmationEmail } from './mailer.ts';
 
 type FedaPayMode = 'sandbox' | 'live';
 
@@ -330,7 +331,9 @@ async function applyVerifiedTransactionToOrder(
   }
 
   if (nextOrderStatus === 'payée' && !wasPaid) {
-    await notifyAdminOrderPaid({ ...order, ...patch }, false);
+    const mergedOrder = { ...order, ...patch };
+    await notifyAdminOrderPaid(mergedOrder, false);
+    sendCatalogOrderConfirmationEmail({ order: mergedOrder, isFree: false }).catch(() => undefined);
   }
 
   return { txStatus, orderStatus: nextOrderStatus, amountMismatch };
@@ -386,7 +389,9 @@ async function applyVerifiedTransactionToCustomOrder(
   }
 
   if (nextPaymentStatus === 'payée' && !wasPaid) {
-    await notifyAdminCustomOrderPaid({ ...order, ...patch });
+    const mergedOrder = { ...order, ...patch };
+    await notifyAdminCustomOrderPaid(mergedOrder);
+    sendCustomOrderConfirmationEmail({ order: mergedOrder }).catch(() => undefined);
   }
 
   return {
@@ -543,6 +548,7 @@ export function registerFedaPayRoutes(app: Express): void {
           status: 'payée'
         });
         await notifyAdminOrderPaid(freeOrder, true);
+        sendCatalogOrderConfirmationEmail({ order: freeOrder, isFree: true }).catch(() => undefined);
         return res.status(201).json({
           ok: true,
           free: true,

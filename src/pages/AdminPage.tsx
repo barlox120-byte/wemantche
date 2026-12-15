@@ -27,13 +27,15 @@ import {
   TestimonialModal
 } from '../components/admin/AdminModals';
 import { DocTypeConfigModal } from '../components/admin/DocTypeConfigModal';
+import { AdminEmailsPanel } from '../components/admin/AdminEmailsPanel';
+import { AdminSecurityModal } from '../components/admin/AdminSecurityModal';
 import { AdminTrafficPanel } from '../components/admin/AdminTrafficPanel';
 import { DashboardRealtimeTraffic } from '../components/admin/DashboardRealtimeTraffic';
 import { Stars } from '../components/Layout';
 import { useApp } from '../context/AppContext';
 import { SITE_DOC_TYPES } from '../data/configuratorData';
 import { API, fmtPrice, slugify } from '../lib/api';
-import { Auth } from '../lib/auth';
+import { Auth, notifyMailEvent } from '../lib/auth';
 import {
   buildDefaultDocTypeConfig,
   buildDocTypeConfigRecordId,
@@ -109,6 +111,7 @@ type PanelId =
   | 'admin-notifs'
   | 'admin-reviews'
   | 'admin-messages'
+  | 'admin-emails'
   | 'admin-content';
 
 const ADMIN_PANEL_STORAGE_KEY = 'wm_admin_panel';
@@ -124,6 +127,7 @@ const VALID_PANELS = new Set<PanelId>([
   'admin-notifs',
   'admin-reviews',
   'admin-messages',
+  'admin-emails',
   'admin-content'
 ]);
 
@@ -435,6 +439,7 @@ export default function AdminPage() {
 
   const [panel, setPanel] = useState<PanelId>(readSavedAdminPanel);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [securityModalOpen, setSecurityModalOpen] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const [products, setProducts] = useState<Product[]>([]);
@@ -1756,6 +1761,14 @@ export default function AdminPage() {
           `Votre commande personnalisée ${co.order_number} est désormais « ${status} ».`,
           '/espace-client'
         );
+        void notifyMailEvent({
+          eventType: 'custom_status',
+          to: co.customer_email,
+          name: co.customer_name,
+          orderNumber: co.order_number,
+          statusLabel: status,
+          priceLabel: co.estimated_price ? fmtPrice(co.estimated_price) : '',
+        });
       }
       toast(`Statut mis à jour : ${status}`);
     } catch {
@@ -1888,6 +1901,7 @@ export default function AdminPage() {
         { id: 'admin-notifs', icon: 'fa-regular fa-bell', label: 'Notifications', badge: unreadAdminNotifs },
         { id: 'admin-reviews', icon: 'fa-regular fa-star', label: 'Avis' },
         { id: 'admin-messages', icon: 'fa-regular fa-envelope', label: 'Messages', badge: unreadMessagesCount },
+        { id: 'admin-emails', icon: 'fa-solid fa-paper-plane', label: 'Emails & Campagnes' },
         { id: 'admin-content', icon: 'fa-regular fa-newspaper', label: 'Contenus' }
       ]
     }
@@ -1908,6 +1922,7 @@ export default function AdminPage() {
     'admin-notifs': 'Alertes opérationnelles et journal des actions administrateur.',
     'admin-reviews': 'Approuvez ou supprimez les avis clients publiés sur les documents.',
     'admin-messages': 'Répondez aux demandes clients et archivez les échanges résolus.',
+    'admin-emails': 'Serveur SMTP mail.wemantche.com, campagnes email ciblées et journal des envois.',
     'admin-content': 'Publiez vos articles de blog et gérez les témoignages clients.'
   };
 
@@ -1941,6 +1956,17 @@ export default function AdminPage() {
         </div>
       ))}
       <div className="adm-nav-section" style={{ marginTop: 'auto' }}>
+        <button
+          type="button"
+          className="adm-nav-item"
+          onClick={() => {
+            setMobileNavOpen(false);
+            setSecurityModalOpen(true);
+          }}
+        >
+          <i className="fa-solid fa-key" />
+          <span>Mot de passe</span>
+        </button>
         <Link to="/" className="adm-nav-item">
           <i className="fa-solid fa-arrow-up-right-from-square" />
           <span>Boutique publique</span>
@@ -2096,7 +2122,13 @@ export default function AdminPage() {
               >
                 <i className="fa-solid fa-plus" /> Nouveau produit
               </button>
-              <div className="adm-operator-chip">
+              <button
+                type="button"
+                className="adm-operator-chip"
+                onClick={() => setSecurityModalOpen(true)}
+                title="Modifier mon mot de passe administrateur"
+                style={{ cursor: 'pointer', border: 'none', textAlign: 'left' }}
+              >
                 <span className="adm-operator-avatar" aria-hidden="true">
                   {initials}
                 </span>
@@ -2104,7 +2136,7 @@ export default function AdminPage() {
                   <strong>{session?.name || session?.email || 'Admin'}</strong>
                   <span>{session?.role || 'super_admin'}</span>
                 </div>
-              </div>
+              </button>
             </div>
           </header>
 
@@ -4220,6 +4252,15 @@ export default function AdminPage() {
                 </>
               )}
 
+              {panel === 'admin-emails' && (
+                <AdminEmailsPanel
+                  users={users}
+                  orders={orders}
+                  customOrders={customOrders}
+                  toast={toast}
+                />
+              )}
+
               {/* 9. Avis (modération) */}
               {panel === 'admin-reviews' && (
                 <div className="dash-card">
@@ -4867,6 +4908,12 @@ export default function AdminPage() {
         onOpenDelivery={o => setDeliveryOrder(o)}
         toast={toast}
         logAction={logAction}
+      />
+
+      <AdminSecurityModal
+        open={securityModalOpen}
+        onClose={() => setSecurityModalOpen(false)}
+        toast={toast}
       />
 
       {/* Confirmation dialog */}

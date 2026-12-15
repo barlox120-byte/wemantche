@@ -6,6 +6,7 @@ import { Suspense, lazy, useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AppProvider } from './context/AppContext';
 import { trackPageView } from './lib/analytics';
+import { Auth } from './lib/auth';
 import { warmSiteImages } from './lib/prefetch';
 import HomePage from './pages/HomePage';
 
@@ -66,6 +67,7 @@ function ScrollToTop() {
 export default function App() {
   useEffect(() => {
     warmSiteImages();
+    void Auth.restoreSession();
   }, []);
 
   return (

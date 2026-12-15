@@ -336,3 +336,39 @@ export interface SiteVisit {
   created_at?: number;
   deleted?: boolean;
 }
+
+export interface EmailCampaign {
+  id: string;
+  subject: string;
+  audience: string;
+  recipient_emails?: string[];
+  body_html: string;
+  body_text?: string;
+  cta_label?: string;
+  cta_url?: string;
+  recipients_count: number;
+  sent_count: number;
+  failed_count: number;
+  status: string;
+  sent_by?: string;
+  sent_at?: number;
+  created_at?: number;
+  updated_at?: number;
+  deleted?: boolean;
+}
+
+export interface EmailLogItem {
+  id: string;
+  campaign_id?: string;
+  recipient_email: string;
+  recipient_name?: string;
+  template: string;
+  subject: string;
+  status: string;
+  error_message?: string;
+  sent_at: number;
+  created_at?: number;
+  updated_at?: number;
+  deleted?: boolean;
+}
+

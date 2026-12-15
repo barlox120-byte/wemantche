@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { API, fmtPrice, slugify } from '../../lib/api';
-import { Auth } from '../../lib/auth';
+import { Auth, notifyMailEvent } from '../../lib/auth';
 import {
   CUSTOM_ORDER_STATUS_OPTIONS,
   getCustomOrderStatusMeta,
@@ -1285,6 +1285,14 @@ export function DeliveryModal({
         `Le document final de votre commande ${order.order_number || ''} (${order.doc_type || 'document'}) est disponible dans votre espace personnel.`,
         '/espace-client'
       );
+      void notifyMailEvent({
+        eventType: 'delivery_ready',
+        to: order.customer_email,
+        name: order.customer_name,
+        orderNumber: order.order_number,
+        docType: order.doc_type,
+        fileName: files[0]?.name || '',
+      });
     }
   };
 
@@ -2974,13 +2982,16 @@ export function ClientModal({
 
   const handleGenerateReset = async () => {
     try {
-      const code = String(Math.floor(100000 + Math.random() * 900000));
-      await API.update('users', user.id, { reset_code: code });
-      setResetResult(code);
-      logAction('Génération code réinitialisation', user.id, user.email);
-      toast('Code de réinitialisation généré.');
-    } catch {
-      toast('Erreur.', 'error');
+      const res = await Auth.adminResetUser(user.id, 'send_reset_otp');
+      setResetResult(
+        res.emailedTo
+          ? `Code envoyé par email à ${res.emailedTo}`
+          : 'Code de réinitialisation envoyé par email.'
+      );
+      logAction('Envoi code réinitialisation OTP', user.id, user.email);
+      toast('Code de réinitialisation envoyé par email au client.');
+    } catch (err: any) {
+      toast(err?.message || 'Erreur lors de l’envoi du code.', 'error');
     }
   };
 
@@ -2990,13 +3001,12 @@ export function ClientModal({
       return;
     }
     try {
-      const hash = await Auth.hash(newPass);
-      await API.update('users', user.id, { password_hash: hash, reset_code: '' });
+      await Auth.adminResetUser(user.id, 'set_password', newPass);
       setNewPass('');
       logAction('Remplacement mot de passe', user.id, user.email);
-      toast('Nouveau mot de passe enregistré (haché).');
-    } catch {
-      toast('Erreur.', 'error');
+      toast('Nouveau mot de passe enregistré (PBKDF2-SHA256) et confirmation envoyée.');
+    } catch (err: any) {
+      toast(err?.message || 'Erreur lors de la mise à jour.', 'error');
     }
   };
 
@@ -3226,17 +3236,16 @@ export function ClientModal({
           <i className="fa-solid fa-key" style={{ color: 'var(--primary)' }} /> Mot de passe
         </h4>
         <p style={{ fontSize: '.8rem', color: 'var(--text-muted)', margin: '0 0 10px' }}>
-          <i className="fa-solid fa-shield-halved" /> Les mots de passe sont <b>hachés (SHA-256 salé)</b> : ils ne sont
-          jamais visibles ni récupérables en clair. Vous pouvez uniquement les réinitialiser ou les remplacer.
+          <i className="fa-solid fa-shield-halved" /> Les mots de passe sont <b>hachés (PBKDF2-SHA256 salé)</b> côté
+          serveur : ils ne sont jamais visibles ni récupérables en clair.
         </p>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
           <button type="button" className="btn btn-outline btn-sm" onClick={handleGenerateReset}>
-            <i className="fa-solid fa-link" /> Générer un code de réinitialisation
+            <i className="fa-solid fa-envelope" /> Envoyer un code OTP de réinitialisation
           </button>
           {resetResult && (
-            <span style={{ fontSize: '.82rem', color: 'var(--text-muted)', alignSelf: 'center' }}>
-              Code : <b>{resetResult}</b> — à communiquer au client (page « Mot de passe oublié »).{' '}
-              <small>En production, un lien sécurisé serait envoyé par email.</small>
+            <span style={{ fontSize: '.82rem', color: '#059669', fontWeight: 600, alignSelf: 'center' }}>
+              <i className="fa-solid fa-circle-check" /> {resetResult}
             </span>
           )}
         </div>
@@ -3348,6 +3357,13 @@ export function ConversationModal({
         `Notre équipe a répondu à votre message « ${message.subject || ''} ». Consultez votre espace client.`,
         '/espace-client'
       );
+      void notifyMailEvent({
+        eventType: 'support_reply',
+        to: message.email,
+        name: message.name,
+        subject: message.subject || 'Votre message support',
+        replyBody: body,
+      });
       setReplyText('');
       onReplied(row, message.id);
       logAction('Réponse message', message.id, message.subject || '');
@@ -3590,6 +3606,14 @@ export function CustomOrderInspectorModal({
           `Votre commande ${order.order_number} est désormais « ${clientStatusLbl} » (tarif : ${fmtPrice(nextPriceNum)}).`,
           '/espace-client'
         );
+        void notifyMailEvent({
+          eventType: 'custom_status',
+          to: order.customer_email,
+          name: order.customer_name,
+          orderNumber: order.order_number,
+          statusLabel: clientStatusLbl,
+          priceLabel: fmtPrice(nextPriceNum),
+        });
       }
       toast('Modifications enregistrées.');
     } catch {
