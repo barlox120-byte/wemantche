@@ -25,12 +25,22 @@ import {
   ProductModal,
   TestimonialModal
 } from '../components/admin/AdminModals';
+import { DocTypeConfigModal } from '../components/admin/DocTypeConfigModal';
 import { AdminTrafficPanel } from '../components/admin/AdminTrafficPanel';
 import { DashboardRealtimeTraffic } from '../components/admin/DashboardRealtimeTraffic';
 import { Stars } from '../components/Layout';
 import { useApp } from '../context/AppContext';
-import { API, fmtPrice } from '../lib/api';
+import { SITE_DOC_TYPES } from '../data/configuratorData';
+import { API, fmtPrice, slugify } from '../lib/api';
 import { Auth } from '../lib/auth';
+import {
+  buildDefaultDocTypeConfig,
+  DOC_TYPE_ICON_CHOICES,
+  parseDocTypeConfigsMap,
+  resolveDocTypeConfig,
+  SUR_MESURE_DOC_CONFIGS_KEY,
+  type DocTypeCustomConfig
+} from '../lib/customConfig';
 import { Notify } from '../lib/files';
 import {
   computeAdminMetrics,
@@ -104,12 +114,54 @@ type PanelId =
   | 'admin-messages'
   | 'admin-content';
 
+const ADMIN_PANEL_STORAGE_KEY = 'wm_admin_panel';
+const VALID_PANELS = new Set<PanelId>([
+  'admin-dashboard',
+  'admin-traffic',
+  'admin-products',
+  'admin-categories',
+  'admin-pricing',
+  'admin-orders',
+  'admin-custom',
+  'admin-clients',
+  'admin-notifs',
+  'admin-reviews',
+  'admin-messages',
+  'admin-content'
+]);
+
+function readSavedAdminPanel(): PanelId {
+  try {
+    const saved = sessionStorage.getItem(ADMIN_PANEL_STORAGE_KEY) as PanelId | null;
+    if (saved && VALID_PANELS.has(saved)) return saved;
+  } catch {
+    // ignore storage errors
+  }
+  return 'admin-dashboard';
+}
+
+function isAdminInputFocused(): boolean {
+  if (typeof document === 'undefined') return false;
+  const active = document.activeElement as HTMLElement | null;
+  if (!active || !active.closest('.adm-shell')) return false;
+  const tag = active.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || active.isContentEditable;
+}
+
 function PricingRow({
   docType,
-  onSave
+  detailsCount,
+  optionsCount,
+  onSave,
+  onConfigure,
+  onDelete
 }: {
   docType: DocType;
+  detailsCount: number;
+  optionsCount: number;
   onSave: (id: string, data: Partial<DocType>) => Promise<void>;
+  onConfigure: (docType: DocType) => void;
+  onDelete: (docType: DocType) => void;
 }) {
   const [fixedPrice, setFixedPrice] = useState(String(docType.fixed_price || 0));
   const [minPages, setMinPages] = useState(String(docType.min_pages || 1));
@@ -126,7 +178,15 @@ function PricingRow({
     setThreshold(String(docType.page_threshold || 0));
     setExtraFee(String(docType.extra_page_fee || 0));
     setActive(!!docType.active);
-  }, [docType]);
+  }, [
+    docType.id,
+    docType.fixed_price,
+    docType.min_pages,
+    docType.max_pages,
+    docType.page_threshold,
+    docType.extra_page_fee,
+    docType.active
+  ]);
 
   const handleSave = async () => {
     setSaving(true);
@@ -159,7 +219,7 @@ function PricingRow({
           step={1}
           value={fixedPrice}
           onChange={e => setFixedPrice(e.target.value)}
-          style={{ width: 110, padding: '7px 10px', fontSize: '.88rem' }}
+          style={{ width: 105, padding: '7px 10px', fontSize: '.88rem' }}
           aria-label={`Prix fixe ${docType.name}`}
         />
       </td>
@@ -170,7 +230,7 @@ function PricingRow({
           min={1}
           value={minPages}
           onChange={e => setMinPages(e.target.value)}
-          style={{ width: 76, padding: '7px 10px', fontSize: '.88rem' }}
+          style={{ width: 70, padding: '7px 10px', fontSize: '.88rem' }}
           aria-label={`Pages minimum ${docType.name}`}
         />
       </td>
@@ -181,7 +241,7 @@ function PricingRow({
           min={1}
           value={maxPages}
           onChange={e => setMaxPages(e.target.value)}
-          style={{ width: 76, padding: '7px 10px', fontSize: '.88rem' }}
+          style={{ width: 70, padding: '7px 10px', fontSize: '.88rem' }}
           aria-label={`Pages maximum ${docType.name}`}
         />
       </td>
@@ -192,7 +252,7 @@ function PricingRow({
           min={0}
           value={threshold}
           onChange={e => setThreshold(e.target.value)}
-          style={{ width: 76, padding: '7px 10px', fontSize: '.88rem' }}
+          style={{ width: 70, padding: '7px 10px', fontSize: '.88rem' }}
           aria-label={`Seuil de pages ${docType.name}`}
           title="0 = pas de supplément de pages"
         />
@@ -205,18 +265,47 @@ function PricingRow({
           step={1}
           value={extraFee}
           onChange={e => setExtraFee(e.target.value)}
-          style={{ width: 96, padding: '7px 10px', fontSize: '.88rem' }}
+          style={{ width: 88, padding: '7px 10px', fontSize: '.88rem' }}
           aria-label={`Supplément par page ${docType.name}`}
         />
+      </td>
+      <td style={{ whiteSpace: 'nowrap' }}>
+        <button
+          type="button"
+          className="btn btn-outline btn-sm"
+          style={{ padding: '6px 10px', fontSize: '.78rem' }}
+          onClick={() => onConfigure(docType)}
+          title="Ajouter ou supprimer des détails et options pour ce document"
+        >
+          <i className="fa-solid fa-sliders" /> {detailsCount} dét. · {optionsCount} opt.
+        </button>
       </td>
       <td>
         <label className="filter-check" style={{ padding: 0 }}>
           <input type="checkbox" checked={active} onChange={e => setActive(e.target.checked)} />
         </label>
       </td>
-      <td>
-        <button type="button" className="btn btn-primary btn-sm" onClick={handleSave} disabled={saving} title="Enregistrer" aria-label="Enregistrer">
+      <td style={{ whiteSpace: 'nowrap' }}>
+        <button
+          type="button"
+          className="btn btn-primary btn-sm"
+          onClick={handleSave}
+          disabled={saving}
+          title="Enregistrer les tarifs"
+          aria-label="Enregistrer"
+          style={{ marginRight: 6 }}
+        >
           <i className="fa-regular fa-floppy-disk" />
+        </button>
+        <button
+          type="button"
+          className="icon-btn"
+          style={{ width: 34, height: 34, color: '#ef4444', display: 'inline-grid' }}
+          onClick={() => onDelete(docType)}
+          title="Supprimer ce type de document"
+          aria-label={`Supprimer ${docType.name}`}
+        >
+          <i className="fa-regular fa-trash-can" />
         </button>
       </td>
     </tr>
@@ -245,7 +334,7 @@ function DeadlineRow({
     setFixed(String(deadline.fee_fixed || 0));
     setOrder(String(deadline.sort_order || 0));
     setActive(!!deadline.active);
-  }, [deadline]);
+  }, [deadline.id, deadline.label, deadline.fee_percent, deadline.fee_fixed, deadline.sort_order, deadline.active]);
 
   const handleSave = async () => {
     setSaving(true);
@@ -345,7 +434,7 @@ export default function AdminPage() {
   const { toast, refreshCategories } = useApp();
   const session = Auth.session();
 
-  const [panel, setPanel] = useState<PanelId>('admin-dashboard');
+  const [panel, setPanel] = useState<PanelId>(readSavedAdminPanel);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [loading, setLoading] = useState(true);
 
@@ -393,6 +482,16 @@ export default function AdminPage() {
   const [maxDownloadsInput, setMaxDownloadsInput] = useState('3');
   const [addingDeadline, setAddingDeadline] = useState(false);
   const [newDeadlineLabel, setNewDeadlineLabel] = useState('');
+  const [addingDocType, setAddingDocType] = useState(false);
+  const [seedingDocTypes, setSeedingDocTypes] = useState(false);
+  const [newDocName, setNewDocName] = useState('');
+  const [newDocIcon, setNewDocIcon] = useState('fa-file-lines');
+  const [newDocPrice, setNewDocPrice] = useState('15000');
+  const [newDocMinPages, setNewDocMinPages] = useState('1');
+  const [newDocMaxPages, setNewDocMaxPages] = useState('100');
+  const [newDocThreshold, setNewDocThreshold] = useState('20');
+  const [newDocExtraFee, setNewDocExtraFee] = useState('800');
+  const [editingDocTypeConfig, setEditingDocTypeConfig] = useState<DocType | null>(null);
 
   // Modals state
   const [productModalOpen, setProductModalOpen] = useState(false);
@@ -422,6 +521,11 @@ export default function AdminPage() {
 
   const mountedRef = useRef(true);
   const lastSyncRef = useRef(0);
+  const syncInFlightRef = useRef(false);
+  const visitsSyncInFlightRef = useRef(false);
+  const dataSigsRef = useRef<Record<string, string>>({});
+  const inlineAddOpenRef = useRef(false);
+  inlineAddOpenRef.current = Boolean(addingDeadline || addingDocType);
   const modalOpenRef = useRef(false);
   modalOpenRef.current = Boolean(
     productModalOpen ||
@@ -431,6 +535,7 @@ export default function AdminPage() {
       deliveryOrder ||
       selectedClient ||
       conversationMsg ||
+      editingDocTypeConfig ||
       confirmState
   );
 
@@ -608,12 +713,28 @@ export default function AdminPage() {
     );
   };
 
+  const commitIfChanged = useCallback(<T,>(key: string, nextVal: T, setter: React.Dispatch<React.SetStateAction<T>>): boolean => {
+    let sig = '';
+    try {
+      sig = JSON.stringify(nextVal);
+    } catch {
+      setter(nextVal);
+      return true;
+    }
+    if (dataSigsRef.current[key] === sig) return false;
+    dataSigsRef.current[key] = sig;
+    setter(nextVal);
+    return true;
+  }, []);
+
   const loadAdminData = useCallback(
     async ({ silent = false, manual = false }: { silent?: boolean; manual?: boolean } = {}) => {
       if (!Auth.isAdmin()) return;
-      if (silent) {
+      if (syncInFlightRef.current && !manual) return;
+      syncInFlightRef.current = true;
+      if (manual) {
         setRefreshing(true);
-      } else {
+      } else if (!silent) {
         setLoading(true);
       }
       try {
@@ -655,90 +776,125 @@ export default function AdminPage() {
         const keptProducts = keep(p);
         const keptCategories = keep(c);
         const keptProductIdSet = new Set(keptProducts.map(item => item.id));
-        setProducts(keptProducts);
-        setSelectedProductIds(prev => prev.filter(id => keptProductIdSet.has(id)));
-        setCategories(keptCategories);
-        void refreshCategories(keptCategories);
-        setOrders(keep(o));
-        setCustomOrders(keep(co));
-        setReviews(keep(r));
-        setMessages(keep(m));
-        setBlogPosts(keep(b));
-        setTestimonials(keep(t));
-        setDocTypes(keep(dt).sort((a, b2) => (a.sort_order || 0) - (b2.sort_order || 0)));
-        setDeadlines(keep(dl).sort((a, b2) => (a.sort_order || 0) - (b2.sort_order || 0)));
-        setOrderFiles(keep(of_));
-        setSettings(loadedSettings);
-        if (maxDlSetting) setMaxDownloadsInput(String(parseInt(maxDlSetting.value, 10) || 3));
-        setUsers(allUsers);
-        setProductFiles(keep(pfl).sort((a, b2) => (a.sort_order || 0) - (b2.sort_order || 0)));
-        setMsgReplies(keep(mr).sort((a, b2) => (a.created_ts || 0) - (b2.created_ts || 0)));
-        setNotifs(
+
+        if (commitIfChanged('products', keptProducts, setProducts)) {
+          setSelectedProductIds(prev => prev.filter(id => keptProductIdSet.has(id)));
+        }
+        if (commitIfChanged('categories', keptCategories, setCategories)) {
+          void refreshCategories(keptCategories);
+        }
+        commitIfChanged('orders', keep(o), setOrders);
+        commitIfChanged('custom_orders', keep(co), setCustomOrders);
+        commitIfChanged('reviews', keep(r), setReviews);
+        commitIfChanged('messages', keep(m), setMessages);
+        commitIfChanged('blog_posts', keep(b), setBlogPosts);
+        commitIfChanged('testimonials', keep(t), setTestimonials);
+        commitIfChanged(
+          'doc_types',
+          keep(dt).sort((a, b2) => (a.sort_order || 0) - (b2.sort_order || 0)),
+          setDocTypes
+        );
+        commitIfChanged(
+          'deadlines',
+          keep(dl).sort((a, b2) => (a.sort_order || 0) - (b2.sort_order || 0)),
+          setDeadlines
+        );
+        commitIfChanged('order_files', keep(of_), setOrderFiles);
+        if (commitIfChanged('settings', loadedSettings, setSettings) && maxDlSetting && !isAdminInputFocused()) {
+          setMaxDownloadsInput(String(parseInt(maxDlSetting.value, 10) || 3));
+        }
+        commitIfChanged('users', allUsers, setUsers);
+        commitIfChanged(
+          'product_files',
+          keep(pfl).sort((a, b2) => (a.sort_order || 0) - (b2.sort_order || 0)),
+          setProductFiles
+        );
+        commitIfChanged(
+          'message_replies',
+          keep(mr).sort((a, b2) => (a.created_ts || 0) - (b2.created_ts || 0)),
+          setMsgReplies
+        );
+        commitIfChanged(
+          'notifications',
           keep(nt)
             .filter(n => adminEmails.has((n.user_email || '').toLowerCase()))
-            .sort((a, b2) => (b2.created_ts || 0) - (a.created_ts || 0))
+            .sort((a, b2) => (b2.created_ts || 0) - (a.created_ts || 0)),
+          setNotifs
         );
-        setLogs(keep(lg).sort((a, b2) => (b2.created_ts || 0) - (a.created_ts || 0)));
-        setSiteVisits(
-          keep(sv).sort((a, b2) => Number(b2.visited_ts || b2.created_at || 0) - Number(a.visited_ts || a.created_at || 0))
+        commitIfChanged(
+          'admin_logs',
+          keep(lg).sort((a, b2) => (b2.created_ts || 0) - (a.created_ts || 0)),
+          setLogs
         );
-        const nowSync = Date.now();
-        setVisitsUpdatedAt(nowSync);
-        lastSyncRef.current = nowSync;
+        const sortedVisits = keep(sv).sort(
+          (a, b2) => Number(b2.visited_ts || b2.created_at || 0) - Number(a.visited_ts || a.created_at || 0)
+        );
+        if (commitIfChanged('site_visits', sortedVisits, setSiteVisits) || manual) {
+          setVisitsUpdatedAt(Date.now());
+        }
+        lastSyncRef.current = Date.now();
         if (manual) toast('Données actualisées.');
       } catch (err) {
         console.error(err);
         if (!silent || manual) toast('Erreur de chargement des données.', 'error');
       } finally {
+        syncInFlightRef.current = false;
         if (mountedRef.current) {
           setLoading(false);
-          setRefreshing(false);
+          if (manual) setRefreshing(false);
         }
       }
     },
-    [toast]
+    [commitIfChanged, refreshCategories, toast]
   );
 
-  const refreshVisitsOnly = useCallback(async () => {
-    if (!Auth.isAdmin()) return;
-    setRefreshingVisits(true);
-    try {
-      const sv = await API.list<SiteVisit>('site_visits', { limit: 2000 }, { force: true });
-      if (!mountedRef.current) return;
-      const kept = (sv.data || [])
-        .filter(x => !x.deleted)
-        .sort((a, b2) => Number(b2.visited_ts || b2.created_at || 0) - Number(a.visited_ts || a.created_at || 0));
-      setSiteVisits(kept);
-      setVisitsUpdatedAt(Date.now());
-    } catch {
-      // Non-blocking background sync
-    } finally {
-      if (mountedRef.current) setRefreshingVisits(false);
-    }
-  }, []);
+  const refreshVisitsOnly = useCallback(
+    async ({ silent = false }: { silent?: boolean } = {}) => {
+      if (!Auth.isAdmin()) return;
+      if (visitsSyncInFlightRef.current) return;
+      visitsSyncInFlightRef.current = true;
+      if (!silent) setRefreshingVisits(true);
+      try {
+        const sv = await API.list<SiteVisit>('site_visits', { limit: 2000 }, { force: true });
+        if (!mountedRef.current) return;
+        const kept = (sv.data || [])
+          .filter(x => !x.deleted)
+          .sort((a, b2) => Number(b2.visited_ts || b2.created_at || 0) - Number(a.visited_ts || a.created_at || 0));
+        if (commitIfChanged('site_visits', kept, setSiteVisits) || !silent) {
+          setVisitsUpdatedAt(Date.now());
+        }
+      } catch {
+        // Non-blocking background sync
+      } finally {
+        visitsSyncInFlightRef.current = false;
+        if (mountedRef.current && !silent) setRefreshingVisits(false);
+      }
+    },
+    [commitIfChanged]
+  );
 
   useEffect(() => {
     mountedRef.current = true;
     void loadAdminData();
 
     const syncIfStale = () => {
-      if (modalOpenRef.current) return;
-      if (Date.now() - lastSyncRef.current >= 3000) {
+      if (modalOpenRef.current || inlineAddOpenRef.current || isAdminInputFocused()) return;
+      if (Date.now() - lastSyncRef.current >= 120000) {
         void loadAdminData({ silent: true });
       }
     };
     const onVisibility = () => {
       if (document.visibilityState === 'visible') syncIfStale();
     };
-    window.addEventListener('focus', syncIfStale);
     document.addEventListener('visibilitychange', onVisibility);
     const timer = window.setInterval(() => {
-      if (!document.hidden && !modalOpenRef.current) void loadAdminData({ silent: true });
-    }, 20000);
+      if (!document.hidden && !modalOpenRef.current && !inlineAddOpenRef.current && !isAdminInputFocused()) {
+        void loadAdminData({ silent: true });
+      }
+    }, 60000);
 
     return () => {
       mountedRef.current = false;
-      window.removeEventListener('focus', syncIfStale);
       document.removeEventListener('visibilitychange', onVisibility);
       window.clearInterval(timer);
     };
@@ -747,10 +903,15 @@ export default function AdminPage() {
   useEffect(() => {
     if (!liveTraffic) return;
     const liveTimer = window.setInterval(() => {
-      if (!document.hidden && !modalOpenRef.current && (panel === 'admin-dashboard' || panel === 'admin-traffic')) {
-        void refreshVisitsOnly();
+      if (
+        !document.hidden &&
+        !modalOpenRef.current &&
+        !isAdminInputFocused() &&
+        (panel === 'admin-dashboard' || panel === 'admin-traffic')
+      ) {
+        void refreshVisitsOnly({ silent: true });
       }
-    }, 10000);
+    }, 15000);
     return () => window.clearInterval(liveTimer);
   }, [liveTraffic, panel, refreshVisitsOnly]);
 
@@ -814,6 +975,7 @@ export default function AdminPage() {
             ]
           },
           options: {
+            animation: false,
             responsive: true,
             maintainAspectRatio: false,
             plugins: { legend: { display: false } },
@@ -863,6 +1025,7 @@ export default function AdminPage() {
             ]
           },
           options: {
+            animation: false,
             responsive: true,
             maintainAspectRatio: false,
             plugins: { legend: { display: false } },
@@ -891,6 +1054,7 @@ export default function AdminPage() {
             ]
           },
           options: {
+            animation: false,
             responsive: true,
             maintainAspectRatio: false,
             plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } }
@@ -916,6 +1080,7 @@ export default function AdminPage() {
             ]
           },
           options: {
+            animation: false,
             indexAxis: 'y',
             responsive: true,
             maintainAspectRatio: false,
@@ -1236,6 +1401,41 @@ export default function AdminPage() {
     );
   };
 
+  const docTypeConfigsMap = useMemo(() => parseDocTypeConfigsMap(settings), [settings]);
+
+  const saveDocTypeConfigsMap = useCallback(
+    async (nextMap: Record<string, Partial<DocTypeCustomConfig>>) => {
+      const serialized = JSON.stringify(nextMap);
+      const existing = settings.find(x => x.key === SUR_MESURE_DOC_CONFIGS_KEY);
+      if (existing) {
+        await API.update('settings', existing.id, { value: serialized });
+        setSettings(prev => prev.map(x => (x.id === existing.id ? { ...x, value: serialized } : x)));
+      } else {
+        const created = await API.create<SettingItem>('settings', {
+          key: SUR_MESURE_DOC_CONFIGS_KEY,
+          value: serialized,
+          label: 'Détails et options par type de document (sur mesure)'
+        });
+        setSettings(prev => [...prev, created]);
+      }
+    },
+    [settings]
+  );
+
+  const handleSaveDocTypeConfig = async (docType: DocType, nextConfig: DocTypeCustomConfig) => {
+    const nextMap = {
+      ...docTypeConfigsMap,
+      [docType.id]: nextConfig
+    };
+    await saveDocTypeConfigsMap(nextMap);
+    logAction(
+      'Configuration sur mesure',
+      docType.id,
+      `${docType.name} (${nextConfig.details.length} détails, ${nextConfig.extras.length} options)`
+    );
+    toast(`Détails et options enregistrés pour « ${docType.name} ».`);
+  };
+
   const handleSaveDocType = async (id: string, data: Partial<DocType>) => {
     if ((data.min_pages || 1) > (data.max_pages || 150)) {
       toast('Le minimum de pages doit être ≤ au maximum.', 'error');
@@ -1249,6 +1449,120 @@ export default function AdminPage() {
       toast('Tarif mis à jour.');
     } catch {
       toast('Erreur de mise à jour.', 'error');
+    }
+  };
+
+  const handleCreateDocType = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = newDocName.trim();
+    if (!name) {
+      toast('Veuillez saisir le nom du type de document.', 'error');
+      return;
+    }
+    const minPages = Math.max(1, parseInt(newDocMinPages, 10) || 1);
+    const maxPages = Math.max(minPages, parseInt(newDocMaxPages, 10) || 100);
+    const fixedPrice = Math.max(0, parseInt(newDocPrice, 10) || 0);
+    const threshold = Math.max(0, parseInt(newDocThreshold, 10) || 0);
+    const extraFee = Math.max(0, parseInt(newDocExtraFee, 10) || 0);
+
+    const baseId = `dt-${slugify(name) || 'doc'}`;
+    let newId = baseId;
+    if (docTypes.some(d => d.id === newId)) {
+      newId = `${baseId}-${Date.now().toString().slice(-4)}`;
+    }
+
+    try {
+      const created = await API.create<DocType>('doc_types', {
+        id: newId,
+        name,
+        icon: newDocIcon || 'fa-file-lines',
+        fixed_price: fixedPrice,
+        page_threshold: threshold,
+        extra_page_fee: extraFee,
+        min_pages: minPages,
+        max_pages: maxPages,
+        sort_order: docTypes.length + 1,
+        active: true
+      });
+      const starterConfig = buildDefaultDocTypeConfig(created.id, created.name);
+      const nextMap = { ...docTypeConfigsMap, [created.id]: starterConfig };
+      await saveDocTypeConfigsMap(nextMap);
+
+      setDocTypes(prev => [...prev, created]);
+      setNewDocName('');
+      setAddingDocType(false);
+      logAction('Création type de document', created.id, `${created.name} (${fixedPrice} FCFA)`);
+      toast(`Type « ${created.name} » créé avec ses détails et options par défaut.`);
+    } catch {
+      toast('Erreur lors de la création du type de document.', 'error');
+    }
+  };
+
+  const handleDeleteDocType = (docType: DocType) => {
+    askConfirm(`Supprimer le type de document « ${docType.name} » et ses détails/options associés ?`, async () => {
+      try {
+        await API.remove('doc_types', docType.id);
+        setDocTypes(prev => prev.filter(d => d.id !== docType.id));
+        if (docTypeConfigsMap[docType.id]) {
+          const nextMap = { ...docTypeConfigsMap };
+          delete nextMap[docType.id];
+          await saveDocTypeConfigsMap(nextMap);
+        }
+        logAction('Suppression type de document', docType.id, docType.name);
+        toast(`Type « ${docType.name} » supprimé.`, 'info');
+      } catch {
+        toast('Erreur lors de la suppression.', 'error');
+      }
+    });
+  };
+
+  const handleGenerateDefaultDocTypes = async () => {
+    setSeedingDocTypes(true);
+    try {
+      const existingIds = new Set(docTypes.map(d => d.id));
+      const existingNames = new Set(docTypes.map(d => (d.name || '').trim().toLowerCase()));
+      const missingDefaults = SITE_DOC_TYPES.filter(
+        d => !existingIds.has(d.id) && !existingNames.has(d.name.trim().toLowerCase())
+      );
+
+      const createdRows: DocType[] = [];
+      for (const tpl of missingDefaults) {
+        const created = await API.create<DocType>('doc_types', { ...tpl });
+        createdRows.push(created);
+      }
+
+      const allTypes = [...docTypes, ...createdRows].sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+      const nextMap = { ...docTypeConfigsMap };
+      let configsAdded = 0;
+      for (const dt of allTypes) {
+        if (!nextMap[dt.id]) {
+          nextMap[dt.id] = buildDefaultDocTypeConfig(dt.id, dt.name);
+          configsAdded++;
+        }
+      }
+      if (configsAdded > 0) {
+        await saveDocTypeConfigsMap(nextMap);
+      }
+
+      if (createdRows.length > 0) {
+        setDocTypes(allTypes);
+      }
+      logAction(
+        'Génération types sur mesure',
+        'doc_types',
+        `${createdRows.length} type(s) généré(s), ${configsAdded} config(s) initialisée(s)`
+      );
+      if (createdRows.length > 0) {
+        toast(`${createdRows.length} type(s) généré(s) avec leurs détails et options.`);
+      } else if (configsAdded > 0) {
+        toast(`Détails et options générés pour ${configsAdded} type(s) de document.`);
+      } else {
+        toast('Tous les types de documents et leurs détails/options sont déjà générés.');
+      }
+    } catch {
+      toast('Erreur lors de la génération des types de documents.', 'error');
+    } finally {
+      setSeedingDocTypes(false);
     }
   };
 
@@ -1520,6 +1834,11 @@ export default function AdminPage() {
   const selectPanel = (id: PanelId) => {
     setPanel(id);
     setMobileNavOpen(false);
+    try {
+      sessionStorage.setItem(ADMIN_PANEL_STORAGE_KEY, id);
+    } catch {
+      // ignore storage errors
+    }
   };
 
   const renderSidebarNav = () => (
@@ -2925,13 +3244,154 @@ export default function AdminPage() {
                     <div className="dash-card-head">
                       <div>
                         <h3>
-                          <i className="fa-solid fa-tags" /> Tarifs des commandes sur mesure
+                          <i className="fa-solid fa-tags" /> Types de documents sur mesure, détails &amp; options
                         </h3>
                         <p className="dash-card-sub">
-                          Prix fixe par type de document, plage de pages et supplément par page au-delà du seuil.
+                          Générez les types de documents, réglez leurs tarifs/pages et personnalisez pour chacun ses détails et options complémentaires.
                         </p>
                       </div>
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          disabled={seedingDocTypes}
+                          onClick={handleGenerateDefaultDocTypes}
+                          title="Créer les types manquants et initialiser leurs détails & options par défaut"
+                        >
+                          <i className={`fa-solid ${seedingDocTypes ? 'fa-spinner fa-spin' : 'fa-wand-magic-sparkles'}`} />{' '}
+                          {seedingDocTypes ? 'Génération…' : 'Générer les types par défaut'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => setAddingDocType(v => !v)}
+                        >
+                          <i className="fa-solid fa-plus" /> Nouveau type
+                        </button>
+                      </div>
                     </div>
+
+                    {addingDocType && (
+                      <form
+                        onSubmit={handleCreateDocType}
+                        style={{
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
+                          gap: 10,
+                          marginBottom: 16,
+                          padding: 14,
+                          borderRadius: 10,
+                          background: '#f8fafc',
+                          border: '1px solid #e2e8f0',
+                          alignItems: 'end'
+                        }}
+                      >
+                        <div style={{ gridColumn: 'span 2' }}>
+                          <label className="form-label" style={{ fontSize: '.78rem', marginBottom: 4 }}>
+                            Nom du document *
+                          </label>
+                          <input
+                            className="form-input"
+                            placeholder="Ex : Article scientifique, Cahier des charges…"
+                            value={newDocName}
+                            onChange={e => setNewDocName(e.target.value)}
+                            autoFocus
+                          />
+                        </div>
+                        <div>
+                          <label className="form-label" style={{ fontSize: '.78rem', marginBottom: 4 }}>
+                            Icône
+                          </label>
+                          <select
+                            className="form-select"
+                            value={newDocIcon}
+                            onChange={e => setNewDocIcon(e.target.value)}
+                          >
+                            {DOC_TYPE_ICON_CHOICES.map(ic => (
+                              <option key={ic.value} value={ic.value}>
+                                {ic.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="form-label" style={{ fontSize: '.78rem', marginBottom: 4 }}>
+                            Prix fixe (FCFA)
+                          </label>
+                          <input
+                            className="form-input"
+                            type="number"
+                            min={0}
+                            value={newDocPrice}
+                            onChange={e => setNewDocPrice(e.target.value)}
+                          />
+                        </div>
+                        <div>
+                          <label className="form-label" style={{ fontSize: '.78rem', marginBottom: 4 }}>
+                            Pages min
+                          </label>
+                          <input
+                            className="form-input"
+                            type="number"
+                            min={1}
+                            value={newDocMinPages}
+                            onChange={e => setNewDocMinPages(e.target.value)}
+                          />
+                        </div>
+                        <div>
+                          <label className="form-label" style={{ fontSize: '.78rem', marginBottom: 4 }}>
+                            Pages max
+                          </label>
+                          <input
+                            className="form-input"
+                            type="number"
+                            min={1}
+                            value={newDocMaxPages}
+                            onChange={e => setNewDocMaxPages(e.target.value)}
+                          />
+                        </div>
+                        <div>
+                          <label className="form-label" style={{ fontSize: '.78rem', marginBottom: 4 }}>
+                            Seuil inclus
+                          </label>
+                          <input
+                            className="form-input"
+                            type="number"
+                            min={0}
+                            value={newDocThreshold}
+                            onChange={e => setNewDocThreshold(e.target.value)}
+                          />
+                        </div>
+                        <div>
+                          <label className="form-label" style={{ fontSize: '.78rem', marginBottom: 4 }}>
+                            Suppl. / page
+                          </label>
+                          <input
+                            className="form-input"
+                            type="number"
+                            min={0}
+                            value={newDocExtraFee}
+                            onChange={e => setNewDocExtraFee(e.target.value)}
+                          />
+                        </div>
+                        <div style={{ display: 'flex', gap: 8 }}>
+                          <button type="submit" className="btn btn-primary btn-sm">
+                            Créer
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            onClick={() => {
+                              setAddingDocType(false);
+                              setNewDocName('');
+                            }}
+                          >
+                            Annuler
+                          </button>
+                        </div>
+                      </form>
+                    )}
+
                     <div className="dash-table-wrap">
                       {docTypes.length ? (
                         <table className="data-table">
@@ -2943,14 +3403,26 @@ export default function AdminPage() {
                               <th>Pages max</th>
                               <th>Seuil inclus</th>
                               <th>Suppl. / page</th>
+                              <th>Détails &amp; options</th>
                               <th>Actif</th>
-                              <th />
+                              <th>Actions</th>
                             </tr>
                           </thead>
                           <tbody>
-                            {docTypes.map(d => (
-                              <PricingRow key={d.id} docType={d} onSave={handleSaveDocType} />
-                            ))}
+                            {docTypes.map(d => {
+                              const resolvedCfg = resolveDocTypeConfig(d.id, docTypeConfigsMap, d.name);
+                              return (
+                                <PricingRow
+                                  key={d.id}
+                                  docType={d}
+                                  detailsCount={resolvedCfg.details.length}
+                                  optionsCount={resolvedCfg.extras.length}
+                                  onSave={handleSaveDocType}
+                                  onConfigure={dt => setEditingDocTypeConfig(dt)}
+                                  onDelete={handleDeleteDocType}
+                                />
+                              );
+                            })}
                           </tbody>
                         </table>
                       ) : (
@@ -2958,7 +3430,7 @@ export default function AdminPage() {
                           <span className="dash-empty-ico">
                             <i className="fa-solid fa-tags" />
                           </span>
-                          <p>Aucun type de document configuré.</p>
+                          <p>Aucun type de document configuré. Cliquez sur « Générer les types par défaut » pour démarrer.</p>
                         </div>
                       )}
                     </div>
@@ -3195,6 +3667,13 @@ export default function AdminPage() {
                         Déposez le document final pour passer automatiquement le statut à « terminée » et notifier le client.
                       </p>
                     </div>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      onClick={() => selectPanel('admin-pricing')}
+                    >
+                      <i className="fa-solid fa-sliders" /> Types, détails &amp; options
+                    </button>
                   </div>
                   <div className="dash-table-wrap">
                     {filteredAdminCustom.length ? (
@@ -4252,6 +4731,17 @@ export default function AdminPage() {
         }}
         toast={toast}
         logAction={logAction}
+      />
+
+      <DocTypeConfigModal
+        docType={editingDocTypeConfig}
+        initialConfig={
+          editingDocTypeConfig
+            ? resolveDocTypeConfig(editingDocTypeConfig.id, docTypeConfigsMap, editingDocTypeConfig.name)
+            : null
+        }
+        onClose={() => setEditingDocTypeConfig(null)}
+        onSave={handleSaveDocTypeConfig}
       />
 
       {/* Confirmation dialog */}

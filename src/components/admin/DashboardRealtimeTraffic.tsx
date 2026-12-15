@@ -157,6 +157,7 @@ export function DashboardRealtimeTraffic({
                   ]
           },
           options: {
+            animation: false,
             responsive: true,
             maintainAspectRatio: false,
             interaction: { mode: 'index', intersect: false },
@@ -201,6 +202,7 @@ export function DashboardRealtimeTraffic({
               ]
             },
             options: {
+              animation: false,
               responsive: true,
               maintainAspectRatio: false,
               onClick: (_evt, elements) => {
@@ -245,6 +247,7 @@ export function DashboardRealtimeTraffic({
               ]
             },
             options: {
+              animation: false,
               indexAxis: 'y',
               responsive: true,
               maintainAspectRatio: false,
@@ -306,6 +309,7 @@ export function DashboardRealtimeTraffic({
             ]
           },
           options: {
+            animation: false,
             indexAxis: 'y',
             responsive: true,
             maintainAspectRatio: false,

@@ -1,9 +1,10 @@
 import crypto from 'node:crypto';
 import express, { type Express, type Request, type Response } from 'express';
-import { CUSTOM_EXTRAS_CATALOG, SITE_DEADLINES, SITE_DOC_TYPES } from '../src/data/configuratorData.ts';
+import { SITE_DEADLINES, SITE_DOC_TYPES } from '../src/data/configuratorData.ts';
+import { parseDocTypeConfigsMap, resolveDocTypeConfig } from '../src/lib/customConfig.ts';
 import { calculateConfiguratorQuote } from '../src/lib/metrics.ts';
 import { computeOrderQuote, type RequestedOrderItem } from '../src/lib/pricing.ts';
-import type { Category, Deadline, DocType, Product } from '../src/types.ts';
+import type { Category, Deadline, DocType, Product, SettingItem } from '../src/types.ts';
 import { Db } from './db.ts';
 
 type FedaPayMode = 'sandbox' | 'live';
@@ -652,8 +653,8 @@ export function registerFedaPayRoutes(app: Express): void {
       const language = String(body.language || 'Français').trim().slice(0, 40);
       const format = String(body.format || 'PDF + Word').trim().slice(0, 80);
       const instructions = String(body.instructions || '').trim().slice(0, 8000);
-      const extras = Array.isArray(body.extras)
-        ? body.extras.map((x: unknown) => String(x || '').trim()).filter(Boolean)
+      const extras: string[] = Array.isArray(body.extras)
+        ? body.extras.map((x: unknown) => String(x || '').trim()).filter((x: string): x is string => Boolean(x))
         : [];
       const paymentMethodRaw = String(body.payment_method || 'FedaPay').trim().slice(0, 60);
       const allowedMethods = new Set(['Mobile Money', 'Fedapay', 'FedaPay', 'Carte bancaire']);
@@ -700,9 +701,10 @@ export function registerFedaPayRoutes(app: Express): void {
           return res.status(400).json({ error: 'Veuillez compléter les informations du document sur mesure.' });
         }
 
-        const [dbDocTypes, dbDeadlines] = await Promise.all([
+        const [dbDocTypes, dbDeadlines, dbSettings] = await Promise.all([
           Db.list('doc_types', { limit: 500 }) as Promise<DocType[]>,
-          Db.list('deadlines', { limit: 500 }) as Promise<Deadline[]>
+          Db.list('deadlines', { limit: 500 }) as Promise<Deadline[]>,
+          Db.list('settings', { limit: 2000 }) as Promise<SettingItem[]>
         ]);
         const docTypesPool = dbDocTypes.length ? dbDocTypes : SITE_DOC_TYPES;
         const deadlinesPool = dbDeadlines.length ? dbDeadlines : SITE_DEADLINES;
@@ -722,7 +724,12 @@ export function registerFedaPayRoutes(app: Express): void {
         const requestedPages = Number(body.pages) || minPages;
         const clampedPages = Math.min(maxPages, Math.max(minPages, Math.round(requestedPages)));
 
-        const quote = calculateConfiguratorQuote(docType, clampedPages, deadline, extras, CUSTOM_EXTRAS_CATALOG);
+        const docConfigsMap = parseDocTypeConfigsMap(dbSettings);
+        const docConfig = resolveDocTypeConfig(docType.id, docConfigsMap, docType.name);
+        const validExtrasMap = new Map(docConfig.extras.map(ex => [ex.label, ex]));
+        const validExtras = Array.from(new Set(extras.filter(lbl => validExtrasMap.has(lbl))));
+
+        const quote = calculateConfiguratorQuote(docType, clampedPages, deadline, validExtras, docConfig.extras);
         if (!quote || quote.total <= 0) {
           return res.status(400).json({ error: 'Montant de commande sur mesure invalide.' });
         }
@@ -741,7 +748,7 @@ export function registerFedaPayRoutes(app: Express): void {
           pages: clampedPages,
           deadline: deadline.label,
           format,
-          options: extras,
+          options: validExtras,
           instructions,
           estimated_price: totalAmount,
           status: 'en attente de paiement',

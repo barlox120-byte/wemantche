@@ -4,9 +4,10 @@ import { Layout } from '../components/Layout';
 import { useApp } from '../context/AppContext';
 import { API, fmtPrice, Store } from '../lib/api';
 import { Auth } from '../lib/auth';
+import { parseDocTypeConfigsMap, resolveDocTypeConfig } from '../lib/customConfig';
 import { calculateConfiguratorQuote } from '../lib/metrics';
 import { CUSTOM_EXTRAS_CATALOG, SITE_DEADLINES, SITE_DOC_TYPES } from '../data/configuratorData';
-import type { Deadline, DocType } from '../types';
+import type { Deadline, DocType, SettingItem } from '../types';
 
 const CUSTOM_DRAFT_KEY = 'wm_custom_draft';
 
@@ -71,6 +72,7 @@ interface CustomDraft {
   deadlineId?: string;
   format?: string;
   extras?: string[];
+  detailValues?: Record<string, string>;
   instructions?: string;
   name?: string;
   email?: string;
@@ -98,6 +100,7 @@ export default function ConfigurateurPage() {
 
   const [docTypes, setDocTypes] = useState<DocType[]>(SITE_DOC_TYPES);
   const [deadlines, setDeadlines] = useState<Deadline[]>(SITE_DEADLINES);
+  const [settings, setSettings] = useState<SettingItem[]>([]);
   const [step, setStep] = useState(() =>
     initialDraft?.docTypeId && initialDraft?.subject && initialDraft?.instructions ? 4 : 1
   );
@@ -127,6 +130,9 @@ export default function ConfigurateurPage() {
   });
   const [format, setFormat] = useState(initialDraft?.format || 'PDF + Word');
   const [extras, setExtras] = useState<string[]>(Array.isArray(initialDraft?.extras) ? initialDraft.extras : []);
+  const [detailValues, setDetailValues] = useState<Record<string, string>>(
+    initialDraft?.detailValues && typeof initialDraft.detailValues === 'object' ? initialDraft.detailValues : {}
+  );
 
   const [files, setFiles] = useState<{ name: string; size: number }[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -175,13 +181,20 @@ export default function ConfigurateurPage() {
       }
     };
 
+    const applySettings = (stRes: { data: SettingItem[] }) => {
+      if (cancelled) return;
+      setSettings((stRes.data || []).filter(s => !s.deleted));
+    };
+
     Promise.all([
       API.list<DocType>('doc_types', { limit: 2000 }, { onRevalidate: applyDocTypes }),
-      API.list<Deadline>('deadlines', { limit: 2000 }, { onRevalidate: applyDeadlines })
+      API.list<Deadline>('deadlines', { limit: 2000 }, { onRevalidate: applyDeadlines }),
+      API.list<SettingItem>('settings', { limit: 2000 }, { onRevalidate: applySettings })
     ])
-      .then(([dtRes, dlRes]) => {
+      .then(([dtRes, dlRes, stRes]) => {
         applyDocTypes(dtRes);
         applyDeadlines(dlRes);
+        applySettings(stRes);
       })
       .catch(() => {});
 
@@ -210,6 +223,34 @@ export default function ConfigurateurPage() {
     }
   }, [requestedTypeId, docTypes]);
 
+  const docTypeConfigsMap = useMemo(() => parseDocTypeConfigsMap(settings), [settings]);
+
+  const activeDocConfig = useMemo(
+    () =>
+      selectedDocType
+        ? resolveDocTypeConfig(selectedDocType.id, docTypeConfigsMap, selectedDocType.name)
+        : null,
+    [selectedDocType, docTypeConfigsMap]
+  );
+
+  useEffect(() => {
+    if (!activeDocConfig) return;
+    if (activeDocConfig.levels.length > 0 && !activeDocConfig.levels.includes(level)) {
+      setLevel(activeDocConfig.levels[0]);
+    }
+    if (activeDocConfig.languages.length > 0 && !activeDocConfig.languages.includes(language)) {
+      setLanguage(activeDocConfig.languages[0]);
+    }
+    if (activeDocConfig.formats.length > 0 && !activeDocConfig.formats.includes(format)) {
+      setFormat(activeDocConfig.formats[0]);
+    }
+    const allowedExtraLabels = new Set(activeDocConfig.extras.map(ex => ex.label));
+    setExtras(prev => {
+      const next = prev.filter(lbl => allowedExtraLabels.has(lbl));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [activeDocConfig, format, language, level]);
+
   const selectDocType = (dt: DocType) => {
     setSelectedDocType(dt);
     const min = Math.max(1, dt.min_pages || 1);
@@ -219,9 +260,11 @@ export default function ConfigurateurPage() {
 
   const activeDeadline = deadlines[deadlineIdx] || { id: '', label: '—', fee_percent: 0, fee_fixed: 0 };
 
+  const activeExtrasCatalog = activeDocConfig ? activeDocConfig.extras : CUSTOM_EXTRAS_CATALOG;
+
   const pricing = useMemo(
-    () => calculateConfiguratorQuote(selectedDocType, pages, activeDeadline, extras, CUSTOM_EXTRAS_CATALOG),
-    [selectedDocType, pages, activeDeadline, extras]
+    () => calculateConfiguratorQuote(selectedDocType, pages, activeDeadline, extras, activeExtrasCatalog),
+    [selectedDocType, pages, activeDeadline, extras, activeExtrasCatalog]
   );
 
   const goStep = (n: number) => {
@@ -235,9 +278,20 @@ export default function ConfigurateurPage() {
       toast('Veuillez choisir un type de document.', 'error');
       return;
     }
-    if (step === 2 && !subject.trim()) {
-      toast('Veuillez indiquer le sujet du document.', 'error');
-      return;
+    if (step === 2) {
+      if (!subject.trim()) {
+        toast('Veuillez indiquer le sujet du document.', 'error');
+        return;
+      }
+      if (activeDocConfig) {
+        const missingReq = activeDocConfig.details.find(
+          field => field.required && !String(detailValues[field.id] || '').trim()
+        );
+        if (missingReq) {
+          toast(`Veuillez renseigner « ${missingReq.label} ».`, 'error');
+          return;
+        }
+      }
     }
     if (step === 3 && !instructions.trim()) {
       toast('Veuillez décrire vos consignes.', 'error');
@@ -279,6 +333,13 @@ export default function ConfigurateurPage() {
     setPayError('');
     setSubmitting(true);
 
+    const filledDetails = (activeDocConfig?.details || [])
+      .map(field => {
+        const val = String(detailValues[field.id] || '').trim();
+        return val ? { id: field.id, label: field.label, value: val } : null;
+      })
+      .filter((x): x is { id: string; label: string; value: string } => Boolean(x));
+
     try {
       sessionStorage.setItem(
         CUSTOM_DRAFT_KEY,
@@ -292,6 +353,7 @@ export default function ConfigurateurPage() {
           deadlineId: activeDeadline.id || '',
           format,
           extras,
+          detailValues,
           instructions: instructions.trim(),
           name: name.trim(),
           email: email.trim(),
@@ -303,8 +365,13 @@ export default function ConfigurateurPage() {
       // ignore storage errors
     }
 
+    const detailsHeader = filledDetails.length
+      ? `[Détails du document]\n${filledDetails.map(d => `- ${d.label} : ${d.value}`).join('\n')}\n\n`
+      : '';
     const fullInstructions =
-      instructions.trim() + (files.length ? `\n\n[Fichiers joints : ${files.map(f => f.name).join(', ')}]` : '');
+      detailsHeader +
+      instructions.trim() +
+      (files.length ? `\n\n[Fichiers joints : ${files.map(f => f.name).join(', ')}]` : '');
 
     try {
       const res = await fetch('/api/fedapay/create-custom-transaction', {
@@ -580,32 +647,40 @@ export default function ConfigurateurPage() {
                   />
                 </div>
 
-                <div className="form-row">
-                  <div className="form-group">
-                    <label className="form-label" htmlFor="cfg-level">
-                      Niveau académique
-                    </label>
-                    <select className="form-select" id="cfg-level" value={level} onChange={e => setLevel(e.target.value)}>
-                      <option>Scolaire</option>
-                      <option>Licence</option>
-                      <option>Master</option>
-                      <option>Doctorat</option>
-                      <option>Professionnel</option>
-                    </select>
+                {(activeDocConfig ? activeDocConfig.levels.length > 0 || activeDocConfig.languages.length > 0 : true) && (
+                  <div className="form-row">
+                    {(!activeDocConfig || activeDocConfig.levels.length > 0) && (
+                      <div className="form-group">
+                        <label className="form-label" htmlFor="cfg-level">
+                          Niveau académique
+                        </label>
+                        <select className="form-select" id="cfg-level" value={level} onChange={e => setLevel(e.target.value)}>
+                          {(activeDocConfig ? activeDocConfig.levels : ['Scolaire', 'Licence', 'Master', 'Doctorat', 'Professionnel']).map(lv => (
+                            <option key={lv} value={lv}>
+                              {lv}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                    {(!activeDocConfig || activeDocConfig.languages.length > 0) && (
+                      <div className="form-group">
+                        <label className="form-label" htmlFor="cfg-language">
+                          Langue de rédaction
+                        </label>
+                        <select className="form-select" id="cfg-language" value={language} onChange={e => setLanguage(e.target.value)}>
+                          {(activeDocConfig ? activeDocConfig.languages : ['Français', 'Anglais', 'Bilingue']).map(lg => (
+                            <option key={lg} value={lg}>
+                              {lg}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
                   </div>
-                  <div className="form-group">
-                    <label className="form-label" htmlFor="cfg-language">
-                      Langue de rédaction
-                    </label>
-                    <select className="form-select" id="cfg-language" value={language} onChange={e => setLanguage(e.target.value)}>
-                      <option>Français</option>
-                      <option>Anglais</option>
-                      <option>Bilingue</option>
-                    </select>
-                  </div>
-                </div>
+                )}
 
-                {level === 'Scolaire' && (
+                {level === 'Scolaire' && (!activeDocConfig || activeDocConfig.levels.includes('Scolaire')) && (
                   <div className="form-group">
                     <label className="form-label" htmlFor="cfg-class">
                       Classe
@@ -619,6 +694,70 @@ export default function ConfigurateurPage() {
                       <option>Première</option>
                       <option>Terminale</option>
                     </select>
+                  </div>
+                )}
+
+                {activeDocConfig && activeDocConfig.details.length > 0 && (
+                  <div className="form-group" style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 12, padding: 14 }}>
+                    <div style={{ fontSize: '.86rem', fontWeight: 700, color: '#0f172a', marginBottom: 10 }}>
+                      <i className="fa-solid fa-sliders" style={{ color: 'var(--primary)' }} /> Détails spécifiques — {selectedDocType?.name}
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
+                      {activeDocConfig.details.map(field => {
+                        const fieldValue = detailValues[field.id] || '';
+                        const inputId = `cfg-detail-${field.id}`;
+                        return (
+                          <div
+                            key={field.id}
+                            className="form-group"
+                            style={{ marginBottom: 0, gridColumn: field.type === 'textarea' ? '1 / -1' : undefined }}
+                          >
+                            <label className="form-label" htmlFor={inputId}>
+                              {field.label}
+                              {field.required ? ' *' : ''}
+                            </label>
+                            {field.type === 'textarea' ? (
+                              <textarea
+                                className="form-textarea"
+                                id={inputId}
+                                style={{ minHeight: 86 }}
+                                placeholder={field.placeholder || ''}
+                                value={fieldValue}
+                                onChange={e =>
+                                  setDetailValues(prev => ({ ...prev, [field.id]: e.target.value }))
+                                }
+                              />
+                            ) : field.type === 'select' ? (
+                              <select
+                                className="form-select"
+                                id={inputId}
+                                value={fieldValue}
+                                onChange={e =>
+                                  setDetailValues(prev => ({ ...prev, [field.id]: e.target.value }))
+                                }
+                              >
+                                <option value="">— Sélectionner —</option>
+                                {(field.choices || []).map(choice => (
+                                  <option key={choice} value={choice}>
+                                    {choice}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <input
+                                className="form-input"
+                                id={inputId}
+                                placeholder={field.placeholder || ''}
+                                value={fieldValue}
+                                onChange={e =>
+                                  setDetailValues(prev => ({ ...prev, [field.id]: e.target.value }))
+                                }
+                              />
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
 
@@ -710,48 +849,59 @@ export default function ConfigurateurPage() {
                   </div>
                 </div>
 
-                <div className="form-group">
-                  <label className="form-label" htmlFor="cfg-format">
-                    Format de livraison
-                  </label>
-                  <select className="form-select" id="cfg-format" value={format} onChange={e => setFormat(e.target.value)}>
-                    <option>PDF + Word</option>
-                    <option>PDF uniquement</option>
-                    <option>Word uniquement</option>
-                    <option>PDF + Word + PowerPoint</option>
-                    <option>PDF + Word + Excel</option>
-                  </select>
-                </div>
+                {(!activeDocConfig || activeDocConfig.formats.length > 0) && (
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="cfg-format">
+                      Format de livraison
+                    </label>
+                    <select className="form-select" id="cfg-format" value={format} onChange={e => setFormat(e.target.value)}>
+                      {(activeDocConfig ? activeDocConfig.formats : ['PDF + Word', 'PDF uniquement', 'Word uniquement', 'PDF + Word + PowerPoint', 'PDF + Word + Excel']).map(fm => (
+                        <option key={fm} value={fm}>
+                          {fm}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
 
                 <div className="form-group" style={{ marginBottom: 0 }}>
                   <label className="form-label">Options complémentaires</label>
-                  <div className="cfg-choice-grid">
-                    {CUSTOM_EXTRAS_CATALOG.map(ex => {
-                      const active = extras.includes(ex.label);
-                      return (
-                        <button
-                          key={ex.key}
-                          type="button"
-                          className={`cfg-tile ${active ? 'is-selected' : ''}`}
-                          aria-pressed={active}
-                          onClick={() =>
-                            setExtras(prev => (prev.includes(ex.label) ? prev.filter(x => x !== ex.label) : [...prev, ex.label]))
-                          }
-                        >
-                          <div className="cfg-tile-top">
-                            <span className="cfg-tile-icon">
-                              <i className={`fa-solid ${ex.icon}`} />
-                            </span>
-                            <span className="cfg-tile-check" aria-hidden="true">
-                              <i className="fa-solid fa-check" />
-                            </span>
-                          </div>
-                          <div className="cfg-tile-title">{ex.label}</div>
-                          <div className="cfg-tile-price">+{new Intl.NumberFormat('fr-FR').format(ex.price)} FCFA</div>
-                        </button>
-                      );
-                    })}
-                  </div>
+                  {activeExtrasCatalog.length > 0 ? (
+                    <div className="cfg-choice-grid">
+                      {activeExtrasCatalog.map(ex => {
+                        const active = extras.includes(ex.label);
+                        const exIcon = ex.icon || 'fa-star';
+                        const iconClass =
+                          exIcon.includes('fa-solid') || exIcon.includes('fa-regular') ? exIcon : `fa-solid ${exIcon}`;
+                        return (
+                          <button
+                            key={ex.key}
+                            type="button"
+                            className={`cfg-tile ${active ? 'is-selected' : ''}`}
+                            aria-pressed={active}
+                            onClick={() =>
+                              setExtras(prev => (prev.includes(ex.label) ? prev.filter(x => x !== ex.label) : [...prev, ex.label]))
+                            }
+                          >
+                            <div className="cfg-tile-top">
+                              <span className="cfg-tile-icon">
+                                <i className={iconClass} />
+                              </span>
+                              <span className="cfg-tile-check" aria-hidden="true">
+                                <i className="fa-solid fa-check" />
+                              </span>
+                            </div>
+                            <div className="cfg-tile-title">{ex.label}</div>
+                            <div className="cfg-tile-price">+{new Intl.NumberFormat('fr-FR').format(ex.price)} FCFA</div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="form-hint" style={{ margin: 0 }}>
+                      Aucune option complémentaire activée pour ce type de document.
+                    </p>
+                  )}
                 </div>
               </fieldset>
             )}
@@ -966,6 +1116,14 @@ export default function ConfigurateurPage() {
                     <span>Format</span>
                     <b>{format}</b>
                   </div>
+                  {(activeDocConfig?.details || [])
+                    .filter(f => String(detailValues[f.id] || '').trim())
+                    .map(f => (
+                      <div key={f.id} className="summary-line">
+                        <span>{f.label}</span>
+                        <b style={{ textAlign: 'right', maxWidth: '62%' }}>{detailValues[f.id]}</b>
+                      </div>
+                    ))}
                   {extras.length > 0 && (
                     <div className="summary-line">
                       <span>Options</span>

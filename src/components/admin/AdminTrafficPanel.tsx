@@ -178,6 +178,7 @@ export function AdminTrafficPanel({
             ]
           },
           options: {
+            animation: false,
             responsive: true,
             maintainAspectRatio: false,
             plugins: {
@@ -227,6 +228,7 @@ export function AdminTrafficPanel({
             ]
           },
           options: {
+            animation: false,
             responsive: true,
             maintainAspectRatio: false,
             plugins: {

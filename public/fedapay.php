@@ -1044,7 +1044,47 @@ function applyVerifiedTransactionToCustomOrder(PDO $pdo, array $order, array $tx
     ];
 }
 
-function computeCustomQuote(array $docType, int $pages, array $deadline, array $extras): int {
+function loadDocTypeExtrasCatalog(PDO $pdo, string $docTypeId): array {
+    $defaultCatalog = [
+        'Analyse statistique' => 15000,
+        'Présentation PowerPoint' => 8000,
+        'Rapport anti-plagiat' => 5000,
+        'Mise en page premium' => 7000,
+    ];
+    try {
+        $stmt = $pdo->prepare('SELECT "value" FROM "settings" WHERE "key" = :key AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1');
+        $stmt->execute([':key' => 'sur_mesure_doc_configs']);
+        $row = $stmt->fetch();
+        if (!$row || !isset($row['value']) || trim((string)$row['value']) === '') {
+            return $defaultCatalog;
+        }
+        $decoded = json_decode((string)$row['value'], true);
+        if (!is_array($decoded) || !isset($decoded[$docTypeId]) || !is_array($decoded[$docTypeId])) {
+            return $defaultCatalog;
+        }
+        $docCfg = $decoded[$docTypeId];
+        if (!array_key_exists('extras', $docCfg) || !is_array($docCfg['extras'])) {
+            return $defaultCatalog;
+        }
+        $customCatalog = [];
+        foreach ($docCfg['extras'] as $ex) {
+            if (!is_array($ex)) {
+                continue;
+            }
+            $lbl = trim((string)($ex['label'] ?? ''));
+            if ($lbl === '') {
+                continue;
+            }
+            $price = max(0, (int)round((float)($ex['price'] ?? 0)));
+            $customCatalog[$lbl] = $price;
+        }
+        return $customCatalog;
+    } catch (Throwable $e) {
+        return $defaultCatalog;
+    }
+}
+
+function computeCustomQuote(PDO $pdo, array $docType, int $pages, array $deadline, array $extras): array {
     $base = max(0, (int)($docType['fixed_price'] ?? 0));
     $threshold = (int)($docType['page_threshold'] ?? 0);
     $extraPageFee = (int)($docType['extra_page_fee'] ?? 0);
@@ -1053,22 +1093,22 @@ function computeCustomQuote(array $docType, int $pages, array $deadline, array $
     $fixed = (int)($deadline['fee_fixed'] ?? 0);
     $deadlineFee = (int)round(($base + $pagesFee) * ($pct / 100.0)) + $fixed;
 
-    $extrasCatalog = [
-        'Analyse statistique' => 15000,
-        'Présentation PowerPoint' => 8000,
-        'Rapport anti-plagiat' => 5000,
-        'Mise en page premium' => 7000,
-    ];
+    $extrasCatalog = loadDocTypeExtrasCatalog($pdo, (string)($docType['id'] ?? ''));
     $extrasFee = 0;
     $seen = [];
+    $validExtras = [];
     foreach ($extras as $label) {
-        $lbl = (string)$label;
-        if (isset($extrasCatalog[$lbl]) && !isset($seen[$lbl])) {
+        $lbl = trim((string)$label);
+        if ($lbl !== '' && isset($extrasCatalog[$lbl]) && !isset($seen[$lbl])) {
             $seen[$lbl] = true;
             $extrasFee += $extrasCatalog[$lbl];
+            $validExtras[] = $lbl;
         }
     }
-    return (int)(round(($base + $pagesFee + $deadlineFee + $extrasFee) / 500.0) * 500);
+    return [
+        'total' => (int)(round(($base + $pagesFee + $deadlineFee + $extrasFee) / 500.0) * 500),
+        'valid_extras' => $validExtras,
+    ];
 }
 
 $action = isset($_GET['__action']) ? trim((string)$_GET['__action']) : '';
@@ -1392,7 +1432,9 @@ try {
             $reqPages = isset($body['pages']) && is_numeric($body['pages']) ? (int)round((float)$body['pages']) : $minPages;
             $clampedPages = max($minPages, min($maxPages, $reqPages));
 
-            $totalAmount = computeCustomQuote($docType, $clampedPages, $deadline, $extras);
+            $quoteRes = computeCustomQuote($pdo, $docType, $clampedPages, $deadline, $extras);
+            $totalAmount = (int)$quoteRes['total'];
+            $validExtras = $quoteRes['valid_extras'];
             if ($totalAmount <= 0) {
                 sendJson(400, ['error' => 'Montant de commande sur mesure invalide.']);
             }
@@ -1412,7 +1454,7 @@ try {
                 'pages' => $clampedPages,
                 'deadline' => (string)($deadline['label'] ?? 'Standard'),
                 'format' => $format,
-                'options' => json_encode($extras, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                'options' => json_encode($validExtras, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 'instructions' => $instructions,
                 'estimated_price' => $totalAmount,
                 'status' => 'en attente de paiement',
