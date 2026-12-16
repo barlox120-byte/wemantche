@@ -174,14 +174,6 @@ export default function ArticlePage() {
             </article>
           </>
         )}
-
-        <div className="cta-band" style={{ maxWidth: 760, margin: '60px auto 0' }}>
-          <h2>Besoin d&apos;aide pour votre document ?</h2>
-          <p>Notre équipe rédige des mémoires, business plans et rapports sur mesure, conformes aux exigences de votre établissement.</p>
-          <Link to="/commande-sur-mesure" className="btn btn-white">
-            <i className="fa-solid fa-wand-magic-sparkles" /> Commander sur mesure
-          </Link>
-        </div>
       </main>
     </Layout>
   );
