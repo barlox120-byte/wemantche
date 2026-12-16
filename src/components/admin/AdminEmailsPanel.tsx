@@ -516,7 +516,7 @@ export function AdminEmailsPanel({
               : loadError
                 ? 'Erreur de connexion API'
                 : smtp?.configured
-                  ? 'SMTP connecté (SSL/TLS)'
+                  ? `SMTP connecté (${smtp.secure !== false ? 'SSL/TLS' : 'STARTTLS'})`
                   : 'SMTP_PASSWORD à configurer'}
           </span>
         </div>

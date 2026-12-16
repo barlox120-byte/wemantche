@@ -998,7 +998,7 @@ export const Db = {
         const db = ensureJsonDb();
         if (!Array.isArray(db.auth_otps)) db.auth_otps = [];
         for (const r of db.auth_otps) {
-          if (r.user_id === row.user_id && r.purpose === row.purpose && !r.consumed) {
+          if (r.user_id === row.user_id && r.purpose === row.purpose && !r.consumed && Number(r.expires_at || 0) <= now) {
             r.consumed = true;
             r.updated_at = now;
           }
@@ -1016,7 +1016,7 @@ export const Db = {
         await db
           .update(authOtps)
           .set({ consumed: true, updated_at: now })
-          .where(and(eq(authOtps.user_id, row.user_id), eq(authOtps.purpose, row.purpose), eq(authOtps.consumed, false)));
+          .where(and(eq(authOtps.user_id, row.user_id), eq(authOtps.purpose, row.purpose), eq(authOtps.consumed, false), sql`${authOtps.expires_at} <= ${now}`));
         const inserted = await db.insert(authOtps).values(row).returning();
         return inserted[0] || row;
       } catch (error) {
@@ -1047,6 +1047,91 @@ export const Db = {
           return (db.auth_otps || []).find(r => r.id === id) || null;
         }
         throw new Error('Erreur lecture OTP.', { cause: error });
+      }
+    },
+
+    async findActiveByUser(userId: string, purpose: string) {
+      const now = Date.now();
+      if (!shouldUsePostgres()) {
+        const db = ensureJsonDb();
+        return (db.auth_otps || [])
+          .filter(
+            r =>
+              r.user_id === userId &&
+              r.purpose === purpose &&
+              !r.consumed &&
+              Number(r.expires_at || 0) >= now
+          )
+          .sort((a, b) => (Number(b.created_at) || 0) - (Number(a.created_at) || 0))
+          .slice(0, 5);
+      }
+      try {
+        await ensurePgSeeded();
+        const db = getDb();
+        return await db
+          .select()
+          .from(authOtps)
+          .where(
+            and(
+              eq(authOtps.user_id, userId),
+              eq(authOtps.purpose, purpose),
+              eq(authOtps.consumed, false),
+              sql`${authOtps.expires_at} >= ${now}`
+            )
+          )
+          .orderBy(desc(authOtps.created_at))
+          .limit(5);
+      } catch (error) {
+        if (handleDevFallback(error)) {
+          const db = ensureJsonDb();
+          return (db.auth_otps || [])
+            .filter(
+              r =>
+                r.user_id === userId &&
+                r.purpose === purpose &&
+                !r.consumed &&
+                Number(r.expires_at || 0) >= now
+            )
+            .sort((a, b) => (Number(b.created_at) || 0) - (Number(a.created_at) || 0))
+            .slice(0, 5);
+        }
+        throw new Error('Erreur lecture OTP actifs.', { cause: error });
+      }
+    },
+
+    async consumeForUser(userId: string, purpose: string) {
+      const now = Date.now();
+      if (!shouldUsePostgres()) {
+        const db = ensureJsonDb();
+        for (const r of db.auth_otps || []) {
+          if (r.user_id === userId && r.purpose === purpose && !r.consumed) {
+            r.consumed = true;
+            r.updated_at = now;
+          }
+        }
+        scheduleJsonSave();
+        return;
+      }
+      try {
+        await ensurePgSeeded();
+        const db = getDb();
+        await db
+          .update(authOtps)
+          .set({ consumed: true, updated_at: now })
+          .where(and(eq(authOtps.user_id, userId), eq(authOtps.purpose, purpose), eq(authOtps.consumed, false)));
+      } catch (error) {
+        if (handleDevFallback(error)) {
+          const db = ensureJsonDb();
+          for (const r of db.auth_otps || []) {
+            if (r.user_id === userId && r.purpose === purpose && !r.consumed) {
+              r.consumed = true;
+              r.updated_at = now;
+            }
+          }
+          scheduleJsonSave();
+          return;
+        }
+        throw new Error('Erreur consommation OTP.', { cause: error });
       }
     },
 

@@ -292,12 +292,19 @@ try {
         }
 
         $appUrl = resolveSafeOrigin();
+        $smtpCfg = wmGetSmtpConfig();
+        $tlsMode = $smtpCfg['secure'] ? 'SSL/TLS' : 'STARTTLS';
         $rendered = wmRenderBrandedEmail([
             'preheader' => 'Test de connexion SMTP WEMANTCHE REDACTION',
-            'heading' => 'Test SMTP réussi depuis mail.wemantche.com',
+            'heading' => 'Test SMTP réussi depuis ' . $smtpCfg['host'],
             'greeting' => 'Bonjour ' . (string)($adminUser['name'] ?: 'Administrateur') . ',',
             'paragraphs' => [
-                'Cet email confirme que votre passerelle SMTP (mail.wemantche.com, port 465 SSL/TLS) fonctionne correctement pour l’envoi des codes OTP, inscriptions, confirmations et campagnes.',
+                sprintf(
+                    'Cet email confirme que votre passerelle SMTP (%s, port %d %s) fonctionne correctement pour l’envoi des codes OTP, inscriptions, confirmations et campagnes.',
+                    $smtpCfg['host'],
+                    $smtpCfg['port'],
+                    $tlsMode
+                ),
             ],
             'ctaLabel' => 'Retour à l’administration',
             'ctaUrl' => $appUrl . '/admin',
@@ -559,7 +566,14 @@ try {
         $users = $pdo->query('SELECT "email", "name", "role", "status", "deleted" FROM "users" WHERE ("deleted" = false OR "deleted" IS NULL) LIMIT 2000')->fetchAll();
         $orders = $pdo->query('SELECT "customer_email", "customer_name", "status", "deleted" FROM "orders" WHERE ("deleted" = false OR "deleted" IS NULL) LIMIT 2000')->fetchAll();
         $customOrders = $pdo->query('SELECT "customer_email", "customer_name", "deleted" FROM "custom_orders" WHERE ("deleted" = false OR "deleted" IS NULL) LIMIT 2000')->fetchAll();
-        $subscribers = $pdo->query('SELECT "email", "name", "status", "deleted" FROM "newsletter_subscribers" WHERE ("deleted" = false OR "deleted" IS NULL) LIMIT 2000')->fetchAll();
+        $subscribers = [];
+        try {
+            $subscribers = $pdo->query('SELECT "email", "name", "status", "deleted" FROM "newsletter_subscribers" WHERE ("deleted" = false OR "deleted" IS NULL) LIMIT 2000')->fetchAll();
+        } catch (Throwable $subErr) {
+            if ($audience === 'newsletter') {
+                throw $subErr;
+            }
+        }
 
         $excludedSet = [];
         foreach ($excludeEmailsInput as $exRaw) {
@@ -736,36 +750,41 @@ try {
         $bodyUsesNomToken = (bool)preg_match('/\{\{\s*nom\s*\}\}/i', $bodyText);
         $sentCount = 0;
         $failedCount = 0;
-        foreach ($recipientMap as $recEmail => $recName) {
-            $persSubject = mb_substr(wmInterpolateCampaignTokens($subject, $recName, $recEmail), 0, 220, 'UTF-8');
-            $persHeading = wmInterpolateCampaignTokens($heading !== '' ? $heading : $subject, $recName, $recEmail);
-            $persPreheader = wmInterpolateCampaignTokens($preheader !== '' ? $preheader : $subject, $recName, $recEmail);
-            $persBody = wmInterpolateCampaignTokens($bodyText, $recName, $recEmail);
-            $persParagraphs = array_values(array_filter(array_map('trim', preg_split('/\R{2,}/', $persBody) ?: []), static fn($p) => $p !== ''));
+        $smtpSession = null;
+        try {
+            foreach ($recipientMap as $recEmail => $recName) {
+                $persSubject = mb_substr(wmInterpolateCampaignTokens($subject, $recName, $recEmail), 0, 220, 'UTF-8');
+                $persHeading = wmInterpolateCampaignTokens($heading !== '' ? $heading : $subject, $recName, $recEmail);
+                $persPreheader = wmInterpolateCampaignTokens($preheader !== '' ? $preheader : $subject, $recName, $recEmail);
+                $persBody = wmInterpolateCampaignTokens($bodyText, $recName, $recEmail);
+                $persParagraphs = array_values(array_filter(array_map('trim', preg_split('/\R{2,}/', $persBody) ?: []), static fn($p) => $p !== ''));
 
-            $rendered = wmRenderBrandedEmail([
-                'preheader' => $persPreheader,
-                'heading' => $persHeading,
-                'bannerUrl' => $bannerUrl,
-                'greeting' => (!$bodyUsesNomToken && $recName !== '') ? ('Bonjour ' . $recName . ',') : '',
-                'paragraphs' => $persParagraphs,
-                'ctaLabel' => $ctaLabel,
-                'ctaUrl' => $ctaUrl,
-            ]);
-            $res = wmSendEmail($pdo, [
-                'to' => $recEmail,
-                'toName' => $recName,
-                'subject' => $persSubject,
-                'template' => 'campaign',
-                'html' => $rendered['html'],
-                'text' => $rendered['text'],
-                'campaignId' => $campaignId,
-            ]);
-            if (!empty($res['sent'])) {
-                $sentCount++;
-            } else {
-                $failedCount++;
+                $rendered = wmRenderBrandedEmail([
+                    'preheader' => $persPreheader,
+                    'heading' => $persHeading,
+                    'bannerUrl' => $bannerUrl,
+                    'greeting' => (!$bodyUsesNomToken && $recName !== '') ? ('Bonjour ' . $recName . ',') : '',
+                    'paragraphs' => $persParagraphs,
+                    'ctaLabel' => $ctaLabel,
+                    'ctaUrl' => $ctaUrl,
+                ]);
+                $res = wmSendEmailOnSession($pdo, $smtpSession, [
+                    'to' => $recEmail,
+                    'toName' => $recName,
+                    'subject' => $persSubject,
+                    'template' => 'campaign',
+                    'html' => $rendered['html'],
+                    'text' => $rendered['text'],
+                    'campaignId' => $campaignId,
+                ]);
+                if (!empty($res['sent'])) {
+                    $sentCount++;
+                } else {
+                    $failedCount++;
+                }
             }
+        } finally {
+            wmCloseSmtpSession($smtpSession);
         }
 
         $finalStatus = $failedCount === 0 ? 'envoyée' : ($sentCount === 0 ? 'échec' : 'partielle');

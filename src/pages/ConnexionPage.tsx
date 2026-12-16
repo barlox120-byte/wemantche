@@ -91,7 +91,7 @@ export default function ConnexionPage() {
         setOtpMaskedEmail(challenge.maskedEmail || '');
         setOtpExpiresSec(challenge.expiresInSeconds || 600);
         setOtpCode('');
-        setResendCooldown(25);
+        setResendCooldown(45);
         setView('otp');
         toast(`Code de vérification envoyé à ${challenge.maskedEmail}`);
         return;
@@ -150,7 +150,7 @@ export default function ConnexionPage() {
       setOtpChallengeId(next.challengeId);
       setOtpMaskedEmail(next.maskedEmail);
       setOtpExpiresSec(next.expiresInSeconds || 600);
-      setResendCooldown(25);
+      setResendCooldown(45);
       toast(`Nouveau code envoyé à ${next.maskedEmail}`);
     } catch (err: any) {
       toast(err.message || 'Impossible de renvoyer le code.', 'error');
@@ -187,7 +187,7 @@ export default function ConnexionPage() {
         setOtpMaskedEmail(res.maskedEmail || rgEmail.trim());
         setOtpExpiresSec(res.expiresInSeconds || 600);
         setOtpCode('');
-        setResendCooldown(25);
+        setResendCooldown(45);
         setView('otp');
         toast(`Code de confirmation envoyé à ${res.maskedEmail || rgEmail.trim()}`);
       } else {
@@ -254,8 +254,8 @@ export default function ConnexionPage() {
       sideTitle: otpPurpose === 'register' ? 'Inscription protégée par code OTP' : 'Connexion protégée par code OTP',
       sideSub:
         otpPurpose === 'register'
-          ? 'Un code unique est envoyé via mail.wemantche.com pour confirmer votre email et activer votre compte client.'
-          : 'Un code unique à usage limité est envoyé via mail.wemantche.com pour protéger l’accès à vos documents.',
+          ? 'Un code unique vient d’être envoyé par email pour confirmer votre adresse et activer votre compte client.'
+          : 'Un code unique à usage limité vient d’être envoyé par email pour protéger l’accès à vos documents.',
     },
     register: {
       title: 'Créer un compte',
@@ -427,10 +427,13 @@ export default function ConnexionPage() {
                       <MailCheck size={18} style={{ flexShrink: 0 }} />
                       <div>
                         Code envoyé à <strong>{otpMaskedEmail}</strong>
-                        <div style={{ fontSize: '.76rem', opacity: 0.85, marginTop: 2 }}>
+                        <div style={{ fontSize: '.76rem', opacity: 0.88, marginTop: 2 }}>
                           {otpExpiresSec > 0
                             ? `Valable pendant ${formatTimer(otpExpiresSec)}`
                             : 'Code expiré — demandez un nouveau code.'}
+                        </div>
+                        <div style={{ fontSize: '.74rem', fontWeight: 500, opacity: 0.85, marginTop: 4, lineHeight: 1.4 }}>
+                          La réception prend en général 30 s à 3 min selon votre messagerie (vérifiez aussi Spams / Promotions). Le code reçu reste valide même après un renvoi.
                         </div>
                       </div>
                     </div>

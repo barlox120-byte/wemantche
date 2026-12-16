@@ -245,8 +245,9 @@ try {
             sendJson(400, ['error' => 'Le mot de passe doit contenir au moins 6 caractères.']);
         }
         if (!wmIsSmtpConfigured()) {
+            $smtpCfg = wmGetSmtpConfig();
             sendJson(503, [
-                'error' => "L'envoi du code OTP d'inscription par email nécessite la configuration de SMTP_PASSWORD sur le serveur (mail.wemantche.com).",
+                'error' => sprintf("L'envoi du code OTP d'inscription par email nécessite la configuration de SMTP_PASSWORD sur le serveur (%s).", $smtpCfg['host']),
                 'smtpNotConfigured' => true,
             ]);
         }
@@ -303,8 +304,9 @@ try {
         $sent = sendRegistrationOtpForUser($pdo, $userRow, $email);
         if (empty($sent['mail']['sent'])) {
             $pdo->prepare('UPDATE "auth_otps" SET "consumed" = true WHERE "id" = :id')->execute([':id' => $sent['otp']['id']]);
+            $smtpCfg = wmGetSmtpConfig();
             sendJson(502, [
-                'error' => $sent['mail']['error'] ?? "Impossible d'envoyer le code OTP d'inscription par email via mail.wemantche.com.",
+                'error' => $sent['mail']['error'] ?? sprintf("Impossible d'envoyer le code OTP d'inscription par email via %s.", $smtpCfg['host']),
             ]);
         }
 
@@ -420,7 +422,33 @@ try {
             sendJson(429, ['error' => 'Trop de tentatives erronées. Recommencez.']);
         }
 
-        if (!verifyOtpCodeHash($code, (string)$otp['user_id'], (string)$otp['code_hash'])) {
+        $matched = verifyOtpCodeHash($code, (string)$otp['user_id'], (string)$otp['code_hash']);
+        if (!$matched) {
+            $altStmt = $pdo->prepare('
+                SELECT "id", "code_hash"
+                FROM "auth_otps"
+                WHERE "user_id" = :uid
+                  AND "purpose" = :purpose
+                  AND ("consumed" = false OR "consumed" IS NULL)
+                  AND "expires_at" >= :now
+                  AND ("deleted" = false OR "deleted" IS NULL)
+                ORDER BY "created_at" DESC
+                LIMIT 5
+            ');
+            $altStmt->execute([
+                ':uid' => (string)$otp['user_id'],
+                ':purpose' => $otpPurpose,
+                ':now' => $nowMs,
+            ]);
+            foreach ($altStmt->fetchAll() as $altRow) {
+                if (verifyOtpCodeHash($code, (string)$otp['user_id'], (string)($altRow['code_hash'] ?? ''))) {
+                    $matched = true;
+                    break;
+                }
+            }
+        }
+
+        if (!$matched) {
             $nextAttempts = $attempts + 1;
             $upd = $pdo->prepare('UPDATE "auth_otps" SET "attempts" = :a, "consumed" = :c, "updated_at" = :u WHERE "id" = :id');
             $upd->bindValue(':a', $nextAttempts, PDO::PARAM_INT);
@@ -428,6 +456,11 @@ try {
             $upd->bindValue(':u', $nowMs, PDO::PARAM_INT);
             $upd->bindValue(':id', (string)$otp['id'], PDO::PARAM_STR);
             $upd->execute();
+
+            if ($nextAttempts >= 5) {
+                $pdo->prepare('UPDATE "auth_otps" SET "consumed" = true, "updated_at" = :u WHERE "user_id" = :uid AND "purpose" = :purpose AND ("consumed" = false OR "consumed" IS NULL)')
+                    ->execute([':u' => $nowMs, ':uid' => (string)$otp['user_id'], ':purpose' => $otpPurpose]);
+            }
 
             $remaining = max(0, 5 - $nextAttempts);
             sendJson(401, [
@@ -437,8 +470,8 @@ try {
             ]);
         }
 
-        $pdo->prepare('UPDATE "auth_otps" SET "consumed" = true, "updated_at" = :u WHERE "id" = :id')
-            ->execute([':u' => $nowMs, ':id' => $otp['id']]);
+        $pdo->prepare('UPDATE "auth_otps" SET "consumed" = true, "updated_at" = :u WHERE "user_id" = :uid AND "purpose" = :purpose AND ("consumed" = false OR "consumed" IS NULL)')
+            ->execute([':u' => $nowMs, ':uid' => (string)$otp['user_id'], ':purpose' => $otpPurpose]);
 
         $uStmt = $pdo->prepare('SELECT * FROM "users" WHERE "id" = :id AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1');
         $uStmt->execute([':id' => $otp['user_id']]);
@@ -481,50 +514,55 @@ try {
                 }
 
                 $appUrl = resolveSafeOrigin();
-                $welcomeRendered = wmRenderBrandedEmail([
-                    'preheader' => 'Bienvenue chez WEMANTCHE REDACTION — Votre compte est prêt',
-                    'heading' => 'Bienvenue sur WEMANTCHE REDACTION !',
-                    'greeting' => 'Bonjour ' . $safeName . ',',
-                    'paragraphs' => [
-                        'Votre compte client a bien été vérifié et activé. Vous pouvez dès maintenant accéder au catalogue de documents académiques et professionnels ou configurer une rédaction sur mesure.',
-                        'Vous pouvez désormais vous connecter à tout moment avec votre adresse email et votre mot de passe.',
-                    ],
-                    'ctaLabel' => 'Accéder à mon espace client',
-                    'ctaUrl' => $appUrl . '/espace-client',
-                ]);
-                $welcomeRes = wmSendEmail($pdo, [
-                    'to' => $email,
-                    'toName' => $safeName,
-                    'subject' => 'Bienvenue sur WEMANTCHE REDACTION !',
-                    'template' => 'welcome',
-                    'html' => $welcomeRendered['html'],
-                    'text' => $welcomeRendered['text'],
-                ]);
-                $welcomeEmailSent = !empty($welcomeRes['sent']);
-
-                $smtpCfg = wmGetSmtpConfig();
-                $adminAlertEmail = getEnvStr('ADMIN_ALERT_EMAIL', $smtpCfg['user'] ?: 'contact@wemantche.com');
-                if (wmIsValidEmail($adminAlertEmail)) {
-                    $adminRendered = wmRenderBrandedEmail([
-                        'preheader' => 'Nouvelle inscription client : ' . $safeName,
-                        'heading' => 'Nouvelle inscription sur la plateforme',
-                        'paragraphs' => ['Un nouveau client vient de confirmer son inscription sur WEMANTCHE REDACTION.'],
-                        'infoRows' => [
-                            ['label' => 'Nom', 'value' => $safeName],
-                            ['label' => 'Email', 'value' => $email],
-                            ['label' => 'Téléphone / WhatsApp', 'value' => $safePhone ?: 'Non renseigné'],
+                $smtpSession = null;
+                try {
+                    $welcomeRendered = wmRenderBrandedEmail([
+                        'preheader' => 'Bienvenue chez WEMANTCHE REDACTION — Votre compte est prêt',
+                        'heading' => 'Bienvenue sur WEMANTCHE REDACTION !',
+                        'greeting' => 'Bonjour ' . $safeName . ',',
+                        'paragraphs' => [
+                            'Votre compte client a bien été vérifié et activé. Vous pouvez dès maintenant accéder au catalogue de documents académiques et professionnels ou configurer une rédaction sur mesure.',
+                            'Vous pouvez désormais vous connecter à tout moment avec votre adresse email et votre mot de passe.',
                         ],
-                        'ctaLabel' => 'Ouvrir l’administration',
-                        'ctaUrl' => $appUrl . '/admin',
+                        'ctaLabel' => 'Accéder à mon espace client',
+                        'ctaUrl' => $appUrl . '/espace-client',
                     ]);
-                    wmSendEmail($pdo, [
-                        'to' => $adminAlertEmail,
-                        'toName' => 'Administration WEMANTCHE',
-                        'subject' => 'Nouvelle inscription : ' . $safeName,
-                        'template' => 'admin_notice',
-                        'html' => $adminRendered['html'],
-                        'text' => $adminRendered['text'],
+                    $welcomeRes = wmSendEmailOnSession($pdo, $smtpSession, [
+                        'to' => $email,
+                        'toName' => $safeName,
+                        'subject' => 'Bienvenue sur WEMANTCHE REDACTION !',
+                        'template' => 'welcome',
+                        'html' => $welcomeRendered['html'],
+                        'text' => $welcomeRendered['text'],
                     ]);
+                    $welcomeEmailSent = !empty($welcomeRes['sent']);
+
+                    $smtpCfg = wmGetSmtpConfig();
+                    $adminAlertEmail = getEnvStr('ADMIN_ALERT_EMAIL', $smtpCfg['user'] ?: 'contact@wemantche.com');
+                    if (wmIsValidEmail($adminAlertEmail)) {
+                        $adminRendered = wmRenderBrandedEmail([
+                            'preheader' => 'Nouvelle inscription client : ' . $safeName,
+                            'heading' => 'Nouvelle inscription sur la plateforme',
+                            'paragraphs' => ['Un nouveau client vient de confirmer son inscription sur WEMANTCHE REDACTION.'],
+                            'infoRows' => [
+                                ['label' => 'Nom', 'value' => $safeName],
+                                ['label' => 'Email', 'value' => $email],
+                                ['label' => 'Téléphone / WhatsApp', 'value' => $safePhone ?: 'Non renseigné'],
+                            ],
+                            'ctaLabel' => 'Ouvrir l’administration',
+                            'ctaUrl' => $appUrl . '/admin',
+                        ]);
+                        wmSendEmailOnSession($pdo, $smtpSession, [
+                            'to' => $adminAlertEmail,
+                            'toName' => 'Administration WEMANTCHE',
+                            'subject' => 'Nouvelle inscription : ' . $safeName,
+                            'template' => 'admin_notice',
+                            'html' => $adminRendered['html'],
+                            'text' => $adminRendered['text'],
+                        ]);
+                    }
+                } finally {
+                    wmCloseSmtpSession($smtpSession);
                 }
             }
         } else {
@@ -559,8 +597,8 @@ try {
             sendJson(400, ['error' => 'Demande expirée. Recommencez.']);
         }
         $nowMs = (int)round(microtime(true) * 1000);
-        if ($nowMs - (int)($prev['created_at'] ?? 0) < 25000) {
-            sendJson(429, ['error' => 'Patientez quelques secondes avant de renvoyer un code.']);
+        if ($nowMs - (int)($prev['created_at'] ?? 0) < 45000) {
+            sendJson(429, ['error' => 'Patientez 45 secondes avant de renvoyer un code (l’email précédent est peut-être encore en transit).']);
         }
         if (!wmIsSmtpConfigured()) {
             sendJson(503, ['error' => 'Configuration SMTP serveur manquante.']);

@@ -68,7 +68,7 @@ export default function AdminLoginPage() {
         setChallengeId(challenge.challengeId);
         setMaskedEmail(challenge.maskedEmail || '');
         setOtpCode('');
-        setResendCooldown(25);
+        setResendCooldown(45);
         setStep('otp');
         toast(`Code de sécurité envoyé à ${challenge.maskedEmail}`);
         return;
@@ -109,7 +109,7 @@ export default function AdminLoginPage() {
       const res = await Auth.resendOtp(challengeId);
       setChallengeId(res.challengeId);
       setMaskedEmail(res.maskedEmail);
-      setResendCooldown(25);
+      setResendCooldown(45);
       toast(`Nouveau code OTP envoyé à ${res.maskedEmail}`);
     } catch (err: any) {
       toast(err?.message || 'Impossible de renvoyer le code.', 'error');
@@ -261,10 +261,11 @@ export default function AdminLoginPage() {
                 padding: '10px 14px',
                 color: '#1e3a8a',
                 marginBottom: 16,
+                lineHeight: 1.45,
               }}
             >
               <i className="fa-solid fa-envelope-circle-check" /> Code à 6 chiffres envoyé à{' '}
-              <strong>{maskedEmail}</strong> (valable 10 min).
+              <strong>{maskedEmail}</strong> (valable 10 min). Vérifiez aussi vos spams si la réception prend 1 à 3 min.
             </p>
             <div className="form-group">
               <label className="form-label" htmlFor="ad-otp">

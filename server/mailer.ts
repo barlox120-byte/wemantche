@@ -82,13 +82,16 @@ function getTransporter() {
       host: cfg.host,
       port: cfg.port,
       secure: cfg.secure,
+      pool: true,
+      maxConnections: 2,
+      maxMessages: 100,
       auth: {
         user: cfg.user,
         pass: cfg.pass,
       },
-      connectionTimeout: 12000,
-      greetingTimeout: 12000,
-      socketTimeout: 20000,
+      connectionTimeout: 10000,
+      greetingTimeout: 10000,
+      socketTimeout: 15000,
     });
     cachedTransportKey = sig;
   }
@@ -340,6 +343,12 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailResult>
 
   const { transporter, cfg } = transportPair;
   try {
+    const headers: Record<string, string> = {
+      'X-Auto-Response-Suppress': 'OOF, AutoReply',
+    };
+    if (input.template === 'campaign') {
+      headers.Precedence = 'bulk';
+    }
     const info = await transporter.sendMail({
       from: `"${cfg.fromName.replace(/"/g, '')}" <${cfg.fromEmail}>`,
       replyTo: cfg.fromEmail,
@@ -347,6 +356,7 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailResult>
       subject: input.subject,
       html: input.html,
       text: input.text,
+      headers,
     });
     await writeEmailLog({
       campaignId: input.campaignId,

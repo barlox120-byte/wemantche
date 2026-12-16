@@ -586,7 +586,9 @@ function wmSmtpReadResponse($socket): array {
 }
 
 function wmSmtpCommand($socket, string $cmd, array $expectedCodes): void {
-    fwrite($socket, $cmd . "\r\n");
+    if (@fwrite($socket, $cmd . "\r\n") === false) {
+        throw new RuntimeException('Erreur d’écriture sur la connexion SMTP.');
+    }
     $resp = wmSmtpReadResponse($socket);
     if (!in_array($resp['code'], $expectedCodes, true)) {
         throw new RuntimeException('Erreur SMTP (' . $resp['code'] . ') : ' . $resp['message']);
@@ -601,13 +603,148 @@ function wmEncodeHeaderUtf8(string $val): string {
     return '=?UTF-8?B?' . base64_encode($clean) . '?=';
 }
 
-function wmSendEmail(PDO $pdo, array $input): array {
+function wmExtractDomainFromEmail(string $email, string $fallback = 'wemantche.com'): string {
+    $at = strrpos($email, '@');
+    if ($at !== false) {
+        $dom = preg_replace('/[^a-zA-Z0-9.-]/', '', substr($email, $at + 1));
+        if ($dom !== '') {
+            return strtolower($dom);
+        }
+    }
+    return $fallback;
+}
+
+function wmOpenSmtpSession(?array $cfg = null): array {
+    $cfg = $cfg ?? wmGetSmtpConfig();
+    if ($cfg['pass'] === '') {
+        throw new RuntimeException('Mot de passe SMTP (SMTP_PASSWORD) non configuré sur le serveur.');
+    }
+
+    $scheme = $cfg['secure'] ? 'ssl://' : 'tcp://';
+    $remote = $scheme . $cfg['host'] . ':' . $cfg['port'];
+    $ctx = stream_context_create([
+        'ssl' => [
+            'verify_peer' => true,
+            'verify_peer_name' => true,
+            'peer_name' => $cfg['host'],
+        ],
+    ]);
+
+    $errno = 0;
+    $errstr = '';
+    $socket = @stream_socket_client($remote, $errno, $errstr, 10, STREAM_CLIENT_CONNECT, $ctx);
+    if (!$socket) {
+        throw new RuntimeException('Connexion SMTP impossible : ' . ($errstr ?: 'erreur ' . $errno));
+    }
+
+    stream_set_timeout($socket, 15);
+    try {
+        $greet = wmSmtpReadResponse($socket);
+        if ($greet['code'] !== 220) {
+            throw new RuntimeException('Bannière SMTP invalide : ' . $greet['message']);
+        }
+        $fromDomain = wmExtractDomainFromEmail($cfg['fromEmail'], 'wemantche.com');
+        $ehloHost = preg_replace('/[^a-zA-Z0-9.-]/', '', (string)($_SERVER['HTTP_HOST'] ?? $fromDomain)) ?: $fromDomain;
+        wmSmtpCommand($socket, 'EHLO ' . $ehloHost, [250]);
+
+        if (!$cfg['secure'] && ($cfg['port'] === 587 || $cfg['port'] === 2525)) {
+            wmSmtpCommand($socket, 'STARTTLS', [220]);
+            if (!stream_socket_enable_crypto($socket, true, STREAM_CRYPTO_METHOD_TLS_CLIENT)) {
+                throw new RuntimeException('Négociation STARTTLS échouée.');
+            }
+            wmSmtpCommand($socket, 'EHLO ' . $ehloHost, [250]);
+        }
+
+        wmSmtpCommand($socket, 'AUTH LOGIN', [334]);
+        wmSmtpCommand($socket, base64_encode($cfg['user']), [334]);
+        wmSmtpCommand($socket, base64_encode($cfg['pass']), [235]);
+
+        return [
+            'socket' => $socket,
+            'cfg' => $cfg,
+            'ehloHost' => $ehloHost,
+            'fromDomain' => $fromDomain,
+            'messagesSent' => 0,
+        ];
+    } catch (Throwable $e) {
+        @fclose($socket);
+        throw $e;
+    }
+}
+
+function wmCloseSmtpSession(?array &$session): void {
+    if (!is_array($session) || empty($session['socket'])) {
+        $session = null;
+        return;
+    }
+    $socket = $session['socket'];
+    if (is_resource($socket)) {
+        @fwrite($socket, "QUIT\r\n");
+        @fclose($socket);
+    }
+    $session = null;
+}
+
+function wmWriteRawMessageOnSocket($socket, array $cfg, string $fromDomain, array $input): string {
     $to = trim((string)($input['to'] ?? ''));
     $toName = trim((string)($input['toName'] ?? ''));
     $subject = trim((string)($input['subject'] ?? ''));
     $template = trim((string)($input['template'] ?? 'custom'));
     $html = (string)($input['html'] ?? '');
     $text = (string)($input['text'] ?? '');
+
+    wmSmtpCommand($socket, 'MAIL FROM:<' . $cfg['fromEmail'] . '>', [250]);
+    wmSmtpCommand($socket, 'RCPT TO:<' . $to . '>', [250, 251]);
+    wmSmtpCommand($socket, 'DATA', [354]);
+
+    $boundary = '=_wm_' . bin2hex(random_bytes(12));
+    $messageId = '<' . bin2hex(random_bytes(10)) . '@' . $fromDomain . '>';
+    $safeFromName = str_replace(['"', "\r", "\n"], '', $cfg['fromName']);
+    $safeToName = str_replace(['"', "\r", "\n"], '', $toName);
+
+    $headers = [
+        'Date: ' . date('r'),
+        'From: ' . wmEncodeHeaderUtf8($safeFromName) . ' <' . $cfg['fromEmail'] . '>',
+        'Reply-To: ' . $cfg['fromEmail'],
+        'To: ' . ($safeToName !== '' ? (wmEncodeHeaderUtf8($safeToName) . ' <' . $to . '>') : $to),
+        'Subject: ' . wmEncodeHeaderUtf8($subject),
+        'Message-ID: ' . $messageId,
+        'X-Auto-Response-Suppress: OOF, AutoReply',
+    ];
+    if ($template === 'campaign') {
+        $headers[] = 'Precedence: bulk';
+    }
+    $headers[] = 'MIME-Version: 1.0';
+    $headers[] = 'Content-Type: multipart/alternative; boundary="' . $boundary . '"';
+
+    $body = "--{$boundary}\r\n"
+        . "Content-Type: text/plain; charset=UTF-8\r\n"
+        . "Content-Transfer-Encoding: base64\r\n\r\n"
+        . chunk_split(base64_encode($text)) . "\r\n"
+        . "--{$boundary}\r\n"
+        . "Content-Type: text/html; charset=UTF-8\r\n"
+        . "Content-Transfer-Encoding: base64\r\n\r\n"
+        . chunk_split(base64_encode($html)) . "\r\n"
+        . "--{$boundary}--\r\n";
+
+    $rawMessage = implode("\r\n", $headers) . "\r\n\r\n" . $body;
+    $rawMessage = str_replace(["\r\n.", "\n."], ["\r\n..", "\n.."], $rawMessage);
+
+    if (@fwrite($socket, $rawMessage . "\r\n.\r\n") === false) {
+        throw new RuntimeException('Erreur d’écriture du message SMTP.');
+    }
+    $dataResp = wmSmtpReadResponse($socket);
+    if ($dataResp['code'] !== 250) {
+        throw new RuntimeException('Rejet DATA SMTP (' . $dataResp['code'] . ') : ' . $dataResp['message']);
+    }
+    return $messageId;
+}
+
+function wmSendEmailOnSession(PDO $pdo, ?array &$session, array $input): array {
+    $to = trim((string)($input['to'] ?? ''));
+    $toName = trim((string)($input['toName'] ?? ''));
+    $subject = trim((string)($input['subject'] ?? ''));
+    $template = trim((string)($input['template'] ?? 'custom'));
     $campaignId = trim((string)($input['campaignId'] ?? ''));
 
     if (!wmIsValidEmail($to)) {
@@ -639,118 +776,60 @@ function wmSendEmail(PDO $pdo, array $input): array {
         return ['sent' => false, 'skipped' => true, 'error' => $err];
     }
 
-    $scheme = $cfg['secure'] ? 'ssl://' : 'tcp://';
-    $remote = $scheme . $cfg['host'] . ':' . $cfg['port'];
-    $ctx = stream_context_create([
-        'ssl' => [
-            'verify_peer' => true,
-            'verify_peer_name' => true,
-            'peer_name' => $cfg['host'],
-        ],
-    ]);
+    $lastException = null;
+    for ($attempt = 0; $attempt < 2; $attempt++) {
+        try {
+            if (!is_array($session) || empty($session['socket']) || !is_resource($session['socket']) || feof($session['socket'])) {
+                $session = wmOpenSmtpSession($cfg);
+            } elseif (($session['messagesSent'] ?? 0) > 0) {
+                wmSmtpCommand($session['socket'], 'RSET', [250]);
+            }
 
-    $errno = 0;
-    $errstr = '';
-    $socket = @stream_socket_client($remote, $errno, $errstr, 15, STREAM_CLIENT_CONNECT, $ctx);
-    if (!$socket) {
-        $safeMsg = mb_substr('Connexion SMTP impossible : ' . ($errstr ?: 'erreur ' . $errno), 0, 280, 'UTF-8');
-        wmWriteEmailLog($pdo, [
-            'campaign_id' => $campaignId,
-            'to' => $to,
-            'to_name' => $toName,
-            'template' => $template,
-            'subject' => $subject,
-            'status' => 'échec',
-            'error_message' => $safeMsg,
-        ]);
-        return ['sent' => false, 'error' => $safeMsg];
+            $messageId = wmWriteRawMessageOnSocket($session['socket'], $session['cfg'], $session['fromDomain'], $input);
+            $session['messagesSent'] = (int)($session['messagesSent'] ?? 0) + 1;
+
+            wmWriteEmailLog($pdo, [
+                'campaign_id' => $campaignId,
+                'to' => $to,
+                'to_name' => $toName,
+                'template' => $template,
+                'subject' => $subject,
+                'status' => 'envoyé',
+            ]);
+            return ['sent' => true, 'messageId' => $messageId];
+        } catch (Throwable $e) {
+            $lastException = $e;
+            if (is_array($session) && !empty($session['socket']) && is_resource($session['socket'])) {
+                @fclose($session['socket']);
+            }
+            $session = null;
+            // Reconnect once if a reused keep-alive connection dropped mid-session
+            if ($attempt === 0 && ($e->getMessage() === '' || stripos($e->getMessage(), 'AUTH') === false)) {
+                continue;
+            }
+            break;
+        }
     }
 
-    stream_set_timeout($socket, 20);
+    $safeMsg = mb_substr(($lastException ? $lastException->getMessage() : '') ?: 'Erreur SMTP lors de l’envoi.', 0, 280, 'UTF-8');
+    wmWriteEmailLog($pdo, [
+        'campaign_id' => $campaignId,
+        'to' => $to,
+        'to_name' => $toName,
+        'template' => $template,
+        'subject' => $subject,
+        'status' => 'échec',
+        'error_message' => $safeMsg,
+    ]);
+    return ['sent' => false, 'error' => $safeMsg];
+}
+
+function wmSendEmail(PDO $pdo, array $input): array {
+    $session = null;
     try {
-        $greet = wmSmtpReadResponse($socket);
-        if ($greet['code'] !== 220) {
-            throw new RuntimeException('Bannière SMTP invalide : ' . $greet['message']);
-        }
-        $ehloHost = preg_replace('/[^a-zA-Z0-9.-]/', '', (string)($_SERVER['HTTP_HOST'] ?? 'wemantche.com')) ?: 'wemantche.com';
-        wmSmtpCommand($socket, 'EHLO ' . $ehloHost, [250]);
-
-        if (!$cfg['secure'] && $cfg['port'] === 587) {
-            wmSmtpCommand($socket, 'STARTTLS', [220]);
-            if (!stream_socket_enable_crypto($socket, true, STREAM_CRYPTO_METHOD_TLS_CLIENT)) {
-                throw new RuntimeException('Négociation STARTTLS échouée.');
-            }
-            wmSmtpCommand($socket, 'EHLO ' . $ehloHost, [250]);
-        }
-
-        wmSmtpCommand($socket, 'AUTH LOGIN', [334]);
-        wmSmtpCommand($socket, base64_encode($cfg['user']), [334]);
-        wmSmtpCommand($socket, base64_encode($cfg['pass']), [235]);
-
-        wmSmtpCommand($socket, 'MAIL FROM:<' . $cfg['fromEmail'] . '>', [250]);
-        wmSmtpCommand($socket, 'RCPT TO:<' . $to . '>', [250, 251]);
-        wmSmtpCommand($socket, 'DATA', [354]);
-
-        $boundary = '=_wm_' . bin2hex(random_bytes(12));
-        $messageId = '<' . bin2hex(random_bytes(10)) . '@' . ($ehloHost ?: 'wemantche.com') . '>';
-        $safeFromName = str_replace(['"', "\r", "\n"], '', $cfg['fromName']);
-        $safeToName = str_replace(['"', "\r", "\n"], '', $toName);
-
-        $headers = [
-            'Date: ' . date('r'),
-            'From: ' . wmEncodeHeaderUtf8($safeFromName) . ' <' . $cfg['fromEmail'] . '>',
-            'Reply-To: ' . $cfg['fromEmail'],
-            'To: ' . ($safeToName !== '' ? (wmEncodeHeaderUtf8($safeToName) . ' <' . $to . '>') : $to),
-            'Subject: ' . wmEncodeHeaderUtf8($subject),
-            'Message-ID: ' . $messageId,
-            'MIME-Version: 1.0',
-            'Content-Type: multipart/alternative; boundary="' . $boundary . '"',
-        ];
-
-        $body = "--{$boundary}\r\n"
-            . "Content-Type: text/plain; charset=UTF-8\r\n"
-            . "Content-Transfer-Encoding: base64\r\n\r\n"
-            . chunk_split(base64_encode($text)) . "\r\n"
-            . "--{$boundary}\r\n"
-            . "Content-Type: text/html; charset=UTF-8\r\n"
-            . "Content-Transfer-Encoding: base64\r\n\r\n"
-            . chunk_split(base64_encode($html)) . "\r\n"
-            . "--{$boundary}--\r\n";
-
-        $rawMessage = implode("\r\n", $headers) . "\r\n\r\n" . $body;
-        $rawMessage = str_replace(["\r\n.", "\n."], ["\r\n..", "\n.."], $rawMessage);
-
-        fwrite($socket, $rawMessage . "\r\n.\r\n");
-        $dataResp = wmSmtpReadResponse($socket);
-        if ($dataResp['code'] !== 250) {
-            throw new RuntimeException('Rejet DATA SMTP (' . $dataResp['code'] . ') : ' . $dataResp['message']);
-        }
-
-        @fwrite($socket, "QUIT\r\n");
-        @fclose($socket);
-
-        wmWriteEmailLog($pdo, [
-            'campaign_id' => $campaignId,
-            'to' => $to,
-            'to_name' => $toName,
-            'template' => $template,
-            'subject' => $subject,
-            'status' => 'envoyé',
-        ]);
-        return ['sent' => true, 'messageId' => $messageId];
-    } catch (Throwable $e) {
-        @fclose($socket);
-        $safeMsg = mb_substr($e->getMessage() ?: 'Erreur SMTP lors de l’envoi.', 0, 280, 'UTF-8');
-        wmWriteEmailLog($pdo, [
-            'campaign_id' => $campaignId,
-            'to' => $to,
-            'to_name' => $toName,
-            'template' => $template,
-            'subject' => $subject,
-            'status' => 'échec',
-            'error_message' => $safeMsg,
-        ]);
-        return ['sent' => false, 'error' => $safeMsg];
+        return wmSendEmailOnSession($pdo, $session, $input);
+    } finally {
+        wmCloseSmtpSession($session);
     }
 }
 
@@ -879,54 +958,59 @@ function wmSendContactNotificationEmails(PDO $pdo, string $name, string $email, 
     $adminEmail = getEnvStr('ADMIN_ALERT_EMAIL', $cfg['user'] ?: 'contact@wemantche.com');
     $sourceLabel = $source === 'espace_client' ? 'Espace Client' : 'Page Contact';
 
+    $session = null;
     $clientSent = false;
-    if (wmIsValidEmail($email)) {
-        $clientRendered = wmRenderBrandedEmail([
-            'preheader' => 'Nous avons bien reçu votre message : ' . $subject,
-            'heading' => 'Votre message a bien été transmis à notre équipe',
-            'greeting' => 'Bonjour ' . ($name !== '' ? $name : 'cher utilisateur') . ',',
-            'paragraphs' => [
-                'Nous avons bien reçu votre demande et notre équipe éditoriale vous répondra sous 24 heures ouvrées.',
-                'Objet : ' . $subject,
-            ],
-            'ctaLabel' => 'Visiter mon espace client',
-            'ctaUrl' => $appUrl . '/espace-client',
-        ]);
-        $cRes = wmSendEmail($pdo, [
-            'to' => $email,
-            'toName' => $name,
-            'subject' => 'Accusé de réception : ' . $subject . ' — WEMANTCHE REDACTION',
-            'template' => 'contact_confirmation',
-            'html' => $clientRendered['html'],
-            'text' => $clientRendered['text'],
-        ]);
-        $clientSent = !empty($cRes['sent']);
-    }
-
     $adminSent = false;
-    if (wmIsValidEmail($adminEmail)) {
-        $adminRendered = wmRenderBrandedEmail([
-            'preheader' => 'Nouveau message (' . $sourceLabel . ') : ' . $subject,
-            'heading' => 'Nouveau message support (' . $sourceLabel . ')',
-            'paragraphs' => [$message],
-            'infoRows' => [
-                ['label' => 'Expéditeur', 'value' => $name !== '' ? $name : 'Visiteur'],
-                ['label' => 'Email', 'value' => $email],
-                ['label' => 'Objet', 'value' => $subject],
-                ['label' => 'Source', 'value' => $sourceLabel],
-            ],
-            'ctaLabel' => 'Répondre dans l’admin',
-            'ctaUrl' => $appUrl . '/admin',
-        ]);
-        $aRes = wmSendEmail($pdo, [
-            'to' => $adminEmail,
-            'toName' => 'Support WEMANTCHE',
-            'subject' => '[Contact] ' . $subject . ' — ' . ($name !== '' ? $name : $email),
-            'template' => 'contact_admin',
-            'html' => $adminRendered['html'],
-            'text' => $adminRendered['text'],
-        ]);
-        $adminSent = !empty($aRes['sent']);
+    try {
+        if (wmIsValidEmail($email)) {
+            $clientRendered = wmRenderBrandedEmail([
+                'preheader' => 'Nous avons bien reçu votre message : ' . $subject,
+                'heading' => 'Votre message a bien été transmis à notre équipe',
+                'greeting' => 'Bonjour ' . ($name !== '' ? $name : 'cher utilisateur') . ',',
+                'paragraphs' => [
+                    'Nous avons bien reçu votre demande et notre équipe éditoriale vous répondra sous 24 heures ouvrées.',
+                    'Objet : ' . $subject,
+                ],
+                'ctaLabel' => 'Visiter mon espace client',
+                'ctaUrl' => $appUrl . '/espace-client',
+            ]);
+            $cRes = wmSendEmailOnSession($pdo, $session, [
+                'to' => $email,
+                'toName' => $name,
+                'subject' => 'Accusé de réception : ' . $subject . ' — WEMANTCHE REDACTION',
+                'template' => 'contact_confirmation',
+                'html' => $clientRendered['html'],
+                'text' => $clientRendered['text'],
+            ]);
+            $clientSent = !empty($cRes['sent']);
+        }
+
+        if (wmIsValidEmail($adminEmail)) {
+            $adminRendered = wmRenderBrandedEmail([
+                'preheader' => 'Nouveau message (' . $sourceLabel . ') : ' . $subject,
+                'heading' => 'Nouveau message support (' . $sourceLabel . ')',
+                'paragraphs' => [$message],
+                'infoRows' => [
+                    ['label' => 'Expéditeur', 'value' => $name !== '' ? $name : 'Visiteur'],
+                    ['label' => 'Email', 'value' => $email],
+                    ['label' => 'Objet', 'value' => $subject],
+                    ['label' => 'Source', 'value' => $sourceLabel],
+                ],
+                'ctaLabel' => 'Répondre dans l’admin',
+                'ctaUrl' => $appUrl . '/admin',
+            ]);
+            $aRes = wmSendEmailOnSession($pdo, $session, [
+                'to' => $adminEmail,
+                'toName' => 'Support WEMANTCHE',
+                'subject' => '[Contact] ' . $subject . ' — ' . ($name !== '' ? $name : $email),
+                'template' => 'contact_admin',
+                'html' => $adminRendered['html'],
+                'text' => $adminRendered['text'],
+            ]);
+            $adminSent = !empty($aRes['sent']);
+        }
+    } finally {
+        wmCloseSmtpSession($session);
     }
 
     return ['clientSent' => $clientSent, 'adminSent' => $adminSent];

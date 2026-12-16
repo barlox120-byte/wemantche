@@ -325,9 +325,9 @@ export function registerAuthAndMailRoutes(app: Express) {
       }
 
       if (!isSmtpConfigured()) {
+        const cfg = getSmtpConfig();
         return res.status(503).json({
-          error:
-            "L'envoi du code OTP d'inscription par email nécessite la configuration de SMTP_PASSWORD sur le serveur (mail.wemantche.com).",
+          error: `L'envoi du code OTP d'inscription par email nécessite la configuration de SMTP_PASSWORD sur le serveur (${cfg.host}).`,
           smtpNotConfigured: true,
         });
       }
@@ -384,10 +384,11 @@ export function registerAuthAndMailRoutes(app: Express) {
 
       if (!sendRes.sent) {
         await Db.otps.update(otpRow.id, { consumed: true }).catch(() => {});
+        const cfg = getSmtpConfig();
         return res.status(502).json({
           error:
             sendRes.error ||
-            "Impossible d'envoyer le code OTP d'inscription par email via mail.wemantche.com.",
+            `Impossible d'envoyer le code OTP d'inscription par email via ${cfg.host}.`,
         });
       }
 
@@ -496,12 +497,21 @@ export function registerAuthAndMailRoutes(app: Express) {
         return res.status(429).json({ error: 'Trop de tentatives erronées. Recommencez.' });
       }
 
-      if (!verifyOtpCodeHash(code, otp.user_id, String(otp.code_hash || ''))) {
+      let matched = verifyOtpCodeHash(code, otp.user_id, String(otp.code_hash || ''));
+      if (!matched) {
+        const activeOtps = await Db.otps.findActiveByUser(otp.user_id, otpPurpose);
+        matched = activeOtps.some(row => verifyOtpCodeHash(code, otp.user_id, String(row.code_hash || '')));
+      }
+
+      if (!matched) {
         const nextAttempts = Number(otp.attempts || 0) + 1;
         await Db.otps.update(otp.id, {
           attempts: nextAttempts,
           ...(nextAttempts >= OTP_MAX_ATTEMPTS ? { consumed: true } : {}),
         });
+        if (nextAttempts >= OTP_MAX_ATTEMPTS) {
+          await Db.otps.consumeForUser(otp.user_id, otpPurpose).catch(() => {});
+        }
         const remaining = Math.max(0, OTP_MAX_ATTEMPTS - nextAttempts);
         return res.status(401).json({
           error:
@@ -511,7 +521,7 @@ export function registerAuthAndMailRoutes(app: Express) {
         });
       }
 
-      await Db.otps.update(otp.id, { consumed: true });
+      await Db.otps.consumeForUser(otp.user_id, otpPurpose);
       const user = await Db.get('users', otp.user_id);
       if (!user || user.deleted) {
         return res.status(404).json({ error: 'Compte introuvable.' });
@@ -583,8 +593,10 @@ export function registerAuthAndMailRoutes(app: Express) {
       if (!prev || (prevPurpose !== 'login' && prevPurpose !== 'register')) {
         return res.status(400).json({ error: 'Demande expirée. Recommencez.' });
       }
-      if (Date.now() - Number(prev.created_at || 0) < 25_000) {
-        return res.status(429).json({ error: 'Patientez quelques secondes avant de renvoyer un code.' });
+      if (Date.now() - Number(prev.created_at || 0) < 45_000) {
+        return res.status(429).json({
+          error: 'Patientez 45 secondes avant de renvoyer un code (l’email précédent est peut-être encore en transit).',
+        });
       }
       if (!isSmtpConfigured()) {
         return res.status(503).json({ error: 'Configuration SMTP serveur manquante.' });
@@ -994,12 +1006,14 @@ export function registerAuthAndMailRoutes(app: Express) {
       }
 
       const appUrl = resolveAppOrigin(req);
+      const smtpCfg = getSmtpConfig();
+      const tlsMode = smtpCfg.secure ? 'SSL/TLS' : 'STARTTLS';
       const { html, text } = renderBrandedEmail({
         preheader: 'Test de connexion SMTP WEMANTCHE REDACTION',
-        heading: 'Test SMTP réussi depuis mail.wemantche.com',
+        heading: `Test SMTP réussi depuis ${smtpCfg.host}`,
         greeting: `Bonjour ${auth.user.name || 'Administrateur'},`,
         paragraphs: [
-          'Cet email confirme que votre passerelle SMTP (mail.wemantche.com, port 465 SSL/TLS) fonctionne correctement pour l’envoi des codes OTP, inscriptions, confirmations et campagnes.',
+          `Cet email confirme que votre passerelle SMTP (${smtpCfg.host}, port ${smtpCfg.port} ${tlsMode}) fonctionne correctement pour l’envoi des codes OTP, inscriptions, confirmations et campagnes.`,
         ],
         ctaLabel: 'Retour à l’administration',
         ctaUrl: `${appUrl}/admin`,
