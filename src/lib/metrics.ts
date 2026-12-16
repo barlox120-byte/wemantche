@@ -83,6 +83,185 @@ export function getClientDownloadCount(
   return Math.max(deliveredFileDownloads, trackedUserDownloads);
 }
 
+export type NormalizedPaymentStatus = 'payée' | 'en attente' | 'annulée' | 'remboursée';
+
+export function isCustomOrderPaid(
+  order: Pick<CustomOrder, 'status' | 'payment_status' | 'deleted'>
+): boolean {
+  if (order.deleted) return false;
+  const ps = (order.payment_status || '').trim().toLowerCase();
+  const st = (order.status || '').trim().toLowerCase();
+  if (st === 'en attente de paiement') return false;
+  if (ps) {
+    return ps === 'payée';
+  }
+  return st !== 'annulée' && st !== '';
+}
+
+export function getCustomOrderPaymentStatus(
+  order: Pick<CustomOrder, 'status' | 'payment_status'>
+): NormalizedPaymentStatus {
+  const ps = (order.payment_status || '').trim().toLowerCase();
+  const st = (order.status || '').trim().toLowerCase();
+  if (ps === 'payée') return 'payée';
+  if (ps === 'remboursée') return 'remboursée';
+  if (ps === 'annulée' || ps === 'échouée' || ps === 'canceled' || ps === 'declined') return 'annulée';
+  if (ps === 'en attente' || ps === 'pending') return 'en attente';
+  if (st === 'en attente de paiement') return 'en attente';
+  if (st === 'annulée') return 'annulée';
+  return 'payée';
+}
+
+export function getCatalogOrderPaymentStatus(
+  order: Pick<Order, 'status'>
+): NormalizedPaymentStatus {
+  const st = (order.status || '').trim().toLowerCase();
+  if (st === 'payée') return 'payée';
+  if (st === 'remboursée') return 'remboursée';
+  if (st === 'annulée') return 'annulée';
+  return 'en attente';
+}
+
+export interface PaymentHistoryEntry {
+  id: string;
+  orderKind: 'catalog' | 'custom';
+  orderNumber: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+  summary: string;
+  amount: number;
+  paymentMethod: string;
+  paymentRef: string;
+  paymentStatus: NormalizedPaymentStatus;
+  workflowStatus: string;
+  createdAt: number;
+  catalogOrder?: Order;
+  customOrder?: CustomOrder;
+}
+
+export interface PaymentHistorySummary {
+  entries: PaymentHistoryEntry[];
+  totalPaidAmount: number;
+  paidCount: number;
+  paidCatalogCount: number;
+  paidCustomCount: number;
+  pendingAmount: number;
+  pendingCount: number;
+  unpaidCustomCount: number;
+  cancelledOrRefundedCount: number;
+}
+
+function summarizeOrderItems(rawItems: unknown): string {
+  if (!Array.isArray(rawItems) || rawItems.length === 0) return 'Commande catalogue';
+  const titles: string[] = [];
+  for (const entry of rawItems) {
+    try {
+      const obj = typeof entry === 'string' ? JSON.parse(entry) : entry;
+      if (obj && typeof obj === 'object' && obj.title) {
+        const qty = Math.max(1, Number(obj.qty) || 1);
+        titles.push(qty > 1 ? `${qty}× ${String(obj.title)}` : String(obj.title));
+      }
+    } catch {
+      if (typeof entry === 'string' && entry.trim()) titles.push(entry.trim());
+    }
+  }
+  if (!titles.length) return 'Commande catalogue';
+  if (titles.length === 1) return titles[0];
+  return `${titles[0]} (+${titles.length - 1} autre${titles.length > 2 ? 's' : ''})`;
+}
+
+export function buildPaymentHistoryEntries(
+  orders: readonly Order[],
+  customOrders: readonly CustomOrder[]
+): PaymentHistorySummary {
+  const entries: PaymentHistoryEntry[] = [];
+
+  for (const o of orders) {
+    if (o.deleted) continue;
+    const paymentStatus = getCatalogOrderPaymentStatus(o);
+    entries.push({
+      id: `catalog:${o.id}`,
+      orderKind: 'catalog',
+      orderNumber: o.order_number || o.id,
+      customerName: o.customer_name || 'Client',
+      customerEmail: o.customer_email || '',
+      customerPhone: o.customer_phone || '',
+      summary: summarizeOrderItems(o.items),
+      amount: Math.max(0, Number(o.total) || 0),
+      paymentMethod: o.payment_method || 'FedaPay',
+      paymentRef: o.payment_ref || '',
+      paymentStatus,
+      workflowStatus: o.status || 'en attente',
+      createdAt: Number(o.created_at) || 0,
+      catalogOrder: o,
+    });
+  }
+
+  for (const co of customOrders) {
+    if (co.deleted) continue;
+    const paymentStatus = getCustomOrderPaymentStatus(co);
+    const subj = (co.subject || '').trim();
+    const doc = (co.doc_type || 'Sur mesure').trim();
+    const summary = subj && subj.toLowerCase() !== doc.toLowerCase() ? `${doc} — ${subj}` : doc;
+    entries.push({
+      id: `custom:${co.id}`,
+      orderKind: 'custom',
+      orderNumber: co.order_number || co.id,
+      customerName: co.customer_name || 'Client',
+      customerEmail: co.customer_email || '',
+      customerPhone: co.phone || '',
+      summary,
+      amount: Math.max(0, Number(co.estimated_price) || 0),
+      paymentMethod: co.payment_method || 'FedaPay',
+      paymentRef: co.payment_ref || '',
+      paymentStatus,
+      workflowStatus: co.status || 'en attente de paiement',
+      createdAt: Number(co.created_at) || 0,
+      customOrder: co,
+    });
+  }
+
+  entries.sort((a, b) => b.createdAt - a.createdAt);
+
+  let totalPaidAmount = 0;
+  let paidCount = 0;
+  let paidCatalogCount = 0;
+  let paidCustomCount = 0;
+  let pendingAmount = 0;
+  let pendingCount = 0;
+  let unpaidCustomCount = 0;
+  let cancelledOrRefundedCount = 0;
+
+  for (const e of entries) {
+    if (e.paymentStatus === 'payée') {
+      paidCount += 1;
+      totalPaidAmount += e.amount;
+      if (e.orderKind === 'catalog') paidCatalogCount += 1;
+      else paidCustomCount += 1;
+    } else if (e.paymentStatus === 'en attente') {
+      pendingCount += 1;
+      pendingAmount += e.amount;
+      if (e.orderKind === 'custom') unpaidCustomCount += 1;
+    } else {
+      cancelledOrRefundedCount += 1;
+      if (e.orderKind === 'custom') unpaidCustomCount += 1;
+    }
+  }
+
+  return {
+    entries,
+    totalPaidAmount,
+    paidCount,
+    paidCatalogCount,
+    paidCustomCount,
+    pendingAmount,
+    pendingCount,
+    unpaidCustomCount,
+    cancelledOrRefundedCount,
+  };
+}
+
 export interface AdminSalesSeries {
   days: string[];
   sales: number[];
@@ -98,7 +277,7 @@ export function computeSalesSeries(
 ): AdminSalesSeries {
   const paid = orders.filter(o => !o.deleted && o.status === 'payée');
   const deliveredCustom = customOrders.filter(
-    o => !o.deleted && (o.status === 'livrée' || o.status === 'terminée')
+    o => isCustomOrderPaid(o) && (o.status === 'livrée' || o.status === 'terminée')
   );
   const numDays = chartRange === '30j' ? 14 : 7;
   const days: string[] = [];
@@ -164,7 +343,7 @@ export function computeAdminMetrics(
   const { orders, customOrders, products, categories, users, reviews, messages, notifs, orderFiles = [] } = params;
 
   const activeOrders = orders.filter(o => !o.deleted);
-  const activeCustom = customOrders.filter(o => !o.deleted);
+  const activeCustom = customOrders.filter(o => isCustomOrderPaid(o));
   const activeProducts = products.filter(p => !p.deleted);
   const activeUsers = users.filter(u => !u.deleted);
 

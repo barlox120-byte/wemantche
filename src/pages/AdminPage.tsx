@@ -29,6 +29,7 @@ import {
 } from '../components/admin/AdminModals';
 import { DocTypeConfigModal } from '../components/admin/DocTypeConfigModal';
 import { AdminEmailsPanel } from '../components/admin/AdminEmailsPanel';
+import { AdminPaymentsPanel } from '../components/admin/AdminPaymentsPanel';
 import { AdminSecurityModal } from '../components/admin/AdminSecurityModal';
 import { AdminTrafficPanel } from '../components/admin/AdminTrafficPanel';
 import { DashboardRealtimeTraffic } from '../components/admin/DashboardRealtimeTraffic';
@@ -52,11 +53,13 @@ import {
 } from '../lib/customConfig';
 import { Notify } from '../lib/files';
 import {
+  buildPaymentHistoryEntries,
   computeAdminMetrics,
   computeProductReviewStats,
   computeSalesSeries,
   computeTrafficAnalytics,
   getClientDownloadCount,
+  isCustomOrderPaid,
   type TrafficRange
 } from '../lib/metrics';
 import { isCategoryPromoActive, resolveProductPricing } from '../lib/pricing';
@@ -108,6 +111,7 @@ type PanelId =
   | 'admin-pricing'
   | 'admin-orders'
   | 'admin-custom'
+  | 'admin-payments'
   | 'admin-clients'
   | 'admin-notifs'
   | 'admin-reviews'
@@ -124,6 +128,7 @@ const VALID_PANELS = new Set<PanelId>([
   'admin-pricing',
   'admin-orders',
   'admin-custom',
+  'admin-payments',
   'admin-clients',
   'admin-notifs',
   'admin-reviews',
@@ -970,6 +975,16 @@ export default function AdminPage() {
     [siteVisits]
   );
 
+  const paidCustomOrders = useMemo(
+    () => customOrders.filter(o => isCustomOrderPaid(o)),
+    [customOrders]
+  );
+
+  const paymentHistorySummary = useMemo(
+    () => buildPaymentHistoryEntries(orders, customOrders),
+    [orders, customOrders]
+  );
+
   // Render Charts when on dashboard and data loaded
   useEffect(() => {
     if (loading || panel !== 'admin-dashboard') return;
@@ -1147,11 +1162,11 @@ export default function AdminPage() {
   } = adminMetrics;
   const activeCustomList = useMemo(
     () =>
-      [...customOrders]
+      [...paidCustomOrders]
         .filter(o => o.status !== 'terminée' && o.status !== 'annulée')
         .sort((a, b) => (b.created_at || 0) - (a.created_at || 0))
         .slice(0, 5),
-    [customOrders]
+    [paidCustomOrders]
   );
   const clientUsers = useMemo(() => users.filter(u => u.role === 'client'), [users]);
 
@@ -1261,7 +1276,7 @@ export default function AdminPage() {
   }, [orders, qGlobal]);
 
   const filteredAdminCustom = useMemo(() => {
-    const sorted = [...customOrders].sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
+    const sorted = [...paidCustomOrders].sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
     if (!qGlobal) return sorted;
     return sorted.filter(
       o =>
@@ -1271,7 +1286,7 @@ export default function AdminPage() {
         (o.doc_type || '').toLowerCase().includes(qGlobal) ||
         (o.subject || '').toLowerCase().includes(qGlobal)
     );
-  }, [customOrders, qGlobal]);
+  }, [paidCustomOrders, qGlobal]);
 
   // Messages filtered
   const filteredMessages = useMemo(() => {
@@ -1910,6 +1925,12 @@ export default function AdminPage() {
       items: [
         { id: 'admin-orders', icon: 'fa-solid fa-bag-shopping', label: 'Commandes' },
         { id: 'admin-custom', icon: 'fa-solid fa-wand-magic-sparkles', label: 'Sur mesure' },
+        {
+          id: 'admin-payments',
+          icon: 'fa-solid fa-money-check-dollar',
+          label: 'Historique de paiement',
+          badge: paymentHistorySummary.pendingCount
+        },
         { id: 'admin-clients', icon: 'fa-solid fa-users', label: 'Clients' }
       ]
     },
@@ -1935,7 +1956,8 @@ export default function AdminPage() {
     'admin-categories': 'Organisez les rubriques académiques, professionnelles et scolaires.',
     'admin-pricing': 'Configurez les tarifs du configurateur sur mesure et les délais de livraison.',
     'admin-orders': 'Suivez les commandes catalogue et mettez à jour les statuts de paiement.',
-    'admin-custom': 'Attribuez les rédacteurs et déposez les livrables finaux des clients.',
+    'admin-custom': 'Commandes sur mesure payées : attribuez les rédacteurs et déposez les livrables finaux.',
+    'admin-payments': 'Historique unifié des paiements catalogue et sur mesure (payées, en attente et annulées).',
     'admin-clients': 'Consultez les fiches clients, rôles et historiques de téléchargement.',
     'admin-notifs': 'Alertes opérationnelles et journal des actions administrateur.',
     'admin-reviews': 'Approuvez ou supprimez les avis clients publiés sur les documents.',
@@ -2277,7 +2299,7 @@ export default function AdminPage() {
                         <span>Production sur mesure</span>
                         <i className="fa-solid fa-wand-magic-sparkles" />
                       </div>
-                      <div className="adm-ledger-val">{customOrders.length}</div>
+                      <div className="adm-ledger-val">{paidCustomOrders.length}</div>
                       <div className="adm-ledger-sub">
                         {pendingCustomCount} à attribuer · {activeCustomCount} en cours
                       </div>
@@ -3785,19 +3807,31 @@ export default function AdminPage() {
                   <div className="dash-card-head">
                     <div>
                       <h3>
-                        <i className="fa-solid fa-wand-magic-sparkles" /> Commandes personnalisées
+                        <i className="fa-solid fa-wand-magic-sparkles" /> Commandes personnalisées payées
                       </h3>
                       <p className="dash-card-sub">
-                        Déposez le document final pour passer automatiquement le statut à « terminée » et notifier le client.
+                        Seules les commandes réglées apparaissent ici. Déposez le document final pour passer le statut à « terminée » et notifier le client.
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      className="btn btn-outline btn-sm"
-                      onClick={() => selectPanel('admin-pricing')}
-                    >
-                      <i className="fa-solid fa-sliders" /> Types, détails &amp; options
-                    </button>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        onClick={() => selectPanel('admin-payments')}
+                      >
+                        <i className="fa-solid fa-money-check-dollar" /> Historique de paiement
+                        {paymentHistorySummary.unpaidCustomCount > 0
+                          ? ` (${paymentHistorySummary.unpaidCustomCount} non payée${paymentHistorySummary.unpaidCustomCount > 1 ? 's' : ''})`
+                          : ''}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        onClick={() => selectPanel('admin-pricing')}
+                      >
+                        <i className="fa-solid fa-sliders" /> Types, détails &amp; options
+                      </button>
+                    </div>
                   </div>
                   <div className="dash-table-wrap">
                     {filteredAdminCustom.length ? (
@@ -3926,6 +3960,48 @@ export default function AdminPage() {
                     )}
                   </div>
                 </div>
+              )}
+
+              {/* 6b. Historique de paiement */}
+              {panel === 'admin-payments' && (
+                <AdminPaymentsPanel
+                  orders={orders}
+                  customOrders={customOrders}
+                  globalQuery={globalQuery}
+                  onInspectCustomOrder={order => setInspectingCustomOrder(order)}
+                  onCatalogStatusChange={handleOrderStatusChange}
+                  onOrderVerified={({ orderKind, orderId, orderStatus, customStatus, txId }) => {
+                    if (orderKind === 'custom') {
+                      setCustomOrders(prev =>
+                        prev.map(co =>
+                          co.id === orderId
+                            ? {
+                                ...co,
+                                payment_status: orderStatus,
+                                ...(customStatus ? { status: customStatus } : {}),
+                                ...(txId ? { payment_ref: txId } : {})
+                              }
+                            : co
+                        )
+                      );
+                    } else {
+                      setOrders(prev =>
+                        prev.map(o =>
+                          o.id === orderId
+                            ? {
+                                ...o,
+                                status: orderStatus,
+                                ...(txId ? { payment_ref: txId } : {})
+                              }
+                            : o
+                        )
+                      );
+                    }
+                  }}
+                  onOpenCustomPanel={() => selectPanel('admin-custom')}
+                  toast={toast}
+                  logAction={logAction}
+                />
               )}
 
               {/* 7. Clients */}

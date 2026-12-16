@@ -1,13 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildPaymentHistoryEntries,
   calculateConfiguratorQuote,
   computeAdminMetrics,
   computeProductReviewStats,
   computeSalesSeries,
   computeTrafficAnalytics,
   countryCodeToFlag,
-  getClientDownloadCount
+  getClientDownloadCount,
+  getCustomOrderPaymentStatus,
+  isCustomOrderPaid
 } from './metrics';
 
 const EXTRAS = [
@@ -452,4 +455,98 @@ test('computeTrafficAnalytics aggregates countries, cities, pages, devices, brow
     now
   );
   assert.equal(summary30.totalViews, 1);
+});
+
+test('isCustomOrderPaid excludes unpaid custom orders and buildPaymentHistoryEntries aggregates all payments', () => {
+  const now = new Date('2026-06-10T12:00:00Z').getTime();
+  const unpaidPending = {
+    id: 'co-unpaid',
+    order_number: 'WM-SM-101',
+    customer_name: 'Koffi',
+    customer_email: 'koffi@site.com',
+    phone: '+22901010101',
+    doc_type: 'Mémoire',
+    subject: 'IA Finance',
+    level: 'Master',
+    language: 'Français',
+    pages: 60,
+    deadline: '7 jours',
+    format: 'PDF + Word',
+    options: [],
+    instructions: '',
+    estimated_price: 85000,
+    status: 'en attente de paiement',
+    payment_status: 'en attente',
+    payment_method: 'FedaPay',
+    payment_ref: 'tx-101',
+    created_at: now - 1000
+  };
+  const failedCustom = {
+    ...unpaidPending,
+    id: 'co-failed',
+    order_number: 'WM-SM-102',
+    status: 'annulée',
+    payment_status: 'annulée',
+    payment_ref: '',
+    created_at: now - 2000
+  };
+  const paidCustom = {
+    ...unpaidPending,
+    id: 'co-paid',
+    order_number: 'WM-SM-103',
+    status: 'reçue',
+    payment_status: 'payée',
+    payment_ref: 'tx-103',
+    created_at: now
+  };
+  const legacyPaidCustom = {
+    ...unpaidPending,
+    id: 'co-legacy',
+    order_number: 'WM-SM-100',
+    status: 'terminée',
+    payment_status: '',
+    created_at: now - 5000
+  };
+
+  assert.equal(isCustomOrderPaid(unpaidPending), false);
+  assert.equal(isCustomOrderPaid(failedCustom), false);
+  assert.equal(isCustomOrderPaid(paidCustom), true);
+  assert.equal(isCustomOrderPaid(legacyPaidCustom), true);
+  assert.equal(isCustomOrderPaid({ ...paidCustom, payment_status: 'remboursée', status: 'livrée' }), false);
+
+  assert.equal(getCustomOrderPaymentStatus(unpaidPending), 'en attente');
+  assert.equal(getCustomOrderPaymentStatus(failedCustom), 'annulée');
+  assert.equal(getCustomOrderPaymentStatus(paidCustom), 'payée');
+
+  const catalogOrder = {
+    id: 'ord-1',
+    order_number: 'WM-2026-1',
+    customer_name: 'Amina',
+    customer_email: 'amina@site.com',
+    items: [JSON.stringify({ title: 'Business Plan Agro', qty: 1 })],
+    subtotal: 25000,
+    discount: 0,
+    tax: 0,
+    total: 25000,
+    payment_method: 'Mobile Money',
+    payment_ref: 'tx-cat-1',
+    status: 'payée',
+    created_at: now - 500
+  };
+
+  const history = buildPaymentHistoryEntries(
+    [catalogOrder],
+    [unpaidPending, failedCustom, paidCustom, legacyPaidCustom]
+  );
+
+  assert.equal(history.entries.length, 5);
+  assert.equal(history.entries[0].orderNumber, 'WM-SM-103');
+  assert.equal(history.paidCount, 3);
+  assert.equal(history.paidCatalogCount, 1);
+  assert.equal(history.paidCustomCount, 2);
+  assert.equal(history.totalPaidAmount, 25000 + 85000 + 85000);
+  assert.equal(history.pendingCount, 1);
+  assert.equal(history.pendingAmount, 85000);
+  assert.equal(history.unpaidCustomCount, 2);
+  assert.equal(history.cancelledOrRefundedCount, 1);
 });
