@@ -11,6 +11,7 @@ const ROUTE_LOADERS: Array<[string, () => Promise<unknown>]> = [
   ['/panier', () => import('../pages/PanierPage')],
   ['/confirmation', () => import('../pages/ConfirmationPage')],
   ['/espace-client', () => import('../pages/EspaceClientPage')],
+  ['/espace-redacteur', () => import('../pages/EspaceRedacteurPage')],
   ['/connexion', () => import('../pages/ConnexionPage')],
   ['/blog', () => import('../pages/BlogPage')],
   ['/article', () => import('../pages/ArticlePage')],

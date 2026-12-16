@@ -1,10 +1,16 @@
-import { API, Store } from './api';
-import type { SessionData, User } from '../types';
+import { API, registerApiAuthProvider, Store } from './api';
+import type { CustomOrder, NotificationItem, Order, OrderFile, SessionData, User } from '../types';
 
-export const ADMIN_ROLES = ['admin', 'super_admin', 'moderateur', 'redacteur', 'support'];
+export const ADMIN_ROLES = ['admin', 'super_admin', 'moderateur', 'support'];
+export const WRITER_ROLES = ['redacteur'];
+export const STAFF_ROLES = [...ADMIN_ROLES, ...WRITER_ROLES];
 
 let memoryToken = '';
 let inflightSessionRestore: Promise<SessionData | null> | null = null;
+
+registerApiAuthProvider((): Record<string, string> =>
+  memoryToken ? { Authorization: `Bearer ${memoryToken}`, 'X-Auth-Token': memoryToken } : {}
+);
 
 async function postJson<T = any>(url: string, body: Record<string, any>, withAuth = false): Promise<T> {
   const headers: Record<string, string> = {
@@ -157,6 +163,16 @@ export const Auth = {
     return !!s && ADMIN_ROLES.includes(s.role);
   },
 
+  isWriter(): boolean {
+    const s = this.session();
+    return !!s && WRITER_ROLES.includes(s.role);
+  },
+
+  isStaff(): boolean {
+    const s = this.session();
+    return !!s && STAFF_ROLES.includes(s.role);
+  },
+
   async findByEmail(email: string): Promise<User | null> {
     const clean = String(email || '').trim().toLowerCase();
     if (!clean) return null;
@@ -204,7 +220,7 @@ export const Auth = {
     });
     if (res.user && !res.otpRequired) {
       this.saveSession(res.user, res.token);
-      if (!ADMIN_ROLES.includes(res.user.role)) {
+      if (!STAFF_ROLES.includes(res.user.role)) {
         Store.set('profile', {
           name: res.user.name || '',
           email: res.user.email,
@@ -227,7 +243,7 @@ export const Auth = {
       code,
     });
     this.saveSession(res.user, res.token);
-    if (!ADMIN_ROLES.includes(res.user.role)) {
+    if (!STAFF_ROLES.includes(res.user.role)) {
       Store.set('profile', {
         name: res.user.name || '',
         email: res.user.email,
@@ -284,6 +300,128 @@ export const Auth = {
       await this.restoreSession();
     }
     return postJson('/api/auth/admin-reset-user', { userId, action, newPassword }, true);
+  },
+
+  async adminManageWriter(
+    payload:
+      | {
+          action: 'create_writer';
+          name: string;
+          email: string;
+          phone?: string;
+          password: string;
+          sendWelcomeEmail?: boolean;
+        }
+      | {
+          action: 'set_role';
+          userId: string;
+          role: 'redacteur' | 'client';
+          status?: 'actif' | 'suspendu' | 'désactivé';
+        }
+  ): Promise<{ ok: boolean; user: User; emailSent?: boolean }> {
+    if (!memoryToken) {
+      await this.restoreSession();
+    }
+    const res = await postJson<{ ok: boolean; user: User; emailSent?: boolean }>(
+      '/api/auth/admin-manage-writer',
+      payload,
+      true
+    );
+    API.invalidate('users');
+    return res;
+  },
+};
+
+export interface WriterNoteItem {
+  id: string;
+  admin_email: string;
+  action: string;
+  target: string;
+  details: string;
+  created_ts: number;
+}
+
+export interface WriterWorkspaceData {
+  customOrders: CustomOrder[];
+  orders: Order[];
+  orderFiles: OrderFile[];
+  notes: WriterNoteItem[];
+  notifications: NotificationItem[];
+  maxDownloads: number;
+}
+
+export const WriterAPI = {
+  async fetchWorkspace(): Promise<WriterWorkspaceData> {
+    if (!memoryToken) {
+      await Auth.restoreSession();
+    }
+    const res = await fetch('/api/writer/orders', {
+      credentials: 'include',
+      headers: {
+        'X-Requested-With': 'fetch',
+        ...Auth.getAuthHeaders(),
+      },
+      cache: 'no-store',
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(json?.error || `Erreur chargement espace rédaction (${res.status})`);
+    }
+    return json as WriterWorkspaceData;
+  },
+
+  async getFile(fileId: string): Promise<OrderFile> {
+    if (!memoryToken) {
+      await Auth.restoreSession();
+    }
+    const res = await fetch(`/api/writer/files/${encodeURIComponent(fileId)}`, {
+      credentials: 'include',
+      headers: {
+        'X-Requested-With': 'fetch',
+        ...Auth.getAuthHeaders(),
+      },
+      cache: 'no-store',
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(json?.error || `Fichier introuvable (${res.status})`);
+    }
+    return json as OrderFile;
+  },
+
+  async updateCustomStatus(
+    orderId: string,
+    payload: { status: string; note?: string; notifyClient?: boolean }
+  ): Promise<{ ok: boolean; order: CustomOrder }> {
+    if (!memoryToken) {
+      await Auth.restoreSession();
+    }
+    return postJson(`/api/writer/custom-orders/${encodeURIComponent(orderId)}/status`, payload, true);
+  },
+
+  async addNote(
+    orderId: string,
+    payload: { orderKind: 'custom' | 'catalog'; note: string }
+  ): Promise<{ ok: boolean; note: WriterNoteItem }> {
+    if (!memoryToken) {
+      await Auth.restoreSession();
+    }
+    return postJson(`/api/writer/orders/${encodeURIComponent(orderId)}/note`, payload, true);
+  },
+
+  async deliver(payload: {
+    orderId: string;
+    orderKind: 'custom' | 'catalog';
+    fileName: string;
+    fileExt: string;
+    fileSize: number;
+    fileData: string;
+    replaceFileId?: string;
+  }): Promise<{ ok: boolean; file: OrderFile; order?: CustomOrder }> {
+    if (!memoryToken) {
+      await Auth.restoreSession();
+    }
+    return postJson('/api/writer/deliver', payload, true);
   },
 };
 

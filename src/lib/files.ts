@@ -1,4 +1,4 @@
-import { API } from './api';
+import { API, getApiAuthHeaders } from './api';
 import type { NotificationItem, SettingItem } from '../types';
 
 const DOC_EXTS: Record<string, { mime: string[]; icon: string; label: string }> = {
@@ -174,6 +174,11 @@ export const FileKit = {
 
     const res = await fetch('/upload', {
       method: 'POST',
+      credentials: 'include',
+      headers: {
+        'X-Requested-With': 'fetch',
+        ...getApiAuthHeaders()
+      },
       body: form
     });
     const data = await res.json().catch(() => ({}));

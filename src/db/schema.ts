@@ -159,6 +159,8 @@ export const orders = pgTable(
     payment_method: text('payment_method').notNull().default('Mobile Money'),
     payment_ref: text('payment_ref').default(''),
     status: text('status').notNull().default('en attente'),
+    assigned_writer_id: text('assigned_writer_id').default(''),
+    assigned_to: text('assigned_to').default(''),
     created_at: bigint('created_at', { mode: 'number' }),
     updated_at: bigint('updated_at', { mode: 'number' }),
     deleted: boolean('deleted').default(false),
@@ -167,6 +169,7 @@ export const orders = pgTable(
     index('idx_orders_number').on(t.order_number),
     index('idx_orders_email').on(t.customer_email),
     index('idx_orders_status').on(t.status),
+    index('idx_orders_writer').on(t.assigned_writer_id),
   ]
 );
 
@@ -201,6 +204,7 @@ export const customOrders = pgTable(
     payment_status: text('payment_status').default(''),
     payment_method: text('payment_method').default(''),
     payment_ref: text('payment_ref').default(''),
+    assigned_writer_id: text('assigned_writer_id').default(''),
     assigned_to: text('assigned_to').default(''),
     max_downloads: integer('max_downloads').default(0),
     created_at: bigint('created_at', { mode: 'number' }),
@@ -213,6 +217,7 @@ export const customOrders = pgTable(
     index('idx_custom_orders_status').on(t.status),
     index('idx_custom_orders_doc_type').on(t.doc_type_id),
     index('idx_custom_orders_deadline').on(t.deadline_id),
+    index('idx_custom_orders_writer').on(t.assigned_writer_id),
   ]
 );
 

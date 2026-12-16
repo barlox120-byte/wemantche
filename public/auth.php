@@ -342,8 +342,8 @@ try {
         if (($user['status'] ?? '') === 'désactivé') {
             sendJson(403, ['error' => 'Ce compte est désactivé. Contactez le support.']);
         }
-        if ($requireAdmin && !in_array((string)($user['role'] ?? ''), wmAdminRoles(), true)) {
-            sendJson(403, ['error' => "Ce compte n'a pas les droits d'administration."]);
+        if ($requireAdmin && !in_array((string)($user['role'] ?? ''), wmStaffRoles(), true)) {
+            sendJson(403, ['error' => "Ce compte n'a pas les droits d'accès à cet espace."]);
         }
 
         if (in_array((string)($user['role'] ?? ''), wmAdminRoles(), true) && empty($user['password_hash'])) {
@@ -801,6 +801,154 @@ try {
                 sendJson(502, ['error' => $res['mail']['error'] ?? 'Échec d’envoi par email.']);
             }
             sendJson(200, ['ok' => true, 'emailedTo' => wmMaskEmail($targetEmail)]);
+        }
+
+        sendJson(400, ['error' => 'Action invalide.']);
+    }
+
+    if ($action === 'admin-manage-writer' && $method === 'POST') {
+        $auth = wmResolveAuthenticatedUser($pdo);
+        if ($auth === null || !in_array((string)($auth['user']['role'] ?? ''), wmAdminRoles(), true)) {
+            sendJson(403, ['error' => 'Accès réservé aux administrateurs.']);
+        }
+
+        $body = readJsonBody();
+        $subAction = trim((string)($body['action'] ?? ''));
+        $nowMs = (int)round(microtime(true) * 1000);
+
+        if ($subAction === 'create_writer') {
+            $name = trim((string)($body['name'] ?? ''));
+            $email = strtolower(trim((string)($body['email'] ?? '')));
+            $phone = trim((string)($body['phone'] ?? ''));
+            $password = (string)($body['password'] ?? '');
+            $sendWelcome = !isset($body['sendWelcomeEmail']) || !empty($body['sendWelcomeEmail']);
+
+            if ($name === '' || strlen($name) < 2) {
+                sendJson(400, ['error' => 'Renseignez le nom complet du rédacteur.']);
+            }
+            if (!wmIsValidEmail($email)) {
+                sendJson(400, ['error' => 'Adresse email invalide.']);
+            }
+            if (strlen($password) < 6) {
+                sendJson(400, ['error' => 'Le mot de passe doit contenir au moins 6 caractères.']);
+            }
+
+            $existing = findUserByIdentifier($pdo, $email);
+            if ($existing !== null) {
+                sendJson(409, ['error' => 'Un compte existe déjà avec cet email. Utilisez la promotion sur le compte existant.']);
+            }
+
+            $newId = makeId('users');
+            $safeName = function_exists('mb_substr') ? mb_substr($name, 0, 120, 'UTF-8') : substr($name, 0, 120);
+            $safePhone = function_exists('mb_substr') ? mb_substr($phone, 0, 40, 'UTF-8') : substr($phone, 0, 40);
+            $stmt = $pdo->prepare('
+                INSERT INTO "users" (
+                    "id", "name", "email", "phone", "password_hash", "role", "status",
+                    "reset_code", "must_reset", "downloads_count", "created_at", "updated_at", "deleted"
+                ) VALUES (
+                    :id, :name, :email, :phone, :ph, \'redacteur\', \'actif\',
+                    \'\', false, 0, :ca, :ua, false
+                ) RETURNING *
+            ');
+            $stmt->execute([
+                ':id' => $newId,
+                ':name' => $safeName,
+                ':email' => $email,
+                ':phone' => $safePhone,
+                ':ph' => wmHashPassword($password),
+                ':ca' => $nowMs,
+                ':ua' => $nowMs,
+            ]);
+            $created = $stmt->fetch() ?: ['id' => $newId, 'name' => $safeName, 'email' => $email, 'phone' => $safePhone, 'role' => 'redacteur', 'status' => 'actif'];
+
+            try {
+                $pdo->prepare('
+                    INSERT INTO "admin_logs" ("id", "admin_email", "action", "target", "details", "created_ts", "created_at", "updated_at", "deleted")
+                    VALUES (:id, :ae, :act, :tgt, :det, :ts, :ca, :ua, false)
+                ')->execute([
+                    ':id' => makeId('admin_logs'),
+                    ':ae' => (string)($auth['user']['email'] ?? 'admin'),
+                    ':act' => 'Création compte rédacteur',
+                    ':tgt' => $newId,
+                    ':det' => $safeName . ' (' . $email . ')',
+                    ':ts' => $nowMs,
+                    ':ca' => $nowMs,
+                    ':ua' => $nowMs,
+                ]);
+            } catch (Throwable $ignored) {
+            }
+
+            $emailSent = false;
+            if ($sendWelcome && wmIsSmtpConfigured()) {
+                $mRes = wmSendWriterAccountCreatedEmail($pdo, $email, $safeName);
+                $emailSent = !empty($mRes['sent']);
+            }
+
+            sendJson(201, [
+                'ok' => true,
+                'user' => wmSanitizeUser($created),
+                'emailSent' => $emailSent,
+            ]);
+        }
+
+        if ($subAction === 'set_role') {
+            $userId = trim((string)($body['userId'] ?? ''));
+            $role = trim((string)($body['role'] ?? ''));
+            $hasStatus = array_key_exists('status', $body) && $body['status'] !== null;
+            $status = $hasStatus ? trim((string)$body['status']) : '';
+
+            if ($userId === '') {
+                sendJson(400, ['error' => 'Identifiant utilisateur requis.']);
+            }
+            if ($userId === (string)$auth['user']['id']) {
+                sendJson(400, ['error' => 'Vous ne pouvez pas modifier votre propre rôle.']);
+            }
+            if ($role !== 'redacteur' && $role !== 'client') {
+                sendJson(400, ['error' => 'Rôle invalide (redacteur ou client attendu).']);
+            }
+            if ($hasStatus && !in_array($status, ['actif', 'suspendu', 'désactivé'], true)) {
+                sendJson(400, ['error' => 'Statut utilisateur invalide.']);
+            }
+
+            $stmt = $pdo->prepare('SELECT * FROM "users" WHERE "id" = :id AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1');
+            $stmt->execute([':id' => $userId]);
+            $targetUser = $stmt->fetch();
+            if (!$targetUser) {
+                sendJson(404, ['error' => 'Utilisateur introuvable.']);
+            }
+            if (in_array((string)($targetUser['role'] ?? ''), wmAdminRoles(), true)) {
+                sendJson(403, ['error' => 'Impossible de rétrograder un administrateur via la gestion des rédacteurs.']);
+            }
+
+            if ($hasStatus) {
+                $pdo->prepare('UPDATE "users" SET "role" = :r, "status" = :s, "updated_at" = :u WHERE "id" = :id')
+                    ->execute([':r' => $role, ':s' => $status, ':u' => $nowMs, ':id' => $userId]);
+                $targetUser['status'] = $status;
+            } else {
+                $pdo->prepare('UPDATE "users" SET "role" = :r, "updated_at" = :u WHERE "id" = :id')
+                    ->execute([':r' => $role, ':u' => $nowMs, ':id' => $userId]);
+            }
+            $targetUser['role'] = $role;
+            $targetUser['updated_at'] = $nowMs;
+
+            try {
+                $pdo->prepare('
+                    INSERT INTO "admin_logs" ("id", "admin_email", "action", "target", "details", "created_ts", "created_at", "updated_at", "deleted")
+                    VALUES (:id, :ae, :act, :tgt, :det, :ts, :ca, :ua, false)
+                ')->execute([
+                    ':id' => makeId('admin_logs'),
+                    ':ae' => (string)($auth['user']['email'] ?? 'admin'),
+                    ':act' => 'Changement rôle rédacteur',
+                    ':tgt' => $userId,
+                    ':det' => ($targetUser['email'] ?? $targetUser['name'] ?? $userId) . ' -> ' . $role . ($hasStatus ? ' (' . $status . ')' : ''),
+                    ':ts' => $nowMs,
+                    ':ca' => $nowMs,
+                    ':ua' => $nowMs,
+                ]);
+            } catch (Throwable $ignored) {
+            }
+
+            sendJson(200, ['ok' => true, 'user' => wmSanitizeUser($targetUser)]);
         }
 
         sendJson(400, ['error' => 'Action invalide.']);

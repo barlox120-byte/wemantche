@@ -48,7 +48,12 @@ function statusIndicator(status: string) {
     répondu: 'is-success',
     archivé: 'is-violet'
   };
-  return <span className={`dash-status ${map[status] || 'is-info'}`}>{status || '—'}</span>;
+  const labelMap: Record<string, string> = {
+    attribuée: 'Prise en charge',
+    'en rédaction': 'Rédaction en cours',
+    'en révision': 'Contrôle qualité'
+  };
+  return <span className={`dash-status ${map[status] || 'is-info'}`}>{labelMap[status] || status || '—'}</span>;
 }
 
 export default function EspaceClientPage() {
@@ -117,6 +122,10 @@ export default function EspaceClientPage() {
     });
     if (Auth.isAdmin()) {
       navigate('/admin', { replace: true });
+      return;
+    }
+    if (Auth.isWriter()) {
+      navigate('/espace-redacteur', { replace: true });
       return;
     }
     if (!profile) {
@@ -1182,7 +1191,9 @@ export default function EspaceClientPage() {
                                     >
                                       {co.doc_type} · {co.order_number}
                                     </strong>
-                                    <span style={{ fontSize: '.74rem', color: '#64748b' }}>{co.status}</span>
+                                    <span style={{ fontSize: '.74rem', color: '#64748b' }}>
+                                      {getCustomOrderStatusMeta(co.status).clientLabel}
+                                    </span>
                                   </div>
                                   <i className="fa-solid fa-chevron-right" style={{ fontSize: '.74rem', color: '#94a3b8' }} />
                                 </button>
@@ -1452,7 +1463,7 @@ export default function EspaceClientPage() {
                                       }`}
                                       style={{ fontSize: '.76rem' }}
                                     />
-                                    <span>{s}</span>
+                                    <span>{s === 'attribuée' ? 'Prise en charge' : s}</span>
                                   </div>
                                 ))}
                               </div>

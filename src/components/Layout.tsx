@@ -83,17 +83,23 @@ export function SiteHeader() {
           ))}
         </nav>
         <div className="header-actions">
-          <Link
-            to={Auth.isAdmin() ? '/admin' : '/espace-client'}
-            className="icon-btn"
-            aria-label={Auth.isAdmin() ? 'Administration' : 'Espace client'}
-            title={Auth.isAdmin() ? 'Administration' : 'Espace client'}
-            id="account-link"
-            onMouseEnter={() => prefetchRoute(Auth.isAdmin() ? '/admin' : '/espace-client')}
-            onFocus={() => prefetchRoute(Auth.isAdmin() ? '/admin' : '/espace-client')}
-          >
-            <i className="fa-regular fa-user" />
-          </Link>
+          {(() => {
+            const accountHref = Auth.isAdmin() ? '/admin' : Auth.isWriter() ? '/espace-redacteur' : '/espace-client';
+            const accountLabel = Auth.isAdmin() ? 'Administration' : Auth.isWriter() ? 'Espace rédaction' : 'Espace client';
+            return (
+              <Link
+                to={accountHref}
+                className="icon-btn"
+                aria-label={accountLabel}
+                title={accountLabel}
+                id="account-link"
+                onMouseEnter={() => prefetchRoute(accountHref)}
+                onFocus={() => prefetchRoute(accountHref)}
+              >
+                <i className="fa-regular fa-user" />
+              </Link>
+            );
+          })()}
           <Link
             to="/panier"
             className="icon-btn"
@@ -127,13 +133,19 @@ export function SiteHeader() {
             {l.label}
           </Link>
         ))}
-        <Link
-          to={Auth.isAdmin() ? '/admin' : '/espace-client'}
-          onMouseEnter={() => prefetchRoute(Auth.isAdmin() ? '/admin' : '/espace-client')}
-          onClick={() => setMobileOpen(false)}
-        >
-          {Auth.isAdmin() ? 'Administration' : 'Espace client'}
-        </Link>
+        {(() => {
+          const accountHref = Auth.isAdmin() ? '/admin' : Auth.isWriter() ? '/espace-redacteur' : '/espace-client';
+          const accountLabel = Auth.isAdmin() ? 'Administration' : Auth.isWriter() ? 'Espace rédaction' : 'Espace client';
+          return (
+            <Link
+              to={accountHref}
+              onMouseEnter={() => prefetchRoute(accountHref)}
+              onClick={() => setMobileOpen(false)}
+            >
+              {accountLabel}
+            </Link>
+          );
+        })()}
       </nav>
     </header>
   );

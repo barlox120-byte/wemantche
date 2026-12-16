@@ -830,3 +830,81 @@ export async function sendNewOrderAdminEmail(opts: {
     text,
   });
 }
+
+export async function sendWriterAccountCreatedEmail(opts: {
+  to: string;
+  name?: string;
+  appUrl?: string;
+}) {
+  if (!isSmtpConfigured() || !isValidEmailAddress(opts.to)) {
+    return { sent: false, skipped: true };
+  }
+  const baseUrl = opts.appUrl || resolveBaseAppUrl();
+  const { html, text } = renderBrandedEmail({
+    preheader: 'Votre espace rédacteur WEMANTCHE REDACTION est activé',
+    heading: 'Bienvenue dans l’équipe rédactionnelle !',
+    greeting: `Bonjour ${opts.name || 'Rédacteur'},`,
+    paragraphs: [
+      'Un compte rédacteur vient de vous être attribué par l’administration WEMANTCHE REDACTION.',
+      'Connectez-vous avec votre adresse email et le mot de passe transmis par l’administrateur pour consulter les commandes qui vous sont confiées et déposer vos livrables.',
+    ],
+    infoRows: [
+      { label: 'Identifiant', value: opts.to },
+      { label: 'Espace dédié', value: `${baseUrl}/espace-redacteur` },
+    ],
+    ctaLabel: 'Accéder à mon espace rédaction',
+    ctaUrl: `${baseUrl}/espace-redacteur`,
+  });
+
+  return sendEmail({
+    to: opts.to,
+    toName: opts.name,
+    subject: 'Activation de votre espace rédacteur — WEMANTCHE REDACTION',
+    template: 'writer_welcome',
+    html,
+    text,
+  });
+}
+
+export async function sendWriterAssignmentEmail(opts: {
+  to: string;
+  name?: string;
+  orderNumber?: string;
+  docType?: string;
+  subjectTitle?: string;
+  deadline?: string;
+  appUrl?: string;
+}) {
+  if (!isSmtpConfigured() || !isValidEmailAddress(opts.to)) {
+    return { sent: false, skipped: true };
+  }
+  const baseUrl = opts.appUrl || resolveBaseAppUrl();
+  const ref = opts.orderNumber || 'Commande';
+  const { html, text } = renderBrandedEmail({
+    preheader: `Nouvelle commande attribuée : ${ref}`,
+    heading: `Nouvelle commande attribuée — ${ref}`,
+    greeting: `Bonjour ${opts.name || 'Rédacteur'},`,
+    paragraphs: [
+      `L’administration vient de vous attribuer la commande ${ref}.`,
+      'Consultez le cahier des charges complet, ajoutez vos notes internes et déposez le livrable final depuis votre espace rédaction.',
+    ],
+    infoRows: [
+      { label: 'Référence', value: ref },
+      { label: 'Prestation', value: opts.docType || 'Commande' },
+      ...(opts.subjectTitle ? [{ label: 'Sujet / Détail', value: opts.subjectTitle }] : []),
+      ...(opts.deadline ? [{ label: 'Délai', value: opts.deadline }] : []),
+    ],
+    ctaLabel: 'Ouvrir mon espace rédaction',
+    ctaUrl: `${baseUrl}/espace-redacteur`,
+  });
+
+  return sendEmail({
+    to: opts.to,
+    toName: opts.name,
+    subject: `Commande attribuée (${ref}) — WEMANTCHE REDACTION`,
+    template: 'writer_assigned',
+    html,
+    text,
+  });
+}
+

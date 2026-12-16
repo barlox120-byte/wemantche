@@ -23,9 +23,12 @@ import {
   sendPasswordResetOtpEmail,
   sendRegistrationOtpEmail,
   sendWelcomeEmail,
+  sendWriterAssignmentEmail,
 } from './mailer.ts';
 
-export const ADMIN_ROLES = new Set(['admin', 'super_admin', 'moderateur', 'redacteur', 'support']);
+export const ADMIN_ROLES = new Set(['admin', 'super_admin', 'moderateur', 'support']);
+export const WRITER_ROLES = new Set(['redacteur']);
+export const STAFF_ROLES = new Set(['admin', 'super_admin', 'moderateur', 'support', 'redacteur']);
 const SESSION_TTL_MS = 1000 * 60 * 60 * 8; // 8 heures
 const OTP_LOGIN_TTL_MS = 1000 * 60 * 10; // 10 minutes
 const OTP_RESET_TTL_MS = 1000 * 60 * 15; // 15 minutes
@@ -274,7 +277,7 @@ function resolveOtpDeliveryEmail(user: Record<string, any>): string {
   return '';
 }
 
-function resolveAppOrigin(req: Request): string {
+export function resolveAppOrigin(req: Request): string {
   const envUrl = resolveBaseAppUrl('');
   if (envUrl) return envUrl;
   const proto = isHttpsRequest(req) ? 'https' : 'http';
@@ -432,8 +435,8 @@ export function registerAuthAndMailRoutes(app: Express) {
       if (user.status === 'désactivé') {
         return res.status(403).json({ error: 'Ce compte est désactivé. Contactez le support.' });
       }
-      if (requireAdmin && !ADMIN_ROLES.has(String(user.role || ''))) {
-        return res.status(403).json({ error: "Ce compte n'a pas les droits d'administration." });
+      if (requireAdmin && !STAFF_ROLES.has(String(user.role || ''))) {
+        return res.status(403).json({ error: "Ce compte n'a pas les droits d'accès à cet espace." });
       }
 
       // First-run admin password claim if admin has no password hash yet
@@ -1587,6 +1590,19 @@ export function registerAuthAndMailRoutes(app: Express) {
           template: 'custom_status',
           html,
           text,
+        });
+        return res.json({ ok: result.sent });
+      }
+
+      if (eventType === 'writer_assigned') {
+        const result = await sendWriterAssignmentEmail({
+          to,
+          name,
+          orderNumber: String(req.body?.orderNumber || ''),
+          docType: String(req.body?.docType || ''),
+          subjectTitle: String(req.body?.subjectTitle || ''),
+          deadline: String(req.body?.deadline || ''),
+          appUrl,
         });
         return res.json({ ok: result.sent });
       }

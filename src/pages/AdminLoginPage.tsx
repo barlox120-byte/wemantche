@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
-import { Auth } from '../lib/auth';
+import { Auth, WRITER_ROLES } from '../lib/auth';
 import { applySeoMeta } from '../lib/seo';
 
 type AdminAuthStep = 'credentials' | 'otp' | 'forgot' | 'reset';
@@ -34,10 +34,14 @@ export default function AdminLoginPage() {
       noindex: true
     });
     let cancelled = false;
-    if (Auth.isAdmin()) {
+    if (Auth.isStaff()) {
       void Auth.restoreSession().then(restored => {
-        if (!cancelled && restored && Auth.isAdmin()) {
-          navigate('/admin', { replace: true });
+        if (!cancelled && restored) {
+          if (Auth.isAdmin()) {
+            navigate('/admin', { replace: true });
+          } else if (Auth.isWriter()) {
+            navigate('/espace-redacteur', { replace: true });
+          }
         }
       });
     }
@@ -74,8 +78,13 @@ export default function AdminLoginPage() {
         return;
       }
       if (challenge.user) {
-        toast('Connexion administrateur réussie ! Redirection…');
-        setTimeout(() => navigate('/admin', { replace: true }), 400);
+        if (WRITER_ROLES.includes(challenge.user.role)) {
+          toast('Connexion rédacteur réussie ! Redirection…');
+          setTimeout(() => navigate('/espace-redacteur', { replace: true }), 400);
+        } else {
+          toast('Connexion administrateur réussie ! Redirection…');
+          setTimeout(() => navigate('/admin', { replace: true }), 400);
+        }
       }
     } catch (err: any) {
       toast(err?.message || 'Erreur de connexion.', 'error');
@@ -93,9 +102,14 @@ export default function AdminLoginPage() {
     }
     setLoading(true);
     try {
-      await Auth.verifyOtp(challengeId, cleanCode);
-      toast('Accès administrateur vérifié ! Redirection…');
-      setTimeout(() => navigate('/admin', { replace: true }), 450);
+      const { user } = await Auth.verifyOtp(challengeId, cleanCode);
+      if (WRITER_ROLES.includes(user.role)) {
+        toast('Accès rédacteur vérifié ! Redirection…');
+        setTimeout(() => navigate('/espace-redacteur', { replace: true }), 450);
+      } else {
+        toast('Accès administrateur vérifié ! Redirection…');
+        setTimeout(() => navigate('/admin', { replace: true }), 450);
+      }
     } catch (err: any) {
       toast(err?.message || 'Code OTP invalide.', 'error');
       setLoading(false);

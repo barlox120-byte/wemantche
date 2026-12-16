@@ -3482,6 +3482,7 @@ export function CustomOrderInspectorModal({
   order,
   orderFiles,
   logs,
+  writers = [],
   onClose,
   onOrderUpdated,
   onOpenDelivery,
@@ -3491,6 +3492,7 @@ export function CustomOrderInspectorModal({
   order: CustomOrder | null;
   orderFiles: OrderFile[];
   logs: AdminLog[];
+  writers?: User[];
   onClose: () => void;
   onOrderUpdated: (updated: CustomOrder) => void;
   onOpenDelivery: (order: CustomOrder) => void;
@@ -3498,6 +3500,7 @@ export function CustomOrderInspectorModal({
   logAction: (action: string, target?: string, details?: string) => void;
 }) {
   const [status, setStatus] = useState('');
+  const [assignedWriterId, setAssignedWriterId] = useState('');
   const [assignedTo, setAssignedTo] = useState('');
   const [confirmedPrice, setConfirmedPrice] = useState('');
   const [notifyClient, setNotifyClient] = useState(true);
@@ -3511,11 +3514,20 @@ export function CustomOrderInspectorModal({
     if (!order) return;
     const p = parseCustomOrderMeta(order);
     setStatus(order.status || 'reçue');
+    let resolvedId = order.assigned_writer_id || '';
+    if (!resolvedId && order.assigned_to) {
+      const target = order.assigned_to.trim().toLowerCase();
+      const matched = writers.find(
+        w => (w.email || '').trim().toLowerCase() === target || (w.name || '').trim().toLowerCase() === target
+      );
+      if (matched) resolvedId = matched.id;
+    }
+    setAssignedWriterId(resolvedId);
     setAssignedTo(order.assigned_to || '');
     const priceVal = p.meta?.confirmedPrice ?? order.estimated_price ?? 0;
     setConfirmedPrice(String(priceVal));
     setInternalNote('');
-  }, [order]);
+  }, [order, writers]);
 
   if (!order || !parsed) return null;
 
@@ -3539,7 +3551,9 @@ export function CustomOrderInspectorModal({
     try {
       const nextPriceNum = Math.max(0, Math.round(Number(confirmedPrice) || 0));
       const nextStatus = status || order.status;
-      const nextAssigned = assignedTo.trim();
+      const selectedWriter = writers.find(w => w.id === assignedWriterId);
+      const nextWriterId = selectedWriter ? selectedWriter.id : '';
+      const nextAssigned = selectedWriter ? selectedWriter.name || selectedWriter.email : assignedTo.trim();
       const s = Auth.session();
 
       const baseHistory =
@@ -3567,6 +3581,7 @@ export function CustomOrderInspectorModal({
 
       const patch: Partial<CustomOrder> = {
         status: nextStatus,
+        assigned_writer_id: nextWriterId,
         assigned_to: nextAssigned,
         estimated_price: nextPriceNum,
         instructions: nextInstructions,
@@ -3597,6 +3612,26 @@ export function CustomOrderInspectorModal({
         order.id,
         `${order.order_number} · ${nextStatus} · ${fmtPrice(nextPriceNum)}`
       );
+
+      if (selectedWriter && nextWriterId !== (order.assigned_writer_id || '')) {
+        if (selectedWriter.email) {
+          Notify.send(
+            selectedWriter.email,
+            `Nouvelle commande attribuée : ${order.order_number}`,
+            `${order.doc_type}${order.subject ? ` — ${order.subject}` : ''}`,
+            '/espace-redacteur'
+          );
+          void notifyMailEvent({
+            eventType: 'writer_assigned',
+            to: selectedWriter.email,
+            name: selectedWriter.name || selectedWriter.email,
+            orderNumber: order.order_number,
+            docType: order.doc_type,
+            subjectTitle: order.subject || '',
+            deadline: order.deadline || 'Standard'
+          });
+        }
+      }
 
       if (notifyClient && order.customer_email) {
         const clientStatusLbl = getCustomOrderStatusMeta(nextStatus).clientLabel;
@@ -3737,12 +3772,25 @@ export function CustomOrderInspectorModal({
                     <label className="form-label" style={{ fontSize: '.78rem', marginBottom: 4 }}>
                       Rédacteur attribué
                     </label>
-                    <input
-                      className="form-input"
-                      placeholder="Nom du rédacteur…"
-                      value={assignedTo}
-                      onChange={e => setAssignedTo(e.target.value)}
-                    />
+                    <select
+                      className="form-select"
+                      value={assignedWriterId}
+                      onChange={e => {
+                        const wid = e.target.value;
+                        setAssignedWriterId(wid);
+                        const w = writers.find(x => x.id === wid);
+                        setAssignedTo(w ? w.name || w.email : '');
+                      }}
+                    >
+                      <option value="">— Non attribué —</option>
+                      {writers
+                        .filter(w => !w.deleted && ((w.status || 'actif') === 'actif' || w.id === assignedWriterId))
+                        .map(w => (
+                          <option key={w.id} value={w.id}>
+                            {w.name || w.email}{w.status && w.status !== 'actif' ? ` (${w.status})` : ''}
+                          </option>
+                        ))}
+                    </select>
                   </div>
                   <div>
                     <label className="form-label" style={{ fontSize: '.78rem', marginBottom: 4 }}>

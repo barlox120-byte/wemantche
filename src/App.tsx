@@ -21,6 +21,7 @@ const ConfirmationPage = lazy(() => import('./pages/ConfirmationPage'));
 const ConnexionPage = lazy(() => import('./pages/ConnexionPage'));
 const ContactPage = lazy(() => import('./pages/ContactPage'));
 const EspaceClientPage = lazy(() => import('./pages/EspaceClientPage'));
+const EspaceRedacteurPage = lazy(() => import('./pages/EspaceRedacteurPage'));
 const MentionsLegalesPage = lazy(() => import('./pages/MentionsLegalesPage'));
 const PanierPage = lazy(() => import('./pages/PanierPage'));
 const ProductPage = lazy(() => import('./pages/ProductPage'));
@@ -96,6 +97,9 @@ export default function App() {
 
             <Route path="/espace-client" element={<EspaceClientPage />} />
             <Route path="/espace-client.html" element={<EspaceClientPage />} />
+
+            <Route path="/espace-redacteur" element={<EspaceRedacteurPage />} />
+            <Route path="/espace-redacteur.html" element={<EspaceRedacteurPage />} />
 
             <Route path="/connexion" element={<ConnexionPage />} />
             <Route path="/connexion.html" element={<ConnexionPage />} />

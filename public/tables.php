@@ -105,6 +105,7 @@ function getSchema(): array {
             'id' => 'text', 'order_number' => 'text', 'customer_name' => 'text', 'customer_email' => 'text',
             'customer_phone' => 'text', 'items' => 'jsonb', 'subtotal' => 'int', 'discount' => 'int', 'tax' => 'int',
             'total' => 'int', 'coupon_code' => 'text', 'payment_method' => 'text', 'payment_ref' => 'text', 'status' => 'text',
+            'assigned_writer_id' => 'text', 'assigned_to' => 'text',
             'created_at' => 'int', 'updated_at' => 'int', 'deleted' => 'bool',
         ],
         'custom_orders' => [
@@ -116,7 +117,7 @@ function getSchema(): array {
             'applied_rules' => 'jsonb', 'status_history' => 'jsonb',
             'estimated_price' => 'int', 'status' => 'text',
             'payment_status' => 'text', 'payment_method' => 'text', 'payment_ref' => 'text',
-            'assigned_to' => 'text', 'max_downloads' => 'int',
+            'assigned_writer_id' => 'text', 'assigned_to' => 'text', 'max_downloads' => 'int',
             'created_at' => 'int', 'updated_at' => 'int', 'deleted' => 'bool',
         ],
         'order_files' => [
@@ -462,6 +463,8 @@ function tryAddMissingColumns(PDO $pdo, string $table): void {
         $statements = [
             'ALTER TABLE "orders" ADD COLUMN IF NOT EXISTS "customer_phone" text DEFAULT \'\'',
             'ALTER TABLE "orders" ADD COLUMN IF NOT EXISTS "payment_ref" text DEFAULT \'\'',
+            'ALTER TABLE "orders" ADD COLUMN IF NOT EXISTS "assigned_writer_id" text DEFAULT \'\'',
+            'ALTER TABLE "orders" ADD COLUMN IF NOT EXISTS "assigned_to" text DEFAULT \'\'',
         ];
     } elseif ($table === 'custom_orders') {
         $statements = [
@@ -477,6 +480,7 @@ function tryAddMissingColumns(PDO $pdo, string $table): void {
             'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "payment_status" text DEFAULT \'\'',
             'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "payment_method" text DEFAULT \'\'',
             'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "payment_ref" text DEFAULT \'\'',
+            'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "assigned_writer_id" text DEFAULT \'\'',
         ];
     }
     foreach ($statements as $sql) {
@@ -607,7 +611,7 @@ $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
 
 try {
     $pdo = getPdo();
-    if (in_array($table, ['email_campaigns', 'email_logs', 'newsletter_subscribers'], true)) {
+    if (in_array($table, ['admin_logs', 'email_campaigns', 'email_logs', 'newsletter_subscribers'], true)) {
         require_once __DIR__ . '/mailer_lib.php';
         $auth = wmResolveAuthenticatedUser($pdo);
         if ($auth === null || !in_array((string)($auth['user']['role'] ?? ''), wmAdminRoles(), true)) {
@@ -773,6 +777,13 @@ try {
     }
 
     if ($method === 'POST') {
+        if ($table === 'users') {
+            require_once __DIR__ . '/mailer_lib.php';
+            $auth = wmResolveAuthenticatedUser($pdo);
+            if ($auth === null || !in_array((string)($auth['user']['role'] ?? ''), wmAdminRoles(), true)) {
+                sendJson(403, ['error' => 'Création directe de compte réservée aux administrateurs.']);
+            }
+        }
         $rawBody = file_get_contents('php://input');
         $payload = ($rawBody !== false && $rawBody !== '') ? json_decode($rawBody, true) : [];
         if (!is_array($payload)) {
@@ -825,7 +836,11 @@ try {
                 return $stmt->fetch();
             }
         );
-        sendJson(201, $created ? normalizeOutRow($created, $colTypes) : []);
+        $out = $created ? normalizeOutRow($created, $colTypes) : [];
+        if ($table === 'users' && is_array($out)) {
+            unset($out['password_hash'], $out['reset_code']);
+        }
+        sendJson(201, $out);
     }
 
     if ($method === 'PATCH' || $method === 'PUT') {
@@ -838,6 +853,30 @@ try {
             sendJson(400, ['error' => 'Corps JSON invalide']);
         }
         unset($payload['id']);
+        if ($table === 'users') {
+            require_once __DIR__ . '/mailer_lib.php';
+            $auth = wmResolveAuthenticatedUser($pdo);
+            if ($auth === null) {
+                sendJson(401, ['error' => 'Authentification requise.']);
+            }
+            $isAdmin = in_array((string)($auth['user']['role'] ?? ''), wmAdminRoles(), true);
+            if (!$isAdmin) {
+                if ((string)($auth['user']['id'] ?? '') !== $id) {
+                    sendJson(403, ['error' => 'Modification non autorisée.']);
+                }
+                $selfAllowed = ['name', 'first_name', 'phone', 'photo', 'country', 'city', 'downloads_count'];
+                $filteredPayload = [];
+                foreach ($payload as $pk => $pv) {
+                    if (in_array((string)$pk, $selfAllowed, true)) {
+                        $filteredPayload[$pk] = $pv;
+                    }
+                }
+                if (empty($filteredPayload)) {
+                    sendJson(403, ['error' => 'Aucun champ autorisé à modifier.']);
+                }
+                $payload = $filteredPayload;
+            }
+        }
         $payload['updated_at'] = $nowMs;
 
         $buildUpdate = static function (?array $allowedCols) use ($table, $id, $colTypes, $payload): array {
@@ -895,12 +934,28 @@ try {
         if (!$updated) {
             sendJson(404, ['error' => 'Introuvable']);
         }
-        sendJson(200, normalizeOutRow($updated, $colTypes));
+        $out = normalizeOutRow($updated, $colTypes);
+        if ($table === 'users' && is_array($out)) {
+            unset($out['password_hash'], $out['reset_code']);
+        }
+        sendJson(200, $out);
     }
 
     if ($method === 'DELETE') {
         if ($id === '') {
             sendJson(400, ['error' => 'Identifiant requis']);
+        }
+        $protectedDeleteTables = [
+            'products', 'categories', 'doc_types', 'doc_type_configs', 'deadlines',
+            'orders', 'custom_orders', 'order_files', 'product_files', 'reviews',
+            'testimonials', 'blog_posts', 'messages', 'message_replies', 'settings', 'users',
+        ];
+        if (in_array($table, $protectedDeleteTables, true)) {
+            require_once __DIR__ . '/mailer_lib.php';
+            $auth = wmResolveAuthenticatedUser($pdo);
+            if ($auth === null || !in_array((string)($auth['user']['role'] ?? ''), wmAdminRoles(), true)) {
+                sendJson(403, ['error' => 'Suppression réservée aux administrateurs.']);
+            }
         }
         $stmt = $pdo->prepare(sprintf(
             'UPDATE "%s" SET "deleted" = true, "updated_at" = :now_ts WHERE "id" = :id RETURNING "id"',

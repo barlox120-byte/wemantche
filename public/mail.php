@@ -945,6 +945,18 @@ try {
             sendJson(200, ['ok' => !empty($res['sent'])]);
         }
 
+        if ($eventType === 'writer_assigned') {
+            $res = wmSendWriterAssignmentEmail($pdo, [
+                'to' => $to,
+                'name' => $name,
+                'orderNumber' => (string)($body['orderNumber'] ?? ''),
+                'docType' => (string)($body['docType'] ?? ''),
+                'subjectTitle' => (string)($body['subjectTitle'] ?? ''),
+                'deadline' => (string)($body['deadline'] ?? ''),
+            ]);
+            sendJson(200, ['ok' => !empty($res['sent'])]);
+        }
+
         sendJson(400, ['error' => 'Type d’événement inconnu.']);
     }
 

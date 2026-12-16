@@ -4,7 +4,7 @@ import { ArrowLeft, Eye, EyeOff, KeyRound, LogIn, MailCheck, RefreshCw, UserPlus
 import { Layout } from '../components/Layout';
 import { AuthDeskIllustration } from '../components/AuthDeskIllustration';
 import { useApp } from '../context/AppContext';
-import { ADMIN_ROLES, Auth } from '../lib/auth';
+import { ADMIN_ROLES, Auth, WRITER_ROLES } from '../lib/auth';
 import { applySeoMeta } from '../lib/seo';
 
 type AuthView = 'login' | 'otp' | 'register' | 'forgot' | 'reset';
@@ -61,6 +61,8 @@ export default function ConnexionPage() {
     });
     if (Auth.isAdmin()) {
       navigate(safeRedirect || '/admin', { replace: true });
+    } else if (Auth.isWriter()) {
+      navigate(safeRedirect || '/espace-redacteur', { replace: true });
     } else if (Auth.session()) {
       navigate(safeRedirect || '/espace-client', { replace: true });
     }
@@ -100,6 +102,9 @@ export default function ConnexionPage() {
         if (ADMIN_ROLES.includes(challenge.user.role)) {
           toast('Connexion administrateur réussie ! Redirection…');
           setTimeout(() => navigate(safeRedirect || '/admin', { replace: true }), 400);
+        } else if (WRITER_ROLES.includes(challenge.user.role)) {
+          toast('Connexion rédacteur réussie ! Redirection…');
+          setTimeout(() => navigate(safeRedirect || '/espace-redacteur', { replace: true }), 400);
         } else {
           toast(`Bon retour ${challenge.user.name} !`);
           setTimeout(() => navigate(safeRedirect || '/espace-client', { replace: true }), 400);
@@ -125,6 +130,9 @@ export default function ConnexionPage() {
       if (ADMIN_ROLES.includes(user.role)) {
         toast('Connexion administrateur vérifiée ! Redirection…');
         setTimeout(() => navigate(safeRedirect || '/admin', { replace: true }), 450);
+      } else if (WRITER_ROLES.includes(user.role)) {
+        toast('Connexion rédacteur vérifiée ! Redirection…');
+        setTimeout(() => navigate(safeRedirect || '/espace-redacteur', { replace: true }), 450);
       } else if (purpose === 'register') {
         toast(
           welcomeEmailSent

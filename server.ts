@@ -9,6 +9,7 @@ import { createServer as createViteServer } from 'vite';
 import { Db } from './server/db.ts';
 import { registerFedaPayRoutes, registerFedaPayWebhookRoute } from './server/fedapay.ts';
 import { ADMIN_ROLES, registerAuthAndMailRoutes, resolveAuthenticatedUser } from './server/authRoutes.ts';
+import { registerWriterRoutes } from './server/writerRoutes.ts';
 import { registerAiRoutes } from './server/aiRoutes.ts';
 import { injectDynamicSeoIntoHtml, registerSeoRoutes } from './server/seoRoutes.ts';
 
@@ -368,12 +369,49 @@ async function startServer() {
     return res.json(result);
   });
 
+  registerWriterRoutes(app);
+
   const ADMIN_ONLY_TABLES = new Set([
+    'admin_logs',
     'auth_otps',
     'email_campaigns',
     'email_logs',
     'newsletter_subscribers',
   ]);
+
+  const ADMIN_PROTECTED_DELETE_TABLES = new Set([
+    'products',
+    'categories',
+    'doc_types',
+    'doc_type_configs',
+    'deadlines',
+    'orders',
+    'custom_orders',
+    'order_files',
+    'product_files',
+    'reviews',
+    'testimonials',
+    'blog_posts',
+    'messages',
+    'message_replies',
+    'settings',
+    'users',
+  ]);
+
+  const SELF_UPDATABLE_USER_FIELDS = new Set([
+    'name',
+    'first_name',
+    'phone',
+    'photo',
+    'country',
+    'city',
+    'downloads_count',
+  ]);
+
+  const sanitizeUserRow = (row: Record<string, any>): Record<string, any> => {
+    const { password_hash: _ph, reset_code: _rc, ...safe } = row;
+    return safe;
+  };
 
   const ensureTableAuthorized = async (req: Request, res: Response, table: string): Promise<boolean> => {
     if (!ADMIN_ONLY_TABLES.has(table)) return true;
@@ -439,39 +477,78 @@ async function startServer() {
   });
 
   app.post('/tables/:table', async (req, res) => {
-    if (!Db.isValidTable(req.params.table)) {
+    const table = req.params.table;
+    if (!Db.isValidTable(table)) {
       return res.status(400).json({ error: 'Table invalide' });
     }
-    if (!(await ensureTableAuthorized(req, res, req.params.table))) return;
+    if (!(await ensureTableAuthorized(req, res, table))) return;
+    if (table === 'users') {
+      const auth = await resolveAuthenticatedUser(req);
+      if (!auth || !ADMIN_ROLES.has(String(auth.user.role || ''))) {
+        return res.status(403).json({ error: 'Création directe de compte réservée aux administrateurs.' });
+      }
+    }
     try {
-      const created = await Db.create(req.params.table, req.body || {});
-      res.status(201).json(created);
+      const created = await Db.create(table, req.body || {});
+      res.status(201).json(table === 'users' && created ? sanitizeUserRow(created) : created);
     } catch {
       res.status(500).json({ error: 'Erreur serveur lors de la création.' });
     }
   });
 
   app.patch('/tables/:table/:id', async (req, res) => {
-    if (!Db.isValidTable(req.params.table)) {
+    const table = req.params.table;
+    const targetId = req.params.id;
+    if (!Db.isValidTable(table)) {
       return res.status(400).json({ error: 'Table invalide' });
     }
-    if (!(await ensureTableAuthorized(req, res, req.params.table))) return;
+    if (!(await ensureTableAuthorized(req, res, table))) return;
     try {
-      const updated = await Db.update(req.params.table, req.params.id, req.body || {});
+      let payload = (req.body || {}) as Record<string, any>;
+      if (table === 'users') {
+        const auth = await resolveAuthenticatedUser(req);
+        if (!auth) {
+          return res.status(401).json({ error: 'Authentification requise.' });
+        }
+        const isAdmin = ADMIN_ROLES.has(String(auth.user.role || ''));
+        if (!isAdmin) {
+          if (String(auth.user.id) !== targetId) {
+            return res.status(403).json({ error: 'Modification non autorisée.' });
+          }
+          const filtered: Record<string, any> = {};
+          for (const [k, v] of Object.entries(payload)) {
+            if (SELF_UPDATABLE_USER_FIELDS.has(k)) {
+              filtered[k] = v;
+            }
+          }
+          if (Object.keys(filtered).length === 0) {
+            return res.status(403).json({ error: 'Aucun champ autorisé à modifier.' });
+          }
+          payload = filtered;
+        }
+      }
+      const updated = await Db.update(table, targetId, payload);
       if (!updated) return res.status(404).json({ error: 'Introuvable' });
-      res.json(updated);
+      res.json(table === 'users' ? sanitizeUserRow(updated) : updated);
     } catch {
       res.status(500).json({ error: 'Erreur serveur lors de la mise à jour.' });
     }
   });
 
   app.delete('/tables/:table/:id', async (req, res) => {
-    if (!Db.isValidTable(req.params.table)) {
+    const table = req.params.table;
+    if (!Db.isValidTable(table)) {
       return res.status(400).json({ error: 'Table invalide' });
     }
-    if (!(await ensureTableAuthorized(req, res, req.params.table))) return;
+    if (!(await ensureTableAuthorized(req, res, table))) return;
+    if (ADMIN_PROTECTED_DELETE_TABLES.has(table)) {
+      const auth = await resolveAuthenticatedUser(req);
+      if (!auth || !ADMIN_ROLES.has(String(auth.user.role || ''))) {
+        return res.status(403).json({ error: 'Suppression réservée aux administrateurs.' });
+      }
+    }
     try {
-      const ok = await Db.remove(req.params.table, req.params.id);
+      const ok = await Db.remove(table, req.params.id);
       if (!ok) return res.status(404).json({ error: 'Introuvable' });
       res.status(204).end();
     } catch {

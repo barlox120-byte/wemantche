@@ -192,7 +192,7 @@ export const CUSTOM_ORDER_STATUS_OPTIONS: { value: string; label: string; client
   { value: 'paiement confirmé', label: 'Paiement confirmé', clientLabel: 'Paiement confirmé' },
   { value: 'reçue', label: 'Commande reçue', clientLabel: 'Commande reçue' },
   { value: 'en analyse', label: 'Analyse et devis confirmé', clientLabel: 'Analyse & devis confirmé' },
-  { value: 'attribuée', label: 'Attribuée à un rédacteur', clientLabel: 'Rédacteur attribué' },
+  { value: 'attribuée', label: 'Attribuée à un rédacteur', clientLabel: 'Prise en charge' },
   { value: 'en rédaction', label: 'Rédaction en cours', clientLabel: 'Rédaction en cours' },
   { value: 'en révision', label: 'Révision et contrôle qualité', clientLabel: 'Contrôle qualité' },
   { value: 'livrée', label: 'Livraison', clientLabel: 'Livrée' },

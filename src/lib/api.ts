@@ -28,6 +28,20 @@ const itemCache = new Map<string, CacheEntry<any>>();
 const inflight = new Map<string, Promise<any>>();
 const tableEpochs = new Map<string, number>();
 
+let authHeadersProvider: (() => Record<string, string>) | null = null;
+
+export function registerApiAuthProvider(provider: () => Record<string, string>): void {
+  authHeadersProvider = provider;
+}
+
+export function getApiAuthHeaders(): Record<string, string> {
+  try {
+    return authHeadersProvider ? authHeadersProvider() : {};
+  } catch {
+    return {};
+  }
+}
+
 function getEpoch(table: string): number {
   return tableEpochs.get(table) || 0;
 }
@@ -82,7 +96,10 @@ async function fetchListNetwork<T>(
 
   const epochAtStart = getEpoch(table);
   const promise = (async () => {
-    const res = await fetch(`/tables/${table}?${qs}`);
+    const res = await fetch(`/tables/${table}?${qs}`, {
+      credentials: 'include',
+      headers: { ...getApiAuthHeaders(), 'X-Requested-With': 'fetch' }
+    });
     if (!res.ok) throw new Error(`Erreur API ${res.status}`);
     const json = (await res.json()) as { data: T[]; total?: number };
     if (getEpoch(table) === epochAtStart) {
@@ -111,7 +128,10 @@ async function fetchItemNetwork<T>(table: string, id: string): Promise<T> {
 
   const epochAtStart = getEpoch(table);
   const promise = (async () => {
-    const res = await fetch(`/tables/${table}/${id}`);
+    const res = await fetch(`/tables/${table}/${id}`, {
+      credentials: 'include',
+      headers: { ...getApiAuthHeaders(), 'X-Requested-With': 'fetch' }
+    });
     if (!res.ok) throw new Error(`Introuvable (${res.status})`);
     const json = (await res.json()) as T;
     if (getEpoch(table) === epochAtStart) {
@@ -207,7 +227,12 @@ export const API = {
   async create<T = any>(table: string, data: Record<string, any>): Promise<T> {
     const res = await fetch(`/tables/${table}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'fetch',
+        ...getApiAuthHeaders()
+      },
       body: JSON.stringify(data)
     });
     if (!res.ok) {
@@ -222,7 +247,12 @@ export const API = {
   async update<T = any>(table: string, id: string, data: Record<string, any>): Promise<T> {
     const res = await fetch(`/tables/${table}/${id}`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'fetch',
+        ...getApiAuthHeaders()
+      },
       body: JSON.stringify(data)
     });
     if (!res.ok) {
@@ -235,7 +265,14 @@ export const API = {
   },
 
   async remove(table: string, id: string): Promise<void> {
-    const res = await fetch(`/tables/${table}/${id}`, { method: 'DELETE' });
+    const res = await fetch(`/tables/${table}/${id}`, {
+      method: 'DELETE',
+      credentials: 'include',
+      headers: {
+        'X-Requested-With': 'fetch',
+        ...getApiAuthHeaders()
+      }
+    });
     if (!res.ok && res.status !== 204) {
       const errJson = await res.json().catch(() => null);
       throw new Error(errJson?.error || `Erreur suppression (${res.status})`);

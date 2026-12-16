@@ -116,6 +116,8 @@ export interface Order {
   payment_method: string;
   payment_ref?: string;
   status: string;
+  assigned_writer_id?: string;
+  assigned_to?: string;
   created_at?: number;
   deleted?: boolean;
 }
@@ -149,6 +151,7 @@ export interface CustomOrder {
   payment_status?: string;
   payment_method?: string;
   payment_ref?: string;
+  assigned_writer_id?: string;
   assigned_to?: string;
   max_downloads?: number;
   created_at?: number;

@@ -82,6 +82,7 @@ CREATE TABLE IF NOT EXISTS "custom_orders" (
 	"payment_status" text DEFAULT '',
 	"payment_method" text DEFAULT '',
 	"payment_ref" text DEFAULT '',
+	"assigned_writer_id" text DEFAULT '',
 	"assigned_to" text DEFAULT '',
 	"max_downloads" integer DEFAULT 0,
 	"created_at" bigint,
@@ -225,6 +226,8 @@ CREATE TABLE IF NOT EXISTS "orders" (
 	"payment_method" text DEFAULT 'Mobile Money' NOT NULL,
 	"payment_ref" text DEFAULT '',
 	"status" text DEFAULT 'en attente' NOT NULL,
+	"assigned_writer_id" text DEFAULT '',
+	"assigned_to" text DEFAULT '',
 	"created_at" bigint,
 	"updated_at" bigint,
 	"deleted" boolean DEFAULT false
@@ -356,6 +359,7 @@ CREATE INDEX IF NOT EXISTS "idx_custom_orders_email_lower" ON "custom_orders" US
 CREATE INDEX IF NOT EXISTS "idx_custom_orders_status" ON "custom_orders" USING btree ("status");
 CREATE INDEX IF NOT EXISTS "idx_custom_orders_doc_type" ON "custom_orders" USING btree ("doc_type_id");
 CREATE INDEX IF NOT EXISTS "idx_custom_orders_deadline" ON "custom_orders" USING btree ("deadline_id");
+CREATE INDEX IF NOT EXISTS "idx_custom_orders_writer" ON "custom_orders" USING btree ("assigned_writer_id");
 CREATE INDEX IF NOT EXISTS "idx_message_replies_msg" ON "message_replies" USING btree ("message_id");
 CREATE INDEX IF NOT EXISTS "idx_messages_email" ON "messages" USING btree ("email");
 CREATE INDEX IF NOT EXISTS "idx_messages_email_lower" ON "messages" USING btree (LOWER("email"));
@@ -368,6 +372,7 @@ CREATE INDEX IF NOT EXISTS "idx_orders_number" ON "orders" USING btree ("order_n
 CREATE INDEX IF NOT EXISTS "idx_orders_email" ON "orders" USING btree ("customer_email");
 CREATE INDEX IF NOT EXISTS "idx_orders_email_lower" ON "orders" USING btree (LOWER("customer_email"));
 CREATE INDEX IF NOT EXISTS "idx_orders_status" ON "orders" USING btree ("status");
+CREATE INDEX IF NOT EXISTS "idx_orders_writer" ON "orders" USING btree ("assigned_writer_id");
 CREATE INDEX IF NOT EXISTS "idx_product_files_product" ON "product_files" USING btree ("product_id", "sort_order");
 CREATE INDEX IF NOT EXISTS "idx_products_category" ON "products" USING btree ("category");
 CREATE INDEX IF NOT EXISTS "idx_products_status" ON "products" USING btree ("status");

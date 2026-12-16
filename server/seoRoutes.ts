@@ -561,6 +561,7 @@ export async function injectDynamicSeoIntoHtml(req: Request, rawHtml: string): P
     if (
       pathname.startsWith('/admin') ||
       pathname.startsWith('/espace-client') ||
+      pathname.startsWith('/espace-redacteur') ||
       pathname.startsWith('/panier') ||
       pathname.startsWith('/confirmation') ||
       pathname.startsWith('/connexion')

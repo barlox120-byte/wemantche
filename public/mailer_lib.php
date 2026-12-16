@@ -322,7 +322,15 @@ function wmGetExistingColumns(PDO $pdo, string $table, bool $refresh = false): a
 }
 
 function wmAdminRoles(): array {
-    return ['admin', 'super_admin', 'moderateur', 'redacteur', 'support'];
+    return ['admin', 'super_admin', 'moderateur', 'support'];
+}
+
+function wmWriterRoles(): array {
+    return ['redacteur'];
+}
+
+function wmStaffRoles(): array {
+    return ['admin', 'super_admin', 'moderateur', 'support', 'redacteur'];
 }
 
 function wmIsValidEmail(string $email): bool {
@@ -1046,6 +1054,79 @@ function wmSendNewOrderAdminEmail(PDO $pdo, string $orderNumber, string $custome
         'toName' => 'Administration WEMANTCHE',
         'subject' => $title,
         'template' => 'admin_order_notice',
+        'html' => $rendered['html'],
+        'text' => $rendered['text'],
+    ]);
+}
+
+function wmSendWriterAccountCreatedEmail(PDO $pdo, string $to, string $name = ''): array {
+    if (!wmIsSmtpConfigured() || !wmIsValidEmail($to)) {
+        return ['sent' => false, 'skipped' => true];
+    }
+    $appUrl = resolveSafeOrigin();
+    $rendered = wmRenderBrandedEmail([
+        'preheader' => 'Votre espace rédacteur WEMANTCHE REDACTION est activé',
+        'heading' => 'Bienvenue dans l’équipe rédactionnelle !',
+        'greeting' => 'Bonjour ' . ($name !== '' ? $name : 'Rédacteur') . ',',
+        'paragraphs' => [
+            'Un compte rédacteur vient de vous être attribué par l’administration WEMANTCHE REDACTION.',
+            'Connectez-vous avec votre adresse email et le mot de passe transmis par l’administrateur pour consulter les commandes qui vous sont confiées et déposer vos livrables.',
+        ],
+        'infoRows' => [
+            ['label' => 'Identifiant', 'value' => $to],
+            ['label' => 'Espace dédié', 'value' => $appUrl . '/espace-redacteur'],
+        ],
+        'ctaLabel' => 'Accéder à mon espace rédaction',
+        'ctaUrl' => $appUrl . '/espace-redacteur',
+    ]);
+    return wmSendEmail($pdo, [
+        'to' => $to,
+        'toName' => $name,
+        'subject' => 'Activation de votre espace rédacteur — WEMANTCHE REDACTION',
+        'template' => 'writer_welcome',
+        'html' => $rendered['html'],
+        'text' => $rendered['text'],
+    ]);
+}
+
+function wmSendWriterAssignmentEmail(PDO $pdo, array $opts): array {
+    $to = trim((string)($opts['to'] ?? ''));
+    if (!wmIsSmtpConfigured() || !wmIsValidEmail($to)) {
+        return ['sent' => false, 'skipped' => true];
+    }
+    $appUrl = resolveSafeOrigin();
+    $name = trim((string)($opts['name'] ?? ''));
+    $orderNum = trim((string)($opts['orderNumber'] ?? 'Commande')) ?: 'Commande';
+    $docType = trim((string)($opts['docType'] ?? 'Commande')) ?: 'Commande';
+    $subjectTitle = trim((string)($opts['subjectTitle'] ?? ''));
+    $deadline = trim((string)($opts['deadline'] ?? ''));
+    $rows = [
+        ['label' => 'Référence', 'value' => $orderNum],
+        ['label' => 'Prestation', 'value' => $docType],
+    ];
+    if ($subjectTitle !== '') {
+        $rows[] = ['label' => 'Sujet / Détail', 'value' => $subjectTitle];
+    }
+    if ($deadline !== '') {
+        $rows[] = ['label' => 'Délai', 'value' => $deadline];
+    }
+    $rendered = wmRenderBrandedEmail([
+        'preheader' => 'Nouvelle commande attribuée : ' . $orderNum,
+        'heading' => 'Nouvelle commande attribuée — ' . $orderNum,
+        'greeting' => 'Bonjour ' . ($name !== '' ? $name : 'Rédacteur') . ',',
+        'paragraphs' => [
+            'L’administration vient de vous attribuer la commande ' . $orderNum . '.',
+            'Consultez le cahier des charges complet, ajoutez vos notes internes et déposez le livrable final depuis votre espace rédaction.',
+        ],
+        'infoRows' => $rows,
+        'ctaLabel' => 'Ouvrir mon espace rédaction',
+        'ctaUrl' => $appUrl . '/espace-redacteur',
+    ]);
+    return wmSendEmail($pdo, [
+        'to' => $to,
+        'toName' => $name,
+        'subject' => 'Commande attribuée (' . $orderNum . ') — WEMANTCHE REDACTION',
+        'template' => 'writer_assigned',
         'html' => $rendered['html'],
         'text' => $rendered['text'],
     ]);

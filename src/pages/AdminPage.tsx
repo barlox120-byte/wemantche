@@ -44,6 +44,7 @@ import {
   CUSTOM_ORDER_STATUS_OPTIONS,
   DOC_TYPE_ICON_CHOICES,
   docTypeConfigToRecord,
+  getCustomOrderStatusMeta,
   parseCustomOrderMeta,
   parseDocTypeConfigsMap,
   resolveDocTypeConfig,
@@ -111,6 +112,7 @@ type PanelId =
   | 'admin-pricing'
   | 'admin-orders'
   | 'admin-custom'
+  | 'admin-writers'
   | 'admin-payments'
   | 'admin-clients'
   | 'admin-notifs'
@@ -128,6 +130,7 @@ const VALID_PANELS = new Set<PanelId>([
   'admin-pricing',
   'admin-orders',
   'admin-custom',
+  'admin-writers',
   'admin-payments',
   'admin-clients',
   'admin-notifs',
@@ -518,6 +521,17 @@ export default function AdminPage() {
   const [selectedClient, setSelectedClient] = useState<User | null>(null);
   const [conversationMsg, setConversationMsg] = useState<Message | null>(null);
 
+  // Writers management form state
+  const [addingWriterOpen, setAddingWriterOpen] = useState(false);
+  const [writerName, setWriterName] = useState('');
+  const [writerEmail, setWriterEmail] = useState('');
+  const [writerPhone, setWriterPhone] = useState('');
+  const [writerPassword, setWriterPassword] = useState('');
+  const [writerSendEmail, setWriterSendEmail] = useState(true);
+  const [writerCreating, setWriterCreating] = useState(false);
+  const [promoteUserId, setPromoteUserId] = useState('');
+  const [writerPromoting, setWriterPromoting] = useState(false);
+
   // Confirm modal state (avoids sandboxed window.confirm issues)
   const [confirmState, setConfirmState] = useState<{
     message: string;
@@ -799,7 +813,7 @@ export default function AdminPage() {
         const adminEmails = new Set([
           'admin@wemantche.com',
           ...allUsers
-            .filter(u => u.role !== 'client')
+            .filter(u => ['admin', 'super_admin', 'moderateur', 'support'].includes(u.role))
             .map(u => (u.email || '').toLowerCase())
             .filter(Boolean)
         ]);
@@ -1169,6 +1183,8 @@ export default function AdminPage() {
     [paidCustomOrders]
   );
   const clientUsers = useMemo(() => users.filter(u => u.role === 'client'), [users]);
+  const writers = useMemo(() => users.filter(u => u.role === 'redacteur'), [users]);
+  const activeWriters = useMemo(() => writers.filter(w => (w.status || 'actif') === 'actif'), [writers]);
 
   useEffect(() => {
     if (!mobileNavOpen) return;
@@ -1788,10 +1804,11 @@ export default function AdminPage() {
       );
       logAction('Changement statut sur mesure', id, `${co?.order_number || id} → ${status}`);
       if (co?.customer_email) {
+        const clientStatusLbl = getCustomOrderStatusMeta(status).clientLabel;
         Notify.send(
           co.customer_email,
           'Suivi commande sur mesure',
-          `Votre commande personnalisée ${co.order_number} est désormais « ${status} ».`,
+          `Votre commande personnalisée ${co.order_number} est désormais « ${clientStatusLbl} ».`,
           '/espace-client'
         );
         void notifyMailEvent({
@@ -1799,7 +1816,7 @@ export default function AdminPage() {
           to: co.customer_email,
           name: co.customer_name,
           orderNumber: co.order_number,
-          statusLabel: status,
+          statusLabel: clientStatusLbl,
           priceLabel: co.estimated_price ? fmtPrice(co.estimated_price) : '',
         });
       }
@@ -1809,15 +1826,153 @@ export default function AdminPage() {
     }
   };
 
-  const handleAssignWriter = async (id: string, writer: string) => {
+  const resolveAssignedWriterId = (assignedWriterId?: string, assignedTo?: string): string => {
+    if (assignedWriterId) return assignedWriterId;
+    const raw = (assignedTo || '').trim().toLowerCase();
+    if (!raw) return '';
+    const match = writers.find(
+      w => (w.email || '').trim().toLowerCase() === raw || (w.name || '').trim().toLowerCase() === raw
+    );
+    return match ? match.id : '';
+  };
+
+  const handleAssignCustomWriter = async (id: string, writerId: string) => {
     try {
-      await API.update('custom_orders', id, { assigned_to: writer.trim() });
-      setCustomOrders(prev => prev.map(o => (o.id === id ? { ...o, assigned_to: writer.trim() } : o)));
+      const w = writers.find(u => u.id === writerId);
+      const nextWriterId = w ? w.id : '';
+      const nextAssignedTo = w ? w.name || w.email : '';
+      await API.update('custom_orders', id, {
+        assigned_writer_id: nextWriterId,
+        assigned_to: nextAssignedTo
+      });
+      setCustomOrders(prev =>
+        prev.map(o =>
+          o.id === id ? { ...o, assigned_writer_id: nextWriterId, assigned_to: nextAssignedTo } : o
+        )
+      );
       const co = customOrders.find(o => o.id === id);
-      logAction('Attribution rédacteur', id, `${co?.order_number || id} → ${writer.trim() || 'aucun'}`);
-      toast('Rédacteur attribué.');
+      logAction(
+        'Attribution rédacteur',
+        id,
+        `${co?.order_number || id} → ${nextAssignedTo || 'aucun'}`
+      );
+      if (w && w.email) {
+        Notify.send(
+          w.email,
+          `Nouvelle commande attribuée : ${co?.order_number || id}`,
+          `${co?.doc_type || 'Commande sur mesure'}${co?.subject ? ` — ${co.subject}` : ''}`,
+          '/espace-redacteur'
+        );
+        void notifyMailEvent({
+          eventType: 'writer_assigned',
+          to: w.email,
+          name: w.name || w.email,
+          orderNumber: co?.order_number || id,
+          docType: co?.doc_type || 'Commande sur mesure',
+          subjectTitle: co?.subject || '',
+          deadline: co?.deadline || 'Standard'
+        });
+      }
+      toast(w ? `Commande attribuée à ${w.name || w.email}.` : 'Attribution retirée.');
     } catch {
-      toast('Erreur.', 'error');
+      toast('Erreur lors de l’attribution.', 'error');
+    }
+  };
+
+  const handleAssignCatalogWriter = async (id: string, writerId: string) => {
+    try {
+      const w = writers.find(u => u.id === writerId);
+      const nextWriterId = w ? w.id : '';
+      const nextAssignedTo = w ? w.name || w.email : '';
+      await API.update('orders', id, {
+        assigned_writer_id: nextWriterId,
+        assigned_to: nextAssignedTo
+      });
+      setOrders(prev =>
+        prev.map(o =>
+          o.id === id ? { ...o, assigned_writer_id: nextWriterId, assigned_to: nextAssignedTo } : o
+        )
+      );
+      const ord = orders.find(o => o.id === id);
+      logAction(
+        'Attribution rédacteur commande',
+        id,
+        `${ord?.order_number || id} → ${nextAssignedTo || 'aucun'}`
+      );
+      if (w && w.email) {
+        Notify.send(
+          w.email,
+          `Nouvelle commande attribuée : ${ord?.order_number || id}`,
+          `Commande catalogue (${ord?.items?.length || 1} article(s)) à traiter dans votre espace rédaction.`,
+          '/espace-redacteur'
+        );
+        void notifyMailEvent({
+          eventType: 'writer_assigned',
+          to: w.email,
+          name: w.name || w.email,
+          orderNumber: ord?.order_number || id,
+          docType: 'Commande catalogue',
+          subjectTitle: `${ord?.items?.length || 1} article(s)`,
+          deadline: 'Standard'
+        });
+      }
+      toast(w ? `Commande attribuée à ${w.name || w.email}.` : 'Attribution retirée.');
+    } catch {
+      toast('Erreur lors de l’attribution.', 'error');
+    }
+  };
+
+  const handleCreateWriter = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!writerName.trim() || !writerEmail.trim() || writerPassword.length < 6) {
+      toast('Renseignez le nom, un email valide et un mot de passe (min. 6 caractères).', 'error');
+      return;
+    }
+    setWriterCreating(true);
+    try {
+      const res = await Auth.adminManageWriter({
+        action: 'create_writer',
+        name: writerName.trim(),
+        email: writerEmail.trim().toLowerCase(),
+        phone: writerPhone.trim(),
+        password: writerPassword,
+        sendWelcomeEmail: writerSendEmail
+      });
+      setUsers(prev => [res.user, ...prev.filter(u => u.id !== res.user.id)]);
+      setWriterName('');
+      setWriterEmail('');
+      setWriterPhone('');
+      setWriterPassword('');
+      setAddingWriterOpen(false);
+      toast(
+        res.emailSent
+          ? `Compte rédacteur créé et email envoyé à ${res.user.email}.`
+          : `Compte rédacteur créé pour ${res.user.name || res.user.email}.`
+      );
+    } catch (err: any) {
+      toast(err?.message || 'Impossible de créer le compte rédacteur.', 'error');
+    } finally {
+      setWriterCreating(false);
+    }
+  };
+
+  const handleSetWriterRole = async (
+    userId: string,
+    role: 'redacteur' | 'client',
+    status?: 'actif' | 'suspendu' | 'désactivé'
+  ) => {
+    try {
+      const res = await Auth.adminManageWriter({ action: 'set_role', userId, role, status });
+      setUsers(prev => prev.map(u => (u.id === userId ? { ...u, ...res.user } : u)));
+      toast(
+        role === 'redacteur'
+          ? status && status !== 'actif'
+            ? `Statut rédacteur mis à jour (${status}).`
+            : 'Compte mis à jour en tant que rédacteur.'
+          : 'Compte basculé vers le rôle client.'
+      );
+    } catch (err: any) {
+      toast(err?.message || 'Erreur lors de la mise à jour du compte.', 'error');
     }
   };
 
@@ -1925,6 +2080,7 @@ export default function AdminPage() {
       items: [
         { id: 'admin-orders', icon: 'fa-solid fa-bag-shopping', label: 'Commandes' },
         { id: 'admin-custom', icon: 'fa-solid fa-wand-magic-sparkles', label: 'Sur mesure' },
+        { id: 'admin-writers', icon: 'fa-solid fa-pen-nib', label: 'Rédacteurs' },
         {
           id: 'admin-payments',
           icon: 'fa-solid fa-money-check-dollar',
@@ -1955,8 +2111,9 @@ export default function AdminPage() {
     'admin-products': 'Gérez le catalogue, les fiches téléchargeables, prix et mises en avant.',
     'admin-categories': 'Organisez les rubriques académiques, professionnelles et scolaires.',
     'admin-pricing': 'Configurez les tarifs du configurateur sur mesure et les délais de livraison.',
-    'admin-orders': 'Suivez les commandes catalogue et mettez à jour les statuts de paiement.',
+    'admin-orders': 'Suivez les commandes catalogue, attribuez un rédacteur si besoin et mettez à jour les statuts.',
     'admin-custom': 'Commandes sur mesure payées : attribuez les rédacteurs et déposez les livrables finaux.',
+    'admin-writers': 'Créez et pilotez les comptes rédacteurs internes (100 % invisibles pour les clients).',
     'admin-payments': 'Historique unifié des paiements catalogue et sur mesure (payées, en attente et annulées).',
     'admin-clients': 'Consultez les fiches clients, rôles et historiques de téléchargement.',
     'admin-notifs': 'Alertes opérationnelles et journal des actions administrateur.',
@@ -3721,12 +3878,14 @@ export default function AdminPage() {
                             <th style={{ textAlign: 'right' }}>Total</th>
                             <th>Paiement</th>
                             <th>Date</th>
+                            <th>Rédacteur</th>
                             <th>Statut</th>
                           </tr>
                         </thead>
                         <tbody>
                           {filteredAdminOrders.map(o => {
                             const orderItems = parseOrderItems(o.items);
+                            const currentWriterId = resolveAssignedWriterId(o.assigned_writer_id, o.assigned_to);
                             return (
                               <tr key={o.id}>
                                 <td>
@@ -3772,6 +3931,24 @@ export default function AdminPage() {
                                   ) : null}
                                 </td>
                                 <td>{o.created_at ? new Date(o.created_at).toLocaleDateString('fr-FR') : '—'}</td>
+                                <td>
+                                  <select
+                                    className="form-select"
+                                    style={{ padding: '7px 10px', fontSize: '.85rem', width: 165 }}
+                                    aria-label={`Rédacteur commande ${o.order_number}`}
+                                    value={currentWriterId}
+                                    onChange={e => handleAssignCatalogWriter(o.id, e.target.value)}
+                                  >
+                                    <option value="">— Non attribué —</option>
+                                    {writers
+                                      .filter(w => (w.status || 'actif') === 'actif' || w.id === currentWriterId)
+                                      .map(w => (
+                                        <option key={w.id} value={w.id}>
+                                          {w.name || w.email}{w.status && w.status !== 'actif' ? ` (${w.status})` : ''}
+                                        </option>
+                                      ))}
+                                  </select>
+                                </td>
                                 <td>
                                   <select
                                     className="form-select"
@@ -3899,18 +4076,27 @@ export default function AdminPage() {
                                   ) : null}
                                 </td>
                                 <td>
-                                  <input
-                                    key={`${o.id}-${o.assigned_to || ''}`}
-                                    className="form-input"
-                                    style={{ padding: '7px 10px', fontSize: '.85rem', width: 130 }}
-                                    defaultValue={o.assigned_to || ''}
-                                    placeholder="Attribuer…"
-                                    onBlur={e => {
-                                      if (e.target.value.trim() !== (o.assigned_to || '')) {
-                                        handleAssignWriter(o.id, e.target.value);
-                                      }
-                                    }}
-                                  />
+                                  {(() => {
+                                    const currentWriterId = resolveAssignedWriterId(o.assigned_writer_id, o.assigned_to);
+                                    return (
+                                      <select
+                                        className="form-select"
+                                        style={{ padding: '7px 10px', fontSize: '.85rem', width: 165 }}
+                                        aria-label={`Rédacteur commande ${o.order_number}`}
+                                        value={currentWriterId}
+                                        onChange={e => handleAssignCustomWriter(o.id, e.target.value)}
+                                      >
+                                        <option value="">— Non attribué —</option>
+                                        {writers
+                                          .filter(w => (w.status || 'actif') === 'actif' || w.id === currentWriterId)
+                                          .map(w => (
+                                            <option key={w.id} value={w.id}>
+                                              {w.name || w.email}{w.status && w.status !== 'actif' ? ` (${w.status})` : ''}
+                                            </option>
+                                          ))}
+                                      </select>
+                                    );
+                                  })()}
                                 </td>
                                 <td>
                                   <select
@@ -3960,6 +4146,306 @@ export default function AdminPage() {
                     )}
                   </div>
                 </div>
+              )}
+
+              {/* 6a. Rédacteurs */}
+              {panel === 'admin-writers' && (
+                <>
+                  <div className="dash-kpi-grid" style={{ marginBottom: 18 }}>
+                    <div className="dash-kpi-card is-hero">
+                      <span className="dash-kpi-label">Rédacteurs enregistrés</span>
+                      <strong className="dash-kpi-val">{writers.length}</strong>
+                      <span className="dash-kpi-sub">{activeWriters.length} actif(s)</span>
+                    </div>
+                    <div className="dash-kpi-card">
+                      <span className="dash-kpi-label">Sur mesure attribuées</span>
+                      <strong className="dash-kpi-val">
+                        {customOrders.filter(o => resolveAssignedWriterId(o.assigned_writer_id, o.assigned_to) !== '').length}
+                      </strong>
+                      <span className="dash-kpi-sub">Dossiers confiés</span>
+                    </div>
+                    <div className="dash-kpi-card">
+                      <span className="dash-kpi-label">Commandes catalogue attribuées</span>
+                      <strong className="dash-kpi-val">
+                        {orders.filter(o => resolveAssignedWriterId(o.assigned_writer_id, o.assigned_to) !== '').length}
+                      </strong>
+                      <span className="dash-kpi-sub">Suivi rédaction</span>
+                    </div>
+                    <div className="dash-kpi-card">
+                      <span className="dash-kpi-label">Dossiers non attribués</span>
+                      <strong className="dash-kpi-val">
+                        {paidCustomOrders.filter(o => resolveAssignedWriterId(o.assigned_writer_id, o.assigned_to) === '' && o.status !== 'terminée' && o.status !== 'annulée').length}
+                      </strong>
+                      <span className="dash-kpi-sub">Sur mesure à confier</span>
+                    </div>
+                  </div>
+
+                  <div className="dash-card" style={{ marginBottom: 18 }}>
+                    <div className="dash-card-head">
+                      <div>
+                        <h3>
+                          <i className="fa-solid fa-pen-nib" /> Équipe rédactionnelle interne
+                        </h3>
+                        <p className="dash-card-sub">
+                          Seul l’administrateur peut créer un rédacteur ou lui confier des commandes. Les clients ne voient jamais l’existence de ces comptes.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => setAddingWriterOpen(v => !v)}
+                      >
+                        <i className={`fa-solid ${addingWriterOpen ? 'fa-minus' : 'fa-user-plus'}`} />{' '}
+                        {addingWriterOpen ? 'Fermer le formulaire' : 'Nouveau rédacteur'}
+                      </button>
+                    </div>
+
+                    {addingWriterOpen && (
+                      <form
+                        onSubmit={handleCreateWriter}
+                        style={{
+                          background: '#f8fafc',
+                          border: '1px solid var(--border)',
+                          borderRadius: 12,
+                          padding: 16,
+                          marginBottom: 16
+                        }}
+                      >
+                        <div className="form-row">
+                          <div className="form-group">
+                            <label className="form-label">Nom complet *</label>
+                            <input
+                              className="form-input"
+                              placeholder="Ex. Marc Adébayo"
+                              value={writerName}
+                              onChange={e => setWriterName(e.target.value)}
+                              required
+                            />
+                          </div>
+                          <div className="form-group">
+                            <label className="form-label">Email professionnel *</label>
+                            <input
+                              type="email"
+                              className="form-input"
+                              placeholder="redacteur@domaine.com"
+                              value={writerEmail}
+                              onChange={e => setWriterEmail(e.target.value)}
+                              required
+                            />
+                          </div>
+                        </div>
+                        <div className="form-row">
+                          <div className="form-group">
+                            <label className="form-label">Téléphone</label>
+                            <input
+                              className="form-input"
+                              placeholder="+229 ..."
+                              value={writerPhone}
+                              onChange={e => setWriterPhone(e.target.value)}
+                            />
+                          </div>
+                          <div className="form-group">
+                            <label className="form-label">Mot de passe initial (min. 6 car.) *</label>
+                            <input
+                              type="password"
+                              className="form-input"
+                              placeholder="••••••••"
+                              value={writerPassword}
+                              onChange={e => setWriterPassword(e.target.value)}
+                              minLength={6}
+                              required
+                            />
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+                          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: '.84rem', cursor: 'pointer' }}>
+                            <input
+                              type="checkbox"
+                              checked={writerSendEmail}
+                              onChange={e => setWriterSendEmail(e.target.checked)}
+                            />
+                            Envoyer un email d’activation avec le lien vers l’espace rédaction
+                          </label>
+                          <button type="submit" className="btn btn-primary btn-sm" disabled={writerCreating}>
+                            <i className={`fa-solid ${writerCreating ? 'fa-spinner fa-spin' : 'fa-check'}`} />{' '}
+                            {writerCreating ? 'Création…' : 'Créer le compte rédacteur'}
+                          </button>
+                        </div>
+                      </form>
+                    )}
+
+                    {clientUsers.length > 0 && (
+                      <div
+                        style={{
+                          display: 'flex',
+                          gap: 10,
+                          alignItems: 'center',
+                          flexWrap: 'wrap',
+                          background: '#f8fafc',
+                          border: '1px solid #e2e8f0',
+                          borderRadius: 10,
+                          padding: '10px 14px',
+                          marginBottom: 16
+                        }}
+                      >
+                        <span style={{ fontSize: '.84rem', fontWeight: 700, color: '#0f172a' }}>
+                          <i className="fa-solid fa-user-check" style={{ color: 'var(--primary)' }} /> Promouvoir un compte existant :
+                        </span>
+                        <select
+                          className="form-select"
+                          style={{ width: 'auto', minWidth: 240, flex: '1 1 240px', padding: '7px 10px', fontSize: '.85rem' }}
+                          aria-label="Sélectionner un compte client à promouvoir rédacteur"
+                          value={promoteUserId}
+                          onChange={e => setPromoteUserId(e.target.value)}
+                        >
+                          <option value="">Choisir un utilisateur…</option>
+                          {clientUsers.map(u => (
+                            <option key={u.id} value={u.id}>
+                              {u.name || 'Sans nom'} ({u.email})
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          disabled={!promoteUserId || writerPromoting}
+                          onClick={async () => {
+                            if (!promoteUserId) return;
+                            setWriterPromoting(true);
+                            try {
+                              await handleSetWriterRole(promoteUserId, 'redacteur', 'actif');
+                              setPromoteUserId('');
+                            } finally {
+                              setWriterPromoting(false);
+                            }
+                          }}
+                        >
+                          <i className={`fa-solid ${writerPromoting ? 'fa-spinner fa-spin' : 'fa-arrow-up'}`} />{' '}
+                          Nommer rédacteur
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="dash-table-wrap">
+                      {writers.length ? (
+                        <table className="data-table">
+                          <thead>
+                            <tr>
+                              <th>Rédacteur</th>
+                              <th>Contact</th>
+                              <th style={{ textAlign: 'right' }}>Sur mesure</th>
+                              <th style={{ textAlign: 'right' }}>Catalogue</th>
+                              <th style={{ textAlign: 'right' }}>Terminés</th>
+                              <th>Statut</th>
+                              <th />
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {writers.map(w => {
+                              const wCustom = customOrders.filter(
+                                o => resolveAssignedWriterId(o.assigned_writer_id, o.assigned_to) === w.id
+                              );
+                              const wCatalog = orders.filter(
+                                o => resolveAssignedWriterId(o.assigned_writer_id, o.assigned_to) === w.id
+                              );
+                              const wDone = wCustom.filter(o => o.status === 'terminée' || o.status === 'livrée').length;
+                              return (
+                                <tr key={w.id}>
+                                  <td>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                                      <div className="user-avatar" style={{ width: 34, height: 34, fontSize: '.78rem' }}>
+                                        {(w.name || w.email || 'R')
+                                          .split(' ')
+                                          .map(p => p[0])
+                                          .slice(0, 2)
+                                          .join('')
+                                          .toUpperCase()}
+                                      </div>
+                                      <div>
+                                        <b>{w.name || 'Rédacteur'}</b>
+                                        <small style={{ display: 'block', color: 'var(--text-muted)' }}>
+                                          Dern. connexion : {fmtDate(w.last_login_ts)}
+                                        </small>
+                                      </div>
+                                    </div>
+                                  </td>
+                                  <td>
+                                    {w.email}
+                                    {w.phone ? (
+                                      <small style={{ display: 'block', color: 'var(--text-muted)' }}>{w.phone}</small>
+                                    ) : null}
+                                  </td>
+                                  <td style={{ textAlign: 'right', fontWeight: 700 }}>{wCustom.length}</td>
+                                  <td style={{ textAlign: 'right', fontWeight: 700 }}>{wCatalog.length}</td>
+                                  <td style={{ textAlign: 'right', fontWeight: 700, color: '#059669' }}>{wDone}</td>
+                                  <td>
+                                    <select
+                                      className="form-select"
+                                      style={{ padding: '6px 10px', fontSize: '.82rem', width: 'auto' }}
+                                      aria-label={`Statut de ${w.name || w.email}`}
+                                      value={w.status || 'actif'}
+                                      onChange={e =>
+                                        handleSetWriterRole(
+                                          w.id,
+                                          'redacteur',
+                                          e.target.value as 'actif' | 'suspendu' | 'désactivé'
+                                        )
+                                      }
+                                    >
+                                      <option value="actif">actif</option>
+                                      <option value="suspendu">suspendu</option>
+                                      <option value="désactivé">désactivé</option>
+                                    </select>
+                                  </td>
+                                  <td style={{ whiteSpace: 'nowrap' }}>
+                                    <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
+                                      <button
+                                        type="button"
+                                        className="btn btn-outline btn-sm"
+                                        onClick={() => setSelectedClient(w)}
+                                        title="Modifier le profil ou réinitialiser le mot de passe"
+                                      >
+                                        <i className="fa-solid fa-key" /> Gérer
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="btn btn-outline btn-sm"
+                                        style={{ color: '#b45309', borderColor: '#fde68a' }}
+                                        onClick={() =>
+                                          askConfirm(
+                                            `Retirer le rôle rédacteur à ${w.name || w.email} et le basculer en client ?`,
+                                            () => handleSetWriterRole(w.id, 'client', w.status as 'actif' | 'suspendu' | 'désactivé')
+                                          )
+                                        }
+                                        title="Retirer l'accès rédaction"
+                                      >
+                                        <i className="fa-solid fa-user-minus" /> Retirer
+                                      </button>
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      ) : (
+                        <div className="dash-empty">
+                          <span className="dash-empty-ico">
+                            <i className="fa-solid fa-pen-nib" />
+                          </span>
+                          <p>Aucun rédacteur enregistré pour le moment.</p>
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            onClick={() => setAddingWriterOpen(true)}
+                          >
+                            <i className="fa-solid fa-user-plus" /> Créer le premier rédacteur
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </>
               )}
 
               {/* 6b. Historique de paiement */}
@@ -4994,6 +5480,7 @@ export default function AdminPage() {
         order={inspectingCustomOrder}
         orderFiles={orderFiles}
         logs={logs}
+        writers={writers}
         onClose={() => setInspectingCustomOrder(null)}
         onOrderUpdated={updated => {
           setCustomOrders(prev => prev.map(o => (o.id === updated.id ? updated : o)));
