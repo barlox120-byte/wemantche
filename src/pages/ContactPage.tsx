@@ -230,14 +230,14 @@ export default function ContactPage() {
                     </div>
                     <div className="contact-channel-meta">
                       <span className="contact-channel-label">WhatsApp</span>
-                      <a href="tel:+2290197000000" className="contact-channel-value">
-                        +229 01 97 00 00 00
+                      <a href="tel:+2290149489871" className="contact-channel-value">
+                        +229 01 49 48 98 71
                       </a>
                     </div>
                     <button
                       type="button"
                       className="contact-channel-action"
-                      onClick={() => handleCopy('whatsapp', '+229 01 97 00 00 00', 'Numéro WhatsApp')}
+                      onClick={() => handleCopy('whatsapp', '+229 01 49 48 98 71', 'Numéro WhatsApp')}
                       aria-label="Copier le numéro WhatsApp"
                       title="Copier le numéro"
                     >

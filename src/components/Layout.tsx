@@ -263,7 +263,7 @@ export function SiteFooter() {
             <a href="#linkedin" onClick={e => e.preventDefault()} aria-label="LinkedIn">
               <i className="fa-brands fa-linkedin-in" />
             </a>
-            <a href="#whatsapp" onClick={e => e.preventDefault()} aria-label="WhatsApp">
+            <a href="https://wa.me/2290149489871" target="_blank" rel="noopener noreferrer" aria-label="WhatsApp">
               <i className="fa-brands fa-whatsapp" />
             </a>
           </div>

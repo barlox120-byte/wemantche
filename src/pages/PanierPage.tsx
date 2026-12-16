@@ -391,7 +391,7 @@ export default function PanierPage() {
 
               <div className="form-group">
                 <label className="form-label" htmlFor="chk-phone">
-                  Téléphone Mobile Money (optionnel, ex : +229 01 97 00 00 00)
+                  Téléphone Mobile Money (optionnel, ex : +229 01 49 48 98 71)
                 </label>
                 <input
                   className="form-input"

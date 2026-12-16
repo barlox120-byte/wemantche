@@ -312,7 +312,7 @@ Sitemap: ${origin}/sitemap.xml
 - **Entité** : ${BRAND_NAME}
 - **Localisation** : Cotonou, Littoral, Bénin
 - **Email** : contact@wemantche.com
-- **WhatsApp** : +229 01 97 00 00 00
+- **WhatsApp** : +229 01 49 48 98 71
 - **Devise** : FCFA (XOF)
 - **Paiements** : FedaPay — Mobile Money (MTN, Moov, Celtiis, Wave) et carte bancaire (Visa, Mastercard)
 - **Garanties** : Rédaction originale vérifiée anti-plagiat, livraison Word & PDF, révision gratuite incluse sous 7 jours
@@ -395,7 +395,7 @@ ${faqRows}
 ## 5. Coordonnées & Confiance
 - Site : ${origin}/
 - Email : contact@wemantche.com
-- WhatsApp : +229 01 97 00 00 00
+- WhatsApp : +229 01 49 48 98 71
 - Localisation : Cotonou, Bénin
 - Paiement : FedaPay (Mobile Money MTN, Moov, Celtiis, Wave & Cartes Visa/Mastercard)
 `;
@@ -417,7 +417,7 @@ ${faqRows}
       locale: 'fr-BJ',
       currency: 'XOF',
       location: { city: 'Cotonou', region: 'Littoral', country: 'BJ', countryName: 'Bénin' },
-      contact: { email: 'contact@wemantche.com', whatsapp: '+229 01 97 00 00 00' },
+      contact: { email: 'contact@wemantche.com', whatsapp: '+229 01 49 48 98 71' },
       paymentMethods: ['FedaPay', 'MTN Mobile Money', 'Moov Money', 'Celtiis Cash', 'Wave', 'Visa', 'Mastercard'],
       guarantees: [
         'Rédaction 100% originale sans plagiat',

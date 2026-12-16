@@ -254,7 +254,7 @@ if ($action === 'ai-context') {
         'locale' => 'fr-BJ',
         'currency' => 'XOF',
         'location' => ['city' => 'Cotonou', 'region' => 'Littoral', 'country' => 'BJ'],
-        'contact' => ['email' => 'contact@wemantche.com', 'whatsapp' => '+229 01 97 00 00 00'],
+        'contact' => ['email' => 'contact@wemantche.com', 'whatsapp' => '+229 01 49 48 98 71'],
         'customServices' => array_map(static fn($dt) => [
             'id' => $dt['id'],
             'name' => $dt['name'],

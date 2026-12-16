@@ -6,8 +6,8 @@ export const DEFAULT_SITE_URL = 'https://wemantche.com';
 export const DEFAULT_OG_IMAGE_PATH = '/assets/aistudio/image_ba123fb6.png';
 export const DEFAULT_LOGO_PATH = '/assets/aistudio/logo_804242b8.jpg';
 export const DEFAULT_EMAIL = 'contact@wemantche.com';
-export const DEFAULT_PHONE = '+2290197000000';
-export const DEFAULT_WHATSAPP = '+229 01 97 00 00 00';
+export const DEFAULT_PHONE = '+2290149489871';
+export const DEFAULT_WHATSAPP = '+229 01 49 48 98 71';
 
 export interface FaqEntry {
   q: string;

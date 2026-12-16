@@ -599,7 +599,7 @@ export function createSeedData(): Record<string, any[]> {
       name: 'Administrateur WEMANTCHE REDACTION',
       first_name: '',
       email: 'admin@wemantche.com',
-      phone: '+229 01 97 00 00 00',
+      phone: '+229 01 49 48 98 71',
       photo: '',
       country: 'Bénin',
       city: 'Cotonou',
