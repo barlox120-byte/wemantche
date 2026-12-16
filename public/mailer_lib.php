@@ -92,7 +92,17 @@ if (!function_exists('getEnvStr')) {
 if (!function_exists('sendJson')) {
     function sendJson(int $status, array $payload): void {
         http_response_code($status);
-        echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $flags = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES;
+        if (defined('JSON_INVALID_UTF8_SUBSTITUTE')) {
+            $flags |= JSON_INVALID_UTF8_SUBSTITUTE;
+        }
+        $encoded = json_encode($payload, $flags);
+        if ($encoded === false) {
+            http_response_code(500);
+            echo '{"error":"Erreur encodage JSON."}';
+        } else {
+            echo $encoded;
+        }
         exit;
     }
 }
@@ -255,6 +265,31 @@ function wmEnsureAuthAndMailTables(PDO $pdo): void {
         'ALTER TABLE "email_campaigns" ADD COLUMN IF NOT EXISTS "heading" text DEFAULT \'\'',
         'ALTER TABLE "email_campaigns" ADD COLUMN IF NOT EXISTS "banner_url" text DEFAULT \'\'',
         'ALTER TABLE "email_campaigns" ADD COLUMN IF NOT EXISTS "campaign_type" text DEFAULT \'marketing\'',
+        'ALTER TABLE "email_campaigns" ADD COLUMN IF NOT EXISTS "recipient_emails" jsonb DEFAULT \'[]\'::jsonb',
+        'ALTER TABLE "email_campaigns" ADD COLUMN IF NOT EXISTS "cta_label" text DEFAULT \'\'',
+        'ALTER TABLE "email_campaigns" ADD COLUMN IF NOT EXISTS "cta_url" text DEFAULT \'\'',
+        'ALTER TABLE "email_campaigns" ADD COLUMN IF NOT EXISTS "recipients_count" integer DEFAULT 0',
+        'ALTER TABLE "email_campaigns" ADD COLUMN IF NOT EXISTS "sent_count" integer DEFAULT 0',
+        'ALTER TABLE "email_campaigns" ADD COLUMN IF NOT EXISTS "failed_count" integer DEFAULT 0',
+        'ALTER TABLE "email_campaigns" ADD COLUMN IF NOT EXISTS "sent_by" text DEFAULT \'\'',
+        'ALTER TABLE "email_campaigns" ADD COLUMN IF NOT EXISTS "sent_at" bigint',
+        'ALTER TABLE "email_campaigns" ADD COLUMN IF NOT EXISTS "created_at" bigint',
+        'ALTER TABLE "email_campaigns" ADD COLUMN IF NOT EXISTS "updated_at" bigint',
+        'ALTER TABLE "email_campaigns" ADD COLUMN IF NOT EXISTS "deleted" boolean DEFAULT false',
+        'ALTER TABLE "email_logs" ADD COLUMN IF NOT EXISTS "campaign_id" text DEFAULT \'\'',
+        'ALTER TABLE "email_logs" ADD COLUMN IF NOT EXISTS "recipient_name" text DEFAULT \'\'',
+        'ALTER TABLE "email_logs" ADD COLUMN IF NOT EXISTS "error_message" text DEFAULT \'\'',
+        'ALTER TABLE "email_logs" ADD COLUMN IF NOT EXISTS "sent_at" bigint',
+        'ALTER TABLE "email_logs" ADD COLUMN IF NOT EXISTS "created_at" bigint',
+        'ALTER TABLE "email_logs" ADD COLUMN IF NOT EXISTS "updated_at" bigint',
+        'ALTER TABLE "email_logs" ADD COLUMN IF NOT EXISTS "deleted" boolean DEFAULT false',
+        'ALTER TABLE "newsletter_subscribers" ADD COLUMN IF NOT EXISTS "name" text DEFAULT \'\'',
+        'ALTER TABLE "newsletter_subscribers" ADD COLUMN IF NOT EXISTS "source" text DEFAULT \'footer\'',
+        'ALTER TABLE "newsletter_subscribers" ADD COLUMN IF NOT EXISTS "status" text DEFAULT \'actif\'',
+        'ALTER TABLE "newsletter_subscribers" ADD COLUMN IF NOT EXISTS "subscribed_at" bigint',
+        'ALTER TABLE "newsletter_subscribers" ADD COLUMN IF NOT EXISTS "created_at" bigint',
+        'ALTER TABLE "newsletter_subscribers" ADD COLUMN IF NOT EXISTS "updated_at" bigint',
+        'ALTER TABLE "newsletter_subscribers" ADD COLUMN IF NOT EXISTS "deleted" boolean DEFAULT false',
     ];
     foreach ($statements as $sql) {
         try {

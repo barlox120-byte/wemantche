@@ -69,6 +69,7 @@ function wmUpdateCampaignRow(PDO $pdo, string $id, array $fields): void {
 
 $action = trim((string)($_GET['__action'] ?? ''));
 $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
+$isAdminVerified = false;
 
 try {
     $pdo = getPdo();
@@ -169,16 +170,67 @@ try {
         sendJson(403, ['error' => 'Accès réservé aux administrateurs.']);
     }
     $adminUser = $auth['user'];
+    $isAdminVerified = true;
 
     if ($action === 'status' && $method === 'GET') {
         $toBool = static fn($v): bool => ($v === true || $v === 't' || $v === 'true' || $v === 1 || $v === '1');
         $toIntOrNull = static fn($v): ?int => ($v === null || $v === '' || !is_numeric($v)) ? null : (int)$v;
+        $dbWarnings = [];
 
-        $campStmt = $pdo->query('SELECT * FROM "email_campaigns" WHERE ("deleted" = false OR "deleted" IS NULL) ORDER BY COALESCE("sent_at", "updated_at", "created_at") DESC LIMIT 250');
+        $fetchRowsResilient = static function (string $table, string $primarySql, int $fallbackLimit, array $sortKeys) use ($pdo, $toBool, &$dbWarnings): array {
+            try {
+                return $pdo->query($primarySql)->fetchAll();
+            } catch (Throwable $primaryErr) {
+                try {
+                    $fallbackRows = $pdo->query('SELECT * FROM "' . $table . '" LIMIT ' . $fallbackLimit)->fetchAll();
+                    $filtered = [];
+                    foreach ($fallbackRows as $r) {
+                        if ($toBool($r['deleted'] ?? false)) {
+                            continue;
+                        }
+                        $filtered[] = $r;
+                    }
+                    usort($filtered, static function (array $a, array $b) use ($sortKeys): int {
+                        $tsA = 0;
+                        foreach ($sortKeys as $k) {
+                            if (isset($a[$k]) && is_numeric($a[$k])) {
+                                $tsA = (int)$a[$k];
+                                break;
+                            }
+                        }
+                        $tsB = 0;
+                        foreach ($sortKeys as $k) {
+                            if (isset($b[$k]) && is_numeric($b[$k])) {
+                                $tsB = (int)$b[$k];
+                                break;
+                            }
+                        }
+                        return $tsB <=> $tsA;
+                    });
+                    $dbWarnings[] = sprintf('Requête de repli utilisée pour %s (%s).', $table, (string)$primaryErr->getCode());
+                    return $filtered;
+                } catch (Throwable $fallbackErr) {
+                    error_log('[mail.php status][' . $table . '] ' . $fallbackErr->getMessage());
+                    $code = (string)$fallbackErr->getCode();
+                    $snippet = function_exists('mb_substr') ? mb_substr($fallbackErr->getMessage(), 0, 140, 'UTF-8') : substr($fallbackErr->getMessage(), 0, 140);
+                    $dbWarnings[] = sprintf('Table %s inaccessible (%s : %s).', $table, $code ?: 'SQL', $snippet);
+                    return [];
+                }
+            }
+        };
+
+        $rawCampaigns = $fetchRowsResilient(
+            'email_campaigns',
+            'SELECT * FROM "email_campaigns" WHERE ("deleted" = false OR "deleted" IS NULL) ORDER BY COALESCE("sent_at", "updated_at", "created_at") DESC LIMIT 250',
+            250,
+            ['sent_at', 'updated_at', 'created_at']
+        );
         $campaigns = [];
-        foreach ($campStmt->fetchAll() as $row) {
+        foreach ($rawCampaigns as $row) {
             if (isset($row['recipient_emails']) && is_string($row['recipient_emails'])) {
                 $row['recipient_emails'] = json_decode($row['recipient_emails'], true) ?: [];
+            } elseif (!isset($row['recipient_emails']) || !is_array($row['recipient_emails'])) {
+                $row['recipient_emails'] = [];
             }
             $row['recipients_count'] = (int)($row['recipients_count'] ?? 0);
             $row['sent_count'] = (int)($row['sent_count'] ?? 0);
@@ -189,9 +241,15 @@ try {
             $row['deleted'] = $toBool($row['deleted'] ?? false);
             $campaigns[] = $row;
         }
-        $logStmt = $pdo->query('SELECT * FROM "email_logs" WHERE ("deleted" = false OR "deleted" IS NULL) ORDER BY COALESCE("sent_at", "created_at") DESC LIMIT 400');
+
+        $rawLogs = $fetchRowsResilient(
+            'email_logs',
+            'SELECT * FROM "email_logs" WHERE ("deleted" = false OR "deleted" IS NULL) ORDER BY COALESCE("sent_at", "created_at") DESC LIMIT 400',
+            400,
+            ['sent_at', 'created_at']
+        );
         $logs = [];
-        foreach ($logStmt->fetchAll() as $row) {
+        foreach ($rawLogs as $row) {
             $row['sent_at'] = $toIntOrNull($row['sent_at'] ?? null);
             $row['created_at'] = $toIntOrNull($row['created_at'] ?? null);
             $row['updated_at'] = $toIntOrNull($row['updated_at'] ?? null);
@@ -199,9 +257,14 @@ try {
             $logs[] = $row;
         }
 
-        $subStmt = $pdo->query('SELECT * FROM "newsletter_subscribers" WHERE ("deleted" = false OR "deleted" IS NULL) ORDER BY COALESCE("subscribed_at", "created_at") DESC LIMIT 2000');
+        $rawSubs = $fetchRowsResilient(
+            'newsletter_subscribers',
+            'SELECT * FROM "newsletter_subscribers" WHERE ("deleted" = false OR "deleted" IS NULL) ORDER BY COALESCE("subscribed_at", "created_at") DESC LIMIT 2000',
+            2000,
+            ['subscribed_at', 'created_at']
+        );
         $subscribers = [];
-        foreach ($subStmt->fetchAll() as $row) {
+        foreach ($rawSubs as $row) {
             $row['subscribed_at'] = $toIntOrNull($row['subscribed_at'] ?? null);
             $row['created_at'] = $toIntOrNull($row['created_at'] ?? null);
             $row['updated_at'] = $toIntOrNull($row['updated_at'] ?? null);
@@ -214,6 +277,7 @@ try {
             'campaigns' => $campaigns,
             'logs' => $logs,
             'subscribers' => $subscribers,
+            'dbWarnings' => $dbWarnings,
         ]);
     }
 
@@ -871,6 +935,11 @@ try {
     $msg = $e->getMessage();
     if ($e instanceof PDOException && ((string)$e->getCode() === '42P01' || stripos($msg, 'does not exist') !== false || stripos($msg, 'n\'existe pas') !== false)) {
         sendJson(500, ['error' => 'Tables email PostgreSQL absentes (email_campaigns / email_logs / newsletter_subscribers). Vérifiez les droits CREATE TABLE de PGUSER ou exécutez la migration SQL.']);
+    }
+    if ($isAdminVerified) {
+        $cleaned = preg_replace('/(password|passwd|pwd|secret|dsn)=[^\s;]+/i', '$1=***', $msg) ?? $msg;
+        $safeMsg = function_exists('mb_substr') ? mb_substr($cleaned, 0, 220, 'UTF-8') : substr($cleaned, 0, 220);
+        sendJson(500, ['error' => sprintf('Erreur serveur messagerie (%s) : %s', (string)$e->getCode() ?: 'ERR', $safeMsg)]);
     }
     sendJson(500, ['error' => 'Erreur serveur lors de la gestion des emails.']);
 }

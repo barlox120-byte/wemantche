@@ -40,6 +40,7 @@ export function AdminEmailsPanel({
 }) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [dbWarnings, setDbWarnings] = useState<string[]>([]);
   const [smtp, setSmtp] = useState<SmtpStatus | null>(null);
   const [campaigns, setCampaigns] = useState<EmailCampaign[]>([]);
   const [logs, setLogs] = useState<EmailLogItem[]>([]);
@@ -124,6 +125,7 @@ export function AdminEmailsPanel({
       setCampaigns(Array.isArray(json.campaigns) ? json.campaigns : []);
       setLogs(Array.isArray(json.logs) ? json.logs : []);
       setSubscribers(Array.isArray(json.subscribers) ? json.subscribers : []);
+      setDbWarnings(Array.isArray(json.dbWarnings) ? json.dbWarnings.filter(Boolean) : []);
     } catch (err: any) {
       const msg = err?.message || 'Impossible de charger la configuration email.';
       setLoadError(msg);
@@ -576,6 +578,23 @@ export function AdminEmailsPanel({
                 <i className="fa-solid fa-right-to-bracket" /> Reconnexion admin
               </Link>
             </div>
+          </div>
+        )}
+
+        {!loading && !loadError && dbWarnings.length > 0 && (
+          <div
+            style={{
+              padding: '12px 14px',
+              borderRadius: 12,
+              background: 'rgba(245, 158, 11, 0.1)',
+              border: '1px solid rgba(245, 158, 11, 0.3)',
+              color: '#92400e',
+              fontSize: '.84rem',
+              marginBottom: 14,
+            }}
+          >
+            <i className="fa-solid fa-database" /> <b>Diagnostic PostgreSQL :</b>{' '}
+            {dbWarnings.join(' · ')}
           </div>
         )}
 
