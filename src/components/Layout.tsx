@@ -84,8 +84,20 @@ export function SiteHeader() {
         </nav>
         <div className="header-actions">
           {(() => {
-            const accountHref = Auth.isAdmin() ? '/admin' : Auth.isWriter() ? '/espace-redacteur' : '/espace-client';
-            const accountLabel = Auth.isAdmin() ? 'Administration' : Auth.isWriter() ? 'Espace rédaction' : 'Espace client';
+            const accountHref = Auth.isAdmin()
+              ? '/admin'
+              : Auth.isWriter()
+                ? '/espace-redacteur'
+                : Auth.session()
+                  ? '/espace-client'
+                  : '/connexion?redirect=/espace-client';
+            const accountLabel = Auth.isAdmin()
+              ? 'Administration'
+              : Auth.isWriter()
+                ? 'Espace rédaction'
+                : Auth.session()
+                  ? 'Espace client'
+                  : 'Se connecter';
             return (
               <Link
                 to={accountHref}
@@ -134,8 +146,20 @@ export function SiteHeader() {
           </Link>
         ))}
         {(() => {
-          const accountHref = Auth.isAdmin() ? '/admin' : Auth.isWriter() ? '/espace-redacteur' : '/espace-client';
-          const accountLabel = Auth.isAdmin() ? 'Administration' : Auth.isWriter() ? 'Espace rédaction' : 'Espace client';
+          const accountHref = Auth.isAdmin()
+            ? '/admin'
+            : Auth.isWriter()
+              ? '/espace-redacteur'
+              : Auth.session()
+                ? '/espace-client'
+                : '/connexion?redirect=/espace-client';
+          const accountLabel = Auth.isAdmin()
+            ? 'Administration'
+            : Auth.isWriter()
+              ? 'Espace rédaction'
+              : Auth.session()
+                ? 'Espace client'
+                : 'Se connecter';
           return (
             <Link
               to={accountHref}

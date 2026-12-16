@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { motion, useReducedMotion } from 'motion/react';
 import {
   BarController,
@@ -13,7 +13,7 @@ import {
   PointElement,
   Tooltip
 } from 'chart.js';
-import { Layout, ProductCard } from '../components/Layout';
+import { ProductCard } from '../components/Layout';
 import { useApp } from '../context/AppContext';
 import { API, fmtPrice, Store } from '../lib/api';
 import { Auth, sendContactNotificationEmail } from '../lib/auth';
@@ -129,7 +129,7 @@ export default function EspaceClientPage() {
       return;
     }
     if (!profile) {
-      setLoading(false);
+      navigate('/connexion?redirect=/espace-client', { replace: true });
       return;
     }
     const email = profile.email.toLowerCase();
@@ -386,28 +386,7 @@ export default function EspaceClientPage() {
   const unreadNotifs = myNotifs.filter(n => !n.read).length;
 
   if (!profile) {
-    return (
-      <Layout>
-        <div className="dash-shell" style={{ background: 'var(--bg)', minHeight: 'calc(100vh - 200px)' }}>
-          <div className="dash-container" style={{ maxWidth: 520, paddingTop: 40, paddingBottom: 56 }}>
-            <div className="dash-card" style={{ textAlign: 'center', padding: '36px 26px' }}>
-              <span className="dash-kpi-ico" style={{ width: 56, height: 56, margin: '0 auto 14px', fontSize: '1.35rem', borderRadius: 14 }}>
-                <i className="fa-solid fa-lock" />
-              </span>
-              <h1 style={{ fontSize: '1.35rem', margin: '0 0 8px', fontWeight: 800, color: '#0f172a' }}>
-                Connexion requise
-              </h1>
-              <p style={{ color: '#64748b', fontSize: '.92rem', margin: '0 0 20px' }}>
-                Connectez-vous ou créez un compte pour accéder à vos commandes, livrables sur mesure et favoris.
-              </p>
-              <Link to="/connexion" className="btn btn-primary btn-block">
-                <i className="fa-solid fa-right-to-bracket" /> Se connecter / Créer un compte
-              </Link>
-            </div>
-          </div>
-        </div>
-      </Layout>
-    );
+    return <Navigate to="/connexion?redirect=/espace-client" replace />;
   }
 
   const maxDlFor = (order: Order | CustomOrder | undefined) => {
