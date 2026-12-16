@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowUpRight, Bot, RotateCcw, Send, Sparkles, X } from 'lucide-react';
+import { ArrowUpRight, Bot, ChevronRight, MessageSquareText, RotateCcw, Send, X } from 'lucide-react';
 import type { AiChatTurn } from '../lib/aiAssistant';
 
 interface UiChatMessage extends AiChatTurn {
@@ -27,11 +27,54 @@ const WELCOME_MESSAGE: UiChatMessage = {
   id: 'welcome',
   role: 'assistant',
   content:
-    'Bonjour ! Je suis l’assistant WEMANTCHE REDACTION.\nPosez-moi vos questions sur nos tarifs en FCFA, nos modèles du catalogue, les délais de livraison (6h à 15 jours), le configurateur sur mesure ou le paiement FedaPay.',
+    'Bonjour ! Comment puis-je vous aider aujourd’hui ?\nPosez-moi vos questions sur nos tarifs en FCFA, les documents du catalogue, les délais (6h à 15 jours), le configurateur sur mesure ou le paiement FedaPay.',
 };
 
 function extractMatchedLinks(text: string): Array<{ path: string; label: string }> {
   return KNOWN_ROUTE_LINKS.filter(item => text.includes(item.path));
+}
+
+function renderInlineBold(line: string, keyPrefix: string): React.ReactNode[] {
+  const parts = line.split(/(\*\*[^*]+\*\*)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return <strong key={`${keyPrefix}-b-${idx}`}>{part.slice(2, -2)}</strong>;
+    }
+    return <React.Fragment key={`${keyPrefix}-t-${idx}`}>{part}</React.Fragment>;
+  });
+}
+
+function FormattedMessageText({ text }: { text: string }) {
+  const blocks = text.split(/\n{2,}/).filter(b => b.trim() !== '');
+  return (
+    <div className="wm-ai-text">
+      {blocks.map((block, bIdx) => {
+        const lines = block.split('\n').map(l => l.trimEnd());
+        const isBulletList = lines.length > 0 && lines.every(l => /^[-•*]\s+/.test(l.trim()));
+        if (isBulletList) {
+          return (
+            <ul key={`b-${bIdx}`} className="wm-ai-list">
+              {lines.map((line, lIdx) => (
+                <li key={`li-${bIdx}-${lIdx}`}>
+                  {renderInlineBold(line.trim().replace(/^[-•*]\s+/, ''), `li-${bIdx}-${lIdx}`)}
+                </li>
+              ))}
+            </ul>
+          );
+        }
+        return (
+          <p key={`p-${bIdx}`} className="wm-ai-para">
+            {lines.map((line, lIdx) => (
+              <React.Fragment key={`ln-${bIdx}-${lIdx}`}>
+                {lIdx > 0 && <br />}
+                {renderInlineBold(line, `ln-${bIdx}-${lIdx}`)}
+              </React.Fragment>
+            ))}
+          </p>
+        );
+      })}
+    </div>
+  );
 }
 
 export function LandingAiAssistant() {
@@ -39,7 +82,6 @@ export function LandingAiAssistant() {
   const [messages, setMessages] = useState<UiChatMessage[]>([WELCOME_MESSAGE]);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
-  const [activeModel, setActiveModel] = useState<string>('');
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
@@ -49,10 +91,16 @@ export function LandingAiAssistant() {
   }, [messages, open, sending]);
 
   useEffect(() => {
-    if (open) {
-      const t = setTimeout(() => inputRef.current?.focus(), 120);
-      return () => clearTimeout(t);
-    }
+    if (!open) return;
+    const t = window.setTimeout(() => inputRef.current?.focus(), 140);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, [open]);
 
   const sendQuestion = async (questionText: string) => {
@@ -95,16 +143,12 @@ export function LandingAiAssistant() {
               role: 'assistant',
               isError: true,
               content:
-                'L’assistant conversationnel est en attente d’activation sur le serveur. En attendant, vous pouvez obtenir un devis instantané sur /commande-sur-mesure, explorer /catalogue ou nous écrire via /contact.',
+                'L’assistant est momentanément indisponible. Vous pouvez obtenir un devis instantané sur /commande-sur-mesure, explorer /catalogue ou nous écrire via /contact.',
             },
           ]);
           return;
         }
         throw new Error(json?.error || 'Impossible de contacter l’assistant.');
-      }
-
-      if (typeof json?.model === 'string' && json.model) {
-        setActiveModel(json.model);
       }
 
       setMessages(prev => [
@@ -140,14 +184,24 @@ export function LandingAiAssistant() {
   const handleReset = () => {
     setMessages([WELCOME_MESSAGE]);
     setInput('');
+    inputRef.current?.focus();
   };
 
   return (
-    <div className="wm-ai-widget" aria-live="polite">
+    <div className={`wm-ai-widget ${open ? 'is-open' : ''}`} aria-live="polite">
+      {open && (
+        <div
+          className="wm-ai-backdrop"
+          aria-hidden="true"
+          onClick={() => setOpen(false)}
+        />
+      )}
+
       {open && (
         <section
           className="wm-ai-panel"
           role="dialog"
+          aria-modal="false"
           aria-label="Assistant WEMANTCHE REDACTION"
         >
           <header className="wm-ai-head">
@@ -155,13 +209,7 @@ export function LandingAiAssistant() {
               <span className="wm-ai-avatar" aria-hidden="true">
                 <Bot size={19} />
               </span>
-              <div>
-                <div className="wm-ai-title">Assistant WEMANTCHE</div>
-                <div className="wm-ai-sub">
-                  Tarifs, catalogue &amp; commandes sur mesure
-                  {activeModel ? ` · ${activeModel.split('/').pop()}` : ''}
-                </div>
-              </div>
+              <div className="wm-ai-title">Assistant WEMANTCHE</div>
             </div>
             <div className="wm-ai-head-actions">
               <button
@@ -193,12 +241,22 @@ export function LandingAiAssistant() {
                   key={msg.id}
                   className={`wm-ai-msg ${msg.role === 'user' ? 'is-user' : 'is-assistant'} ${msg.isError ? 'is-error' : ''}`}
                 >
+                  {msg.role === 'assistant' && (
+                    <span className="wm-ai-msg-avatar" aria-hidden="true">
+                      <Bot size={14} />
+                    </span>
+                  )}
                   <div className="wm-ai-bubble">
-                    <div className="wm-ai-text">{msg.content}</div>
+                    <FormattedMessageText text={msg.content} />
                     {matchedLinks.length > 0 && (
                       <div className="wm-ai-links">
                         {matchedLinks.map(link => (
-                          <Link key={link.path} to={link.path} className="wm-ai-link-btn">
+                          <Link
+                            key={link.path}
+                            to={link.path}
+                            className="wm-ai-link-btn"
+                            onClick={() => setOpen(false)}
+                          >
                             <span>{link.label}</span>
                             <ArrowUpRight size={13} aria-hidden="true" />
                           </Link>
@@ -212,6 +270,7 @@ export function LandingAiAssistant() {
 
             {messages.length === 1 && !sending && (
               <div className="wm-ai-suggestions">
+                <div className="wm-ai-suggestions-label">Questions fréquentes</div>
                 {QUICK_SUGGESTIONS.map(q => (
                   <button
                     key={q}
@@ -219,7 +278,8 @@ export function LandingAiAssistant() {
                     className="wm-ai-suggestion-btn"
                     onClick={() => void sendQuestion(q)}
                   >
-                    {q}
+                    <span>{q}</span>
+                    <ChevronRight size={14} aria-hidden="true" className="wm-ai-suggestion-arrow" />
                   </button>
                 ))}
               </div>
@@ -227,6 +287,9 @@ export function LandingAiAssistant() {
 
             {sending && (
               <div className="wm-ai-msg is-assistant">
+                <span className="wm-ai-msg-avatar" aria-hidden="true">
+                  <Bot size={14} />
+                </span>
                 <div className="wm-ai-bubble wm-ai-typing" aria-label="Rédaction en cours">
                   <span />
                   <span />
@@ -238,25 +301,27 @@ export function LandingAiAssistant() {
           </div>
 
           <form className="wm-ai-form" onSubmit={handleSubmit}>
-            <input
-              ref={inputRef}
-              type="text"
-              className="wm-ai-input"
-              maxLength={800}
-              value={input}
-              onChange={e => setInput(e.target.value)}
-              placeholder="Posez une question sur WEMANTCHE…"
-              aria-label="Votre question pour l'assistant WEMANTCHE"
-              disabled={sending}
-            />
-            <button
-              type="submit"
-              className="wm-ai-send"
-              disabled={sending || !input.trim()}
-              aria-label="Envoyer la question"
-            >
-              <Send size={16} />
-            </button>
+            <div className="wm-ai-composer">
+              <input
+                ref={inputRef}
+                type="text"
+                className="wm-ai-input"
+                maxLength={800}
+                value={input}
+                onChange={e => setInput(e.target.value)}
+                placeholder="Écrivez votre question…"
+                aria-label="Votre question pour l'assistant WEMANTCHE"
+                disabled={sending}
+              />
+              <button
+                type="submit"
+                className="wm-ai-send"
+                disabled={sending || !input.trim()}
+                aria-label="Envoyer la question"
+              >
+                <Send size={15} />
+              </button>
+            </div>
           </form>
         </section>
       )}
@@ -266,16 +331,16 @@ export function LandingAiAssistant() {
         className={`wm-ai-launcher ${open ? 'is-open' : ''}`}
         onClick={() => setOpen(v => !v)}
         aria-expanded={open}
-        aria-label={open ? 'Fermer l’assistant WEMANTCHE' : 'Ouvrir l’assistant IA WEMANTCHE'}
+        aria-label={open ? 'Fermer l’assistant WEMANTCHE' : 'Ouvrir l’assistant WEMANTCHE'}
       >
         {open ? (
           <X size={20} aria-hidden="true" />
         ) : (
           <>
             <span className="wm-ai-launcher-ico" aria-hidden="true">
-              <Sparkles size={17} />
+              <MessageSquareText size={17} />
             </span>
-            <span className="wm-ai-launcher-label">Assistant IA</span>
+            <span className="wm-ai-launcher-label">Assistant</span>
           </>
         )}
       </button>
