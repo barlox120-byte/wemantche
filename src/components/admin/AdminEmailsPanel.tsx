@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { ADMIN_ROLES, Auth } from '../../lib/auth';
 import {
   AUDIENCE_OPTIONS,
@@ -38,13 +39,17 @@ export function AdminEmailsPanel({
   toast: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }) {
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [smtp, setSmtp] = useState<SmtpStatus | null>(null);
   const [campaigns, setCampaigns] = useState<EmailCampaign[]>([]);
   const [logs, setLogs] = useState<EmailLogItem[]>([]);
   const [subscribers, setSubscribers] = useState<NewsletterSubscriber[]>([]);
 
   // Test email state
-  const [testEmail, setTestEmail] = useState(() => Auth.session()?.email || 'contact@wemantche.com');
+  const [testEmail, setTestEmail] = useState(() => {
+    const sessEmail = Auth.session()?.email || '';
+    return isValidCampaignEmail(sessEmail) ? sessEmail : 'contact@wemantche.com';
+  });
   const [testingSmtp, setTestingSmtp] = useState(false);
   const [testingCampaign, setTestingCampaign] = useState(false);
 
@@ -78,29 +83,96 @@ export function AdminEmailsPanel({
 
   const fetchMailStatus = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       if (!Auth.getToken()) {
         await Auth.restoreSession();
       }
-      const res = await fetch('/api/mail/status', {
-        credentials: 'include',
-        headers: { ...Auth.getAuthHeaders() },
-        cache: 'no-store',
-      });
-      const json = await res.json().catch(() => ({}));
+      const doFetch = () =>
+        fetch('/api/mail/status', {
+          credentials: 'include',
+          headers: { ...Auth.getAuthHeaders() },
+          cache: 'no-store',
+        });
+
+      let res = await doFetch();
+      if (res.status === 401 || res.status === 403) {
+        await Auth.restoreSession();
+        if (Auth.getToken()) {
+          res = await doFetch();
+        }
+      }
+
+      const rawText = await res.text();
+      let json: any = {};
+      try {
+        json = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        throw new Error(
+          res.ok
+            ? 'Réponse invalide du serveur pour /api/mail/status (vérifiez la configuration API / PHP).'
+            : `Erreur serveur (${res.status}) lors du chargement de la messagerie.`
+        );
+      }
       if (!res.ok) {
         throw new Error(json?.error || `Erreur (${res.status})`);
+      }
+      if (!json || typeof json !== 'object' || !json.smtp) {
+        throw new Error('Réponse incomplète du serveur pour la configuration SMTP.');
       }
       setSmtp(json.smtp || null);
       setCampaigns(Array.isArray(json.campaigns) ? json.campaigns : []);
       setLogs(Array.isArray(json.logs) ? json.logs : []);
       setSubscribers(Array.isArray(json.subscribers) ? json.subscribers : []);
     } catch (err: any) {
-      toast(err?.message || 'Impossible de charger la configuration email.', 'error');
+      const msg = err?.message || 'Impossible de charger la configuration email.';
+      setLoadError(msg);
+      toast(msg, 'error');
     } finally {
       setLoading(false);
     }
   }, [toast]);
+
+  const requestMailJson = useCallback(async (url: string, payload: Record<string, any>) => {
+    if (!Auth.getToken()) {
+      await Auth.restoreSession();
+    }
+    const doPost = () =>
+      fetch(url, {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'fetch',
+          ...Auth.getAuthHeaders(),
+        },
+        body: JSON.stringify(payload),
+      });
+
+    let res = await doPost();
+    if (res.status === 401 || res.status === 403) {
+      await Auth.restoreSession();
+      if (Auth.getToken()) {
+        res = await doPost();
+      }
+    }
+
+    const rawText = await res.text();
+    let json: any = {};
+    try {
+      json = rawText ? JSON.parse(rawText) : {};
+    } catch {
+      throw new Error(
+        res.ok
+          ? 'Réponse invalide du serveur (format JSON attendu).'
+          : `Erreur serveur (${res.status}) lors de l’appel à ${url}.`
+      );
+    }
+    if (!res.ok) {
+      throw new Error(json?.error || `Erreur (${res.status})`);
+    }
+    return json;
+  }, []);
 
   useEffect(() => {
     void fetchMailStatus();
@@ -222,19 +294,7 @@ export function AdminEmailsPanel({
     }
     setTestingSmtp(true);
     try {
-      if (!Auth.getToken()) await Auth.restoreSession();
-      const res = await fetch('/api/mail/test', {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'fetch',
-          ...Auth.getAuthHeaders(),
-        },
-        body: JSON.stringify({ targetEmail: testEmail.trim() }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json?.error || 'Échec du test SMTP.');
+      await requestMailJson('/api/mail/test', { targetEmail: testEmail.trim() });
       toast(`Email de test envoyé à ${testEmail.trim()} !`);
       void fetchMailStatus();
     } catch (err: any) {
@@ -255,28 +315,16 @@ export function AdminEmailsPanel({
     }
     setTestingCampaign(true);
     try {
-      if (!Auth.getToken()) await Auth.restoreSession();
-      const res = await fetch('/api/mail/test-campaign', {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'fetch',
-          ...Auth.getAuthHeaders(),
-        },
-        body: JSON.stringify({
-          targetEmail: testEmail.trim(),
-          subject: subject.trim(),
-          preheader: preheader.trim(),
-          heading: heading.trim(),
-          bannerUrl: bannerUrl.trim(),
-          bodyText: bodyText.trim(),
-          ctaLabel: ctaLabel.trim(),
-          ctaUrl: ctaUrl.trim(),
-        }),
+      await requestMailJson('/api/mail/test-campaign', {
+        targetEmail: testEmail.trim(),
+        subject: subject.trim(),
+        preheader: preheader.trim(),
+        heading: heading.trim(),
+        bannerUrl: bannerUrl.trim(),
+        bodyText: bodyText.trim(),
+        ctaLabel: ctaLabel.trim(),
+        ctaUrl: ctaUrl.trim(),
       });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json?.error || 'Échec de l’envoi du test.');
       toast(`Aperçu [TEST] envoyé à ${testEmail.trim()} !`);
       void fetchMailStatus();
     } catch (err: any) {
@@ -293,31 +341,19 @@ export function AdminEmailsPanel({
     }
     setSavingDraft(true);
     try {
-      if (!Auth.getToken()) await Auth.restoreSession();
-      const res = await fetch('/api/mail/save-draft', {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'fetch',
-          ...Auth.getAuthHeaders(),
-        },
-        body: JSON.stringify({
-          draftId: editingDraftId || undefined,
-          campaignType,
-          audience,
-          customEmails: parsedCustomEmails,
-          subject: subject.trim(),
-          preheader: preheader.trim(),
-          heading: heading.trim(),
-          bannerUrl: bannerUrl.trim(),
-          bodyText: bodyText.trim(),
-          ctaLabel: ctaLabel.trim(),
-          ctaUrl: ctaUrl.trim(),
-        }),
+      const json = await requestMailJson('/api/mail/save-draft', {
+        draftId: editingDraftId || undefined,
+        campaignType,
+        audience,
+        customEmails: parsedCustomEmails,
+        subject: subject.trim(),
+        preheader: preheader.trim(),
+        heading: heading.trim(),
+        bannerUrl: bannerUrl.trim(),
+        bodyText: bodyText.trim(),
+        ctaLabel: ctaLabel.trim(),
+        ctaUrl: ctaUrl.trim(),
       });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json?.error || 'Échec de l’enregistrement du brouillon.');
       if (json?.campaign?.id) setEditingDraftId(json.campaign.id);
       toast(editingDraftId ? 'Brouillon mis à jour.' : 'Brouillon enregistré !');
       await fetchMailStatus();
@@ -340,32 +376,20 @@ export function AdminEmailsPanel({
     }
     setSendingCampaign(true);
     try {
-      if (!Auth.getToken()) await Auth.restoreSession();
-      const res = await fetch('/api/mail/send-campaign', {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'fetch',
-          ...Auth.getAuthHeaders(),
-        },
-        body: JSON.stringify({
-          draftId: editingDraftId || undefined,
-          campaignType,
-          audience,
-          customEmails: parsedCustomEmails,
-          excludeEmails: parsedExcludeEmails,
-          subject: subject.trim(),
-          preheader: preheader.trim(),
-          heading: heading.trim(),
-          bannerUrl: bannerUrl.trim(),
-          bodyText: bodyText.trim(),
-          ctaLabel: ctaLabel.trim(),
-          ctaUrl: ctaUrl.trim(),
-        }),
+      const json = await requestMailJson('/api/mail/send-campaign', {
+        draftId: editingDraftId || undefined,
+        campaignType,
+        audience,
+        customEmails: parsedCustomEmails,
+        excludeEmails: parsedExcludeEmails,
+        subject: subject.trim(),
+        preheader: preheader.trim(),
+        heading: heading.trim(),
+        bannerUrl: bannerUrl.trim(),
+        bodyText: bodyText.trim(),
+        ctaLabel: ctaLabel.trim(),
+        ctaUrl: ctaUrl.trim(),
       });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json?.error || 'Échec de l’envoi de la campagne.');
       toast(
         `Campagne envoyée : ${json.sentCount ?? 0}/${json.totalRecipients ?? estimatedRecipients.length} email(s) délivré(s).`
       );
@@ -380,19 +404,7 @@ export function AdminEmailsPanel({
 
   const handleDeleteCampaign = async (id: string) => {
     try {
-      if (!Auth.getToken()) await Auth.restoreSession();
-      const res = await fetch('/api/mail/delete-campaign', {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'fetch',
-          ...Auth.getAuthHeaders(),
-        },
-        body: JSON.stringify({ id }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json?.error || 'Impossible de supprimer la campagne.');
+      await requestMailJson('/api/mail/delete-campaign', { id });
       if (editingDraftId === id) resetComposer();
       toast('Campagne supprimée.');
       await fetchMailStatus();
@@ -407,19 +419,7 @@ export function AdminEmailsPanel({
   ) => {
     setSubBusy(true);
     try {
-      if (!Auth.getToken()) await Auth.restoreSession();
-      const res = await fetch('/api/mail/subscriber', {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'fetch',
-          ...Auth.getAuthHeaders(),
-        },
-        body: JSON.stringify({ action, ...payload }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json?.error || 'Opération impossible.');
+      await requestMailJson('/api/mail/subscriber', { action, ...payload });
       if (action === 'add') {
         setNewSubEmail('');
         setNewSubName('');
@@ -456,16 +456,18 @@ export function AdminEmailsPanel({
     return logs;
   }, [logs, logFilter]);
 
-  const fmtDt = (ts?: number) =>
-    ts
-      ? new Date(ts).toLocaleString('fr-FR', {
-          day: '2-digit',
-          month: 'short',
-          year: 'numeric',
-          hour: '2-digit',
-          minute: '2-digit',
-        })
-      : '—';
+  const fmtDt = (ts?: number | string | null) => {
+    if (ts === undefined || ts === null || ts === '') return '—';
+    const num = typeof ts === 'number' ? ts : Number(ts);
+    if (!Number.isFinite(num) || num <= 0) return '—';
+    return new Date(num).toLocaleString('fr-FR', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  };
 
   const sampleRecipient = { name: Auth.session()?.name || 'Koffi Mensah', email: testEmail || 'client@exemple.com' };
   const previewHeading = interpolateCampaignTokens(heading.trim() || subject.trim(), sampleRecipient);
@@ -496,8 +498,24 @@ export function AdminEmailsPanel({
               Envoi des codes OTP, inscriptions, confirmations de commande, newsletters et campagnes marketing
             </p>
           </div>
-          <span className={`dash-status ${smtp?.configured ? 'is-success' : 'is-warning'}`}>
-            {loading ? 'Vérification…' : smtp?.configured ? 'SMTP connecté (SSL/TLS)' : 'SMTP_PASSWORD à configurer'}
+          <span
+            className={`dash-status ${
+              loading
+                ? 'is-info'
+                : loadError
+                  ? 'is-danger'
+                  : smtp?.configured
+                    ? 'is-success'
+                    : 'is-warning'
+            }`}
+          >
+            {loading
+              ? 'Vérification…'
+              : loadError
+                ? 'Erreur de connexion API'
+                : smtp?.configured
+                  ? 'SMTP connecté (SSL/TLS)'
+                  : 'SMTP_PASSWORD à configurer'}
           </span>
         </div>
 
@@ -530,7 +548,38 @@ export function AdminEmailsPanel({
           </div>
         </div>
 
-        {!loading && smtp && !smtp.configured && (
+        {!loading && loadError && (
+          <div
+            style={{
+              padding: '12px 14px',
+              borderRadius: 12,
+              background: 'rgba(239, 68, 68, 0.1)',
+              border: '1px solid rgba(239, 68, 68, 0.3)',
+              color: '#991b1b',
+              fontSize: '.86rem',
+              marginBottom: 14,
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 12,
+              flexWrap: 'wrap',
+            }}
+          >
+            <span>
+              <i className="fa-solid fa-circle-exclamation" /> {loadError}
+            </span>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => void fetchMailStatus()}>
+                <i className="fa-solid fa-rotate" /> Réessayer
+              </button>
+              <Link to="/admin-login" className="btn btn-primary btn-sm">
+                <i className="fa-solid fa-right-to-bracket" /> Reconnexion admin
+              </Link>
+            </div>
+          </div>
+        )}
+
+        {!loading && !loadError && smtp && !smtp.configured && (
           <div
             style={{
               padding: '12px 14px',

@@ -10,12 +10,21 @@ if (!function_exists('loadEnvFiles')) {
         $candidates = [
             __DIR__ . '/.env',
             dirname(__DIR__) . '/.env',
+            dirname(dirname(__DIR__)) . '/.env',
         ];
+        if (!empty($_SERVER['DOCUMENT_ROOT'])) {
+            $docRoot = rtrim((string)$_SERVER['DOCUMENT_ROOT'], "/\\");
+            if ($docRoot !== '') {
+                $candidates[] = $docRoot . '/.env';
+                $candidates[] = dirname($docRoot) . '/.env';
+            }
+        }
+        $candidates = array_values(array_unique($candidates));
         foreach ($candidates as $file) {
-            if (!is_file($file) || !is_readable($file)) {
+            if (!@is_file($file) || !@is_readable($file)) {
                 continue;
             }
-            $lines = file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+            $lines = @file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
             if ($lines === false) {
                 continue;
             }
@@ -34,13 +43,26 @@ if (!function_exists('loadEnvFiles')) {
                 $key = trim(substr($trimmed, 0, $eqPos));
                 $val = trim(substr($trimmed, $eqPos + 1));
                 $len = strlen($val);
-                if ($len >= 2 && (($val[0] === '"' && $val[$len - 1] === '"') || ($val[0] === "'" && $val[$len - 1] === "'"))) {
-                    $val = substr($val, 1, -1);
+                if ($len >= 2 && ($val[0] === '"' || $val[0] === "'")) {
+                    $quote = $val[0];
+                    $endPos = strrpos($val, $quote, 1);
+                    if ($endPos !== false) {
+                        $after = trim(substr($val, $endPos + 1));
+                        if ($after === '' || strpos($after, '#') === 0) {
+                            $val = substr($val, 1, $endPos - 1);
+                        }
+                    }
                 }
-                $current = getenv($key);
-                if ($key !== '' && ($current === false || ($current === '' && $val !== ''))) {
-                    putenv($key . '=' . $val);
+                if ($key === '') {
+                    continue;
+                }
+                $currentEnv = getenv($key);
+                $currentArr = $_ENV[$key] ?? ($_SERVER[$key] ?? false);
+                $existingVal = $currentEnv !== false ? (string)$currentEnv : ($currentArr !== false ? (string)$currentArr : false);
+                if ($existingVal === false || ($existingVal === '' && $val !== '')) {
+                    @putenv($key . '=' . $val);
                     $_ENV[$key] = $val;
+                    $_SERVER[$key] = $val;
                 }
             }
         }
@@ -52,10 +74,18 @@ loadEnvFiles();
 if (!function_exists('getEnvStr')) {
     function getEnvStr(string $key, string $default = ''): string {
         $v = getenv($key);
-        if ($v === false) {
+        if ($v === false || trim((string)$v) === '') {
+            if (isset($_ENV[$key]) && trim((string)$_ENV[$key]) !== '') {
+                $v = $_ENV[$key];
+            } elseif (isset($_SERVER[$key]) && trim((string)$_SERVER[$key]) !== '') {
+                $v = $_SERVER[$key];
+            }
+        }
+        if ($v === false || $v === null) {
             return $default;
         }
-        return trim((string)$v);
+        $trimmed = trim((string)$v);
+        return $trimmed === '' ? $default : $trimmed;
     }
 }
 
@@ -76,7 +106,11 @@ if (!function_exists('getPdo')) {
         $port = getEnvStr('PGPORT', '5432');
         $dbname = getEnvStr('PGDATABASE');
         $user = getEnvStr('PGUSER');
-        $password = (string)(getenv('PGPASSWORD') !== false ? getenv('PGPASSWORD') : '');
+        $password = getenv('PGPASSWORD');
+        if ($password === false || $password === '') {
+            $password = $_ENV['PGPASSWORD'] ?? ($_SERVER['PGPASSWORD'] ?? '');
+        }
+        $password = (string)$password;
         $sslRaw = strtolower(getEnvStr('PGSSL', 'false'));
 
         if ($dbname === '' || $user === '') {
@@ -908,7 +942,11 @@ function wmGetSessionSecret(): string {
         return hash('sha256', $configured, true);
     }
     $smtpSecret = getEnvStr('SMTP_PASSWORD') ?: getEnvStr('SMTP_PASS');
-    $material = (string)(getenv('PGPASSWORD') ?: '') . '|' . $smtpSecret . '|' . getEnvStr('PGDATABASE') . '|' . __DIR__;
+    $pgPass = getenv('PGPASSWORD');
+    if ($pgPass === false || $pgPass === '') {
+        $pgPass = $_ENV['PGPASSWORD'] ?? ($_SERVER['PGPASSWORD'] ?? '');
+    }
+    $material = (string)$pgPass . '|' . $smtpSecret . '|' . getEnvStr('PGDATABASE') . '|' . __DIR__;
     return hash('sha256', $material, true);
 }
 
@@ -1047,14 +1085,17 @@ function wmSanitizeUser(array $user): array {
 }
 
 function wmResolveAuthenticatedUser(PDO $pdo): ?array {
-    $authHeader = trim((string)($_SERVER['HTTP_AUTHORIZATION'] ?? ''));
-    if ($authHeader === '' && function_exists('apache_request_headers')) {
+    $authHeader = trim((string)($_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_REDIRECT_HTTP_AUTHORIZATION'] ?? ''));
+    $customTokenHeader = trim((string)($_SERVER['HTTP_X_AUTH_TOKEN'] ?? $_SERVER['REDIRECT_HTTP_X_AUTH_TOKEN'] ?? ''));
+    if (($authHeader === '' || $customTokenHeader === '') && function_exists('apache_request_headers')) {
         $headers = apache_request_headers();
         if (is_array($headers)) {
             foreach ($headers as $k => $v) {
-                if (strtolower((string)$k) === 'authorization') {
+                $lk = strtolower((string)$k);
+                if ($authHeader === '' && $lk === 'authorization') {
                     $authHeader = trim((string)$v);
-                    break;
+                } elseif ($customTokenHeader === '' && $lk === 'x-auth-token') {
+                    $customTokenHeader = trim((string)$v);
                 }
             }
         }
@@ -1064,6 +1105,8 @@ function wmResolveAuthenticatedUser(PDO $pdo): ?array {
     $fromCookie = false;
     if (stripos($authHeader, 'Bearer ') === 0) {
         $token = trim(substr($authHeader, 7));
+    } elseif ($customTokenHeader !== '') {
+        $token = $customTokenHeader;
     } elseif (!empty($_COOKIE['wm_auth_token'])) {
         $token = (string)$_COOKIE['wm_auth_token'];
         $fromCookie = true;

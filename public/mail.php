@@ -171,19 +171,43 @@ try {
     $adminUser = $auth['user'];
 
     if ($action === 'status' && $method === 'GET') {
+        $toBool = static fn($v): bool => ($v === true || $v === 't' || $v === 'true' || $v === 1 || $v === '1');
+        $toIntOrNull = static fn($v): ?int => ($v === null || $v === '' || !is_numeric($v)) ? null : (int)$v;
+
         $campStmt = $pdo->query('SELECT * FROM "email_campaigns" WHERE ("deleted" = false OR "deleted" IS NULL) ORDER BY COALESCE("sent_at", "updated_at", "created_at") DESC LIMIT 250');
         $campaigns = [];
         foreach ($campStmt->fetchAll() as $row) {
             if (isset($row['recipient_emails']) && is_string($row['recipient_emails'])) {
                 $row['recipient_emails'] = json_decode($row['recipient_emails'], true) ?: [];
             }
+            $row['recipients_count'] = (int)($row['recipients_count'] ?? 0);
+            $row['sent_count'] = (int)($row['sent_count'] ?? 0);
+            $row['failed_count'] = (int)($row['failed_count'] ?? 0);
+            $row['sent_at'] = $toIntOrNull($row['sent_at'] ?? null);
+            $row['created_at'] = $toIntOrNull($row['created_at'] ?? null);
+            $row['updated_at'] = $toIntOrNull($row['updated_at'] ?? null);
+            $row['deleted'] = $toBool($row['deleted'] ?? false);
             $campaigns[] = $row;
         }
         $logStmt = $pdo->query('SELECT * FROM "email_logs" WHERE ("deleted" = false OR "deleted" IS NULL) ORDER BY COALESCE("sent_at", "created_at") DESC LIMIT 400');
-        $logs = $logStmt->fetchAll();
+        $logs = [];
+        foreach ($logStmt->fetchAll() as $row) {
+            $row['sent_at'] = $toIntOrNull($row['sent_at'] ?? null);
+            $row['created_at'] = $toIntOrNull($row['created_at'] ?? null);
+            $row['updated_at'] = $toIntOrNull($row['updated_at'] ?? null);
+            $row['deleted'] = $toBool($row['deleted'] ?? false);
+            $logs[] = $row;
+        }
 
         $subStmt = $pdo->query('SELECT * FROM "newsletter_subscribers" WHERE ("deleted" = false OR "deleted" IS NULL) ORDER BY COALESCE("subscribed_at", "created_at") DESC LIMIT 2000');
-        $subscribers = $subStmt->fetchAll();
+        $subscribers = [];
+        foreach ($subStmt->fetchAll() as $row) {
+            $row['subscribed_at'] = $toIntOrNull($row['subscribed_at'] ?? null);
+            $row['created_at'] = $toIntOrNull($row['created_at'] ?? null);
+            $row['updated_at'] = $toIntOrNull($row['updated_at'] ?? null);
+            $row['deleted'] = $toBool($row['deleted'] ?? false);
+            $subscribers[] = $row;
+        }
 
         sendJson(200, [
             'smtp' => wmGetSmtpPublicInfo(),
@@ -447,6 +471,8 @@ try {
         if (!wmIsSmtpConfigured()) {
             sendJson(503, ['error' => 'SMTP_PASSWORD non configuré dans les variables d’environnement serveur (.env / Secrets).']);
         }
+        @set_time_limit(180);
+        @ignore_user_abort(true);
 
         $body = readMailJsonBody();
         $draftId = trim((string)($body['draftId'] ?? ''));
@@ -842,5 +868,9 @@ try {
     sendJson(404, ['error' => 'Endpoint mail introuvable.']);
 } catch (Throwable $e) {
     error_log('[mail.php] Error: ' . $e->getMessage());
+    $msg = $e->getMessage();
+    if ($e instanceof PDOException && ((string)$e->getCode() === '42P01' || stripos($msg, 'does not exist') !== false || stripos($msg, 'n\'existe pas') !== false)) {
+        sendJson(500, ['error' => 'Tables email PostgreSQL absentes (email_campaigns / email_logs / newsletter_subscribers). Vérifiez les droits CREATE TABLE de PGUSER ou exécutez la migration SQL.']);
+    }
     sendJson(500, ['error' => 'Erreur serveur lors de la gestion des emails.']);
 }

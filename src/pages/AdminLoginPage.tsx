@@ -33,9 +33,17 @@ export default function AdminLoginPage() {
       canonicalPath: '/admin-login',
       noindex: true
     });
+    let cancelled = false;
     if (Auth.isAdmin()) {
-      navigate('/admin', { replace: true });
+      void Auth.restoreSession().then(restored => {
+        if (!cancelled && restored && Auth.isAdmin()) {
+          navigate('/admin', { replace: true });
+        }
+      });
     }
+    return () => {
+      cancelled = true;
+    };
   }, [navigate]);
 
   useEffect(() => {

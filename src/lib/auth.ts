@@ -13,6 +13,7 @@ async function postJson<T = any>(url: string, body: Record<string, any>, withAut
   };
   if (withAuth && memoryToken) {
     headers.Authorization = `Bearer ${memoryToken}`;
+    headers['X-Auth-Token'] = memoryToken;
   }
   const res = await fetch(url, {
     method: 'POST',
@@ -64,7 +65,9 @@ export const Auth = {
   },
 
   getAuthHeaders(): Record<string, string> {
-    return memoryToken ? { Authorization: `Bearer ${memoryToken}` } : {};
+    return memoryToken
+      ? { Authorization: `Bearer ${memoryToken}`, 'X-Auth-Token': memoryToken }
+      : {};
   },
 
   session(): SessionData | null {
@@ -104,6 +107,7 @@ export const Auth = {
       try {
         const res = await fetch('/api/auth/session', {
           credentials: 'include',
+          headers: this.getAuthHeaders(),
           cache: 'no-store',
         });
         if (!res.ok) return this.session();
@@ -118,6 +122,11 @@ export const Auth = {
             });
           }
           return s;
+        }
+        if (json && json.authenticated === false) {
+          memoryToken = '';
+          localStorage.removeItem(this.SESSION_KEY);
+          return null;
         }
       } catch {
         // Ignore network errors during background restore

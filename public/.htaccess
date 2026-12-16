@@ -1,6 +1,10 @@
 Options -MultiViews
 RewriteEngine On
 
+# Transmettre l'en-tête Authorization à PHP (Apache FastCGI / CGI sur LWS)
+RewriteCond %{HTTP:Authorization} .
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
 # Bloquer tout accès HTTP direct aux fichiers sensibles (.env, .htaccess, .git...)
 <FilesMatch "^\.(env|ht|git)">
   <IfModule mod_authz_core.c>

@@ -226,11 +226,14 @@ export function sanitizeUserForClient(user: Record<string, any>): Record<string,
 
 export async function resolveAuthenticatedUser(req: Request): Promise<{ user: Record<string, any>; token: string } | null> {
   const authHeader = String(req.headers.authorization || '').trim();
+  const customToken = String(req.headers['x-auth-token'] || '').trim();
   let token = '';
   let fromCookie = false;
 
   if (authHeader.toLowerCase().startsWith('bearer ')) {
     token = authHeader.slice(7).trim();
+  } else if (customToken) {
+    token = customToken;
   } else {
     const cookies = parseCookies(req);
     if (cookies.wm_auth_token) {

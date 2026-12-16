@@ -561,9 +561,21 @@ export default function AdminPage() {
       noindex: true
     });
     if (!Auth.isAdmin()) {
-      navigate('/connexion', { replace: true });
+      navigate('/admin-login', { replace: true });
+      return;
     }
-  }, [navigate]);
+    let active = true;
+    void Auth.restoreSession().then(restored => {
+      if (!active) return;
+      if (!restored || !Auth.isAdmin()) {
+        toast('Session administrateur expirée. Veuillez vous reconnecter.', 'info');
+        navigate('/admin-login', { replace: true });
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [navigate, toast]);
 
   useEffect(() => {
     const t = setTimeout(() => {
