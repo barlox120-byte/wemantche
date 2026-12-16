@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion, useReducedMotion } from 'motion/react';
+import { applySeoMeta } from '../lib/seo';
 import {
   ArcElement,
   BarController,
@@ -553,7 +554,12 @@ export default function AdminPage() {
   const topCanvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
-    document.title = 'Administration — WEMANTCHE REDACTION';
+    applySeoMeta({
+      title: 'Administration — WEMANTCHE REDACTION',
+      description: 'Console d’administration WEMANTCHE REDACTION.',
+      canonicalPath: '/admin',
+      noindex: true
+    });
     if (!Auth.isAdmin()) {
       navigate('/connexion', { replace: true });
     }

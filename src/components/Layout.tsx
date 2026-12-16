@@ -5,6 +5,7 @@ import { useApp } from '../context/AppContext';
 import { fmtPrice } from '../lib/api';
 import { Auth } from '../lib/auth';
 import { prefetchImage, prefetchRoute } from '../lib/prefetch';
+import { LandingAiAssistant } from './LandingAiAssistant';
 import type { Product } from '../types';
 
 const NAV_LINKS = [
@@ -141,16 +142,37 @@ export function SiteHeader() {
 export function SiteFooter() {
   const { toast } = useApp();
   const [newsletterEmail, setNewsletterEmail] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleSubscribe = (e: React.FormEvent) => {
+  const handleSubscribe = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     const cleaned = newsletterEmail.trim();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleaned)) {
       toast('Veuillez saisir une adresse email valide.', 'error');
       return;
     }
-    setNewsletterEmail('');
-    toast('Merci ! Vous êtes bien inscrit à notre newsletter.', 'success');
+    setSubmitting(true);
+    try {
+      const res = await fetch('/api/mail/subscribe', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'fetch',
+        },
+        body: JSON.stringify({ email: cleaned, source: 'footer' }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json?.error || 'Impossible d’enregistrer votre inscription.');
+      }
+      setNewsletterEmail('');
+      toast(json?.message || 'Merci ! Vous êtes bien inscrit à notre newsletter.', 'success');
+    } catch (err: any) {
+      toast(err?.message || 'Impossible d’enregistrer votre inscription.', 'error');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -212,8 +234,9 @@ export function SiteFooter() {
                 onChange={e => setNewsletterEmail(e.target.value)}
                 placeholder="Votre email"
                 aria-label="Votre adresse email pour la newsletter"
+                disabled={submitting}
               />
-              <button type="submit" aria-label="S'abonner à la newsletter">
+              <button type="submit" aria-label="S'abonner à la newsletter" disabled={submitting}>
                 <Send size={15} />
               </button>
             </form>
@@ -254,6 +277,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const { pathname } = useLocation();
   const isFullBleedTop =
     pathname === '/' || pathname.startsWith('/contact') || pathname.startsWith('/connexion');
+  const showAssistant = !pathname.startsWith('/connexion');
 
   return (
     <>
@@ -261,6 +285,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
       {!isFullBleedTop && <div className="floating-header-spacer" aria-hidden="true" />}
       {children}
       <SiteFooter />
+      {showAssistant && <LandingAiAssistant />}
     </>
   );
 }

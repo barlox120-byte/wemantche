@@ -6,6 +6,7 @@ import { API, fmtPrice, Store } from '../lib/api';
 import { Auth } from '../lib/auth';
 import { FileKit, Notify } from '../lib/files';
 import { prefetchImage } from '../lib/prefetch';
+import { applySeoMeta, buildProductSchemaGraph, truncateSeoText } from '../lib/seo';
 import type { Product, ProductFile, Review } from '../types';
 
 export default function ProductPage() {
@@ -47,7 +48,6 @@ export default function ProductPage() {
         return;
       }
       setProduct(prod);
-      document.title = `${prod.title} — WEMANTCHE REDACTION`;
     };
 
     const applySimilar = (prod: Product, prodRes: { data: Product[] }) => {
@@ -111,6 +111,39 @@ export default function ProductPage() {
       active = false;
     };
   }, [id, isPreview, navigate]);
+
+  useEffect(() => {
+    if (notFound) {
+      applySeoMeta({
+        title: 'Document introuvable — WEMANTCHE REDACTION',
+        description: "Ce document n'est plus disponible dans notre catalogue.",
+        noindex: true
+      });
+      return;
+    }
+    if (!product) return;
+    const pricing = getProductPricing(product);
+    const priceLabel = pricing.isFree ? 'Gratuit' : `${pricing.effectivePrice.toLocaleString('fr-FR')} FCFA`;
+    const desc = truncateSeoText(
+      product.short_description ||
+        `${product.title} — ${product.type} (${product.pages} pages, niveau ${product.level}, ${priceLabel}). Téléchargement immédiat Word/PDF.`,
+      158
+    );
+    applySeoMeta({
+      title: `${product.title} — WEMANTCHE REDACTION`,
+      description: desc,
+      canonicalPath: `/produit?id=${encodeURIComponent(product.id)}`,
+      ogType: 'product',
+      image: product.image_url || undefined,
+      imageAlt: product.title,
+      keywords: [product.type, product.level, product.category, ...(product.tags || [])].filter(Boolean),
+      noindex: isPreview || product.status !== 'publié',
+      productPrice: pricing.isFree ? 0 : pricing.effectivePrice,
+      productCurrency: 'XOF',
+      productAvailability: 'instock',
+      schema: buildProductSchemaGraph(product, pricing.effectivePrice, reviews)
+    });
+  }, [product, reviews, notFound, isPreview, getProductPricing]);
 
   const handleReviewSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

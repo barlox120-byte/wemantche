@@ -3,7 +3,9 @@ import { ArrowUpRight, Check, ChevronDown, Clock, Copy, Mail, MapPin, MessageCir
 import { Layout } from '../components/Layout';
 import { useApp } from '../context/AppContext';
 import { API } from '../lib/api';
+import { sendContactNotificationEmail } from '../lib/auth';
 import { Notify } from '../lib/files';
+import { applySeoMeta, buildContactSchemaGraph } from '../lib/seo';
 import contactBlueHandsetImg from '../assets/images/contact_blue_handset_1796907233925.jpg';
 import contactBlueHandsetWebp from '../assets/images/contact_blue_handset_1796907233925.webp';
 
@@ -52,7 +54,19 @@ export default function ContactPage() {
   };
 
   useEffect(() => {
-    document.title = 'Contact & Support — WEMANTCHE REDACTION';
+    applySeoMeta({
+      title: 'Contact & Support — WEMANTCHE REDACTION',
+      description:
+        'Contactez l’équipe WEMANTCHE REDACTION à Cotonou par formulaire, email ou WhatsApp. Réponse sous 24 h et réponses aux questions fréquentes.',
+      canonicalPath: '/contact',
+      keywords: [
+        'contact WEMANTCHE REDACTION',
+        'support rédaction Cotonou',
+        'devis rédaction mémoire',
+        'questions fréquentes WEMANTCHE'
+      ],
+      schema: buildContactSchemaGraph(FAQS)
+    });
   }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -72,6 +86,13 @@ export default function ContactPage() {
         `${name.trim()} (${email.trim()}) — ${subject}`,
         '/admin'
       );
+      void sendContactNotificationEmail({
+        name: name.trim(),
+        email: email.trim(),
+        subject,
+        message: message.trim(),
+        source: 'contact',
+      });
       toast('Message envoyé ! Nous vous répondrons sous 24 h.');
       setName('');
       setEmail('');

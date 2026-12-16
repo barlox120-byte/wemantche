@@ -1,10 +1,21 @@
 import React, { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { Layout } from '../components/Layout';
+import { applySeoMeta, buildLegalPageSchemaGraph } from '../lib/seo';
 
 export default function MentionsLegalesPage() {
   useEffect(() => {
-    document.title = 'Mentions légales — WEMANTCHE REDACTION';
+    applySeoMeta({
+      title: 'Mentions légales — WEMANTCHE REDACTION',
+      description:
+        "Mentions légales de WEMANTCHE REDACTION : éditeur du site à Cotonou (Bénin), hébergement, propriété intellectuelle et droit applicable.",
+      canonicalPath: '/mentions-legales',
+      schema: buildLegalPageSchemaGraph(
+        '/mentions-legales',
+        'Mentions légales — WEMANTCHE REDACTION',
+        "Informations légales relatives à l'éditeur WEMANTCHE REDACTION."
+      )
+    });
   }, []);
 
   const updatedDate = new Date().toLocaleDateString('fr-FR', {

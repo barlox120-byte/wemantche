@@ -511,6 +511,10 @@ export const emailCampaigns = pgTable(
   {
     id: text('id').primaryKey(),
     subject: text('subject').notNull(),
+    preheader: text('preheader').default(''),
+    heading: text('heading').default(''),
+    banner_url: text('banner_url').default(''),
+    campaign_type: text('campaign_type').default('marketing'),
     audience: text('audience').notNull().default('all_clients'),
     recipient_emails: jsonb('recipient_emails').$type<string[]>().notNull().default([]),
     body_html: text('body_html').notNull().default(''),
@@ -553,6 +557,24 @@ export const emailLogs = pgTable(
   ]
 );
 
+export const newsletterSubscribers = pgTable(
+  'newsletter_subscribers',
+  {
+    id: text('id').primaryKey(),
+    email: text('email').notNull(),
+    name: text('name').default(''),
+    source: text('source').notNull().default('footer'),
+    status: text('status').notNull().default('actif'),
+    subscribed_at: bigint('subscribed_at', { mode: 'number' }).notNull(),
+    created_at: bigint('created_at', { mode: 'number' }),
+    updated_at: bigint('updated_at', { mode: 'number' }),
+    deleted: boolean('deleted').default(false),
+  },
+  t => [
+    index('idx_newsletter_subscribers_status').on(t.status, t.deleted),
+  ]
+);
+
 export const TABLE_REGISTRY = {
   products,
   categories,
@@ -575,6 +597,7 @@ export const TABLE_REGISTRY = {
   site_visits: siteVisits,
   email_campaigns: emailCampaigns,
   email_logs: emailLogs,
+  newsletter_subscribers: newsletterSubscribers,
 } as const;
 
 export type TableName = keyof typeof TABLE_REGISTRY;

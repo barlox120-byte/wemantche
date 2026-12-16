@@ -1,0 +1,128 @@
+# WEMANTCHE REDACTION — Robots & AI Crawlers Policy (SEO + AEO + GEO)
+User-agent: *
+Allow: /
+Allow: /catalogue
+Allow: /produit
+Allow: /commande-sur-mesure
+Allow: /blog
+Allow: /article
+Allow: /contact
+Allow: /mentions-legales
+Allow: /confidentialite
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /ai-context.json
+Disallow: /admin
+Disallow: /admin-login
+Disallow: /espace-client
+Disallow: /panier
+Disallow: /confirmation
+Disallow: /connexion
+Disallow: /api/
+Disallow: /tables/
+Disallow: /upload
+Disallow: /geo
+Disallow: /uploads/orders/
+
+# Moteurs de recherche classiques
+User-agent: Googlebot
+Allow: /
+Disallow: /admin
+Disallow: /espace-client
+Disallow: /panier
+Disallow: /confirmation
+Disallow: /api/
+Disallow: /tables/
+
+User-agent: Bingbot
+Allow: /
+Disallow: /admin
+Disallow: /espace-client
+Disallow: /panier
+Disallow: /confirmation
+Disallow: /api/
+Disallow: /tables/
+
+# Moteurs de réponses IA & Generative Engine Optimization (GEO / AEO)
+User-agent: OAI-SearchBot
+Allow: /
+Disallow: /admin
+Disallow: /espace-client
+Disallow: /panier
+Disallow: /confirmation
+Disallow: /api/
+Disallow: /tables/
+
+User-agent: GPTBot
+Allow: /
+Disallow: /admin
+Disallow: /espace-client
+Disallow: /panier
+Disallow: /confirmation
+Disallow: /api/
+Disallow: /tables/
+
+User-agent: ChatGPT-User
+Allow: /
+Disallow: /admin
+Disallow: /espace-client
+Disallow: /panier
+Disallow: /confirmation
+Disallow: /api/
+Disallow: /tables/
+
+User-agent: ClaudeBot
+Allow: /
+Disallow: /admin
+Disallow: /espace-client
+Disallow: /panier
+Disallow: /confirmation
+Disallow: /api/
+Disallow: /tables/
+
+User-agent: anthropic-ai
+Allow: /
+Disallow: /admin
+Disallow: /espace-client
+Disallow: /panier
+Disallow: /confirmation
+Disallow: /api/
+Disallow: /tables/
+
+User-agent: PerplexityBot
+Allow: /
+Disallow: /admin
+Disallow: /espace-client
+Disallow: /panier
+Disallow: /confirmation
+Disallow: /api/
+Disallow: /tables/
+
+User-agent: Google-Extended
+Allow: /
+Disallow: /admin
+Disallow: /espace-client
+Disallow: /panier
+Disallow: /confirmation
+Disallow: /api/
+Disallow: /tables/
+
+User-agent: GoogleOther
+Allow: /
+Disallow: /admin
+Disallow: /espace-client
+Disallow: /panier
+Disallow: /confirmation
+Disallow: /api/
+Disallow: /tables/
+
+User-agent: Applebot-Extended
+Allow: /
+Disallow: /admin
+Disallow: /espace-client
+Disallow: /panier
+Disallow: /confirmation
+Disallow: /api/
+Disallow: /tables/
+
+Sitemap: https://wemantche.com/sitemap.xml

@@ -8,7 +8,9 @@ import { promisify } from 'node:util';
 import { createServer as createViteServer } from 'vite';
 import { Db } from './server/db.ts';
 import { registerFedaPayRoutes, registerFedaPayWebhookRoute } from './server/fedapay.ts';
-import { registerAuthAndMailRoutes } from './server/authRoutes.ts';
+import { ADMIN_ROLES, registerAuthAndMailRoutes, resolveAuthenticatedUser } from './server/authRoutes.ts';
+import { registerAiRoutes } from './server/aiRoutes.ts';
+import { injectDynamicSeoIntoHtml, registerSeoRoutes } from './server/seoRoutes.ts';
 
 const gzipAsync = promisify(gzip);
 const UPLOADS_DIR = path.resolve(process.cwd(), 'uploads');
@@ -189,6 +191,12 @@ async function startServer() {
   // Auth (OTP, password management) & SMTP Mail endpoints (/api/auth/*, /api/mail/*)
   registerAuthAndMailRoutes(app);
 
+  // Assistant IA Landing Page (Groq Qwen / DeepSeek)
+  registerAiRoutes(app);
+
+  // Dynamic SEO, AEO & GEO endpoints (/robots.txt, /sitemap.xml, /llms.txt, /llms-full.txt, /ai-context.json)
+  registerSeoRoutes(app);
+
   // Serve uploaded files from /uploads
   app.use('/uploads', express.static(UPLOADS_DIR, { maxAge: '7d' }));
 
@@ -360,11 +368,29 @@ async function startServer() {
     return res.json(result);
   });
 
+  const ADMIN_ONLY_TABLES = new Set([
+    'auth_otps',
+    'email_campaigns',
+    'email_logs',
+    'newsletter_subscribers',
+  ]);
+
+  const ensureTableAuthorized = async (req: Request, res: Response, table: string): Promise<boolean> => {
+    if (!ADMIN_ONLY_TABLES.has(table)) return true;
+    const auth = await resolveAuthenticatedUser(req);
+    if (!auth || !ADMIN_ROLES.has(String(auth.user.role || ''))) {
+      res.status(403).json({ error: 'Accès réservé aux administrateurs.' });
+      return false;
+    }
+    return true;
+  };
+
   // RESTful Table API matching original WEMANTCHE routes (/tables/:table)
   app.get('/tables/:table', async (req, res) => {
     if (!Db.isValidTable(req.params.table)) {
       return res.status(400).json({ error: 'Table invalide' });
     }
+    if (!(await ensureTableAuthorized(req, res, req.params.table))) return;
     try {
       const limit = Math.min(2000, Math.max(1, parseInt(String(req.query.limit || '100'), 10) || 100));
       const omit =
@@ -397,6 +423,7 @@ async function startServer() {
     if (!Db.isValidTable(req.params.table)) {
       return res.status(400).json({ error: 'Table invalide' });
     }
+    if (!(await ensureTableAuthorized(req, res, req.params.table))) return;
     try {
       const item = await Db.get(req.params.table, req.params.id);
       if (!item) return res.status(404).json({ error: 'Introuvable' });
@@ -415,6 +442,7 @@ async function startServer() {
     if (!Db.isValidTable(req.params.table)) {
       return res.status(400).json({ error: 'Table invalide' });
     }
+    if (!(await ensureTableAuthorized(req, res, req.params.table))) return;
     try {
       const created = await Db.create(req.params.table, req.body || {});
       res.status(201).json(created);
@@ -427,6 +455,7 @@ async function startServer() {
     if (!Db.isValidTable(req.params.table)) {
       return res.status(400).json({ error: 'Table invalide' });
     }
+    if (!(await ensureTableAuthorized(req, res, req.params.table))) return;
     try {
       const updated = await Db.update(req.params.table, req.params.id, req.body || {});
       if (!updated) return res.status(404).json({ error: 'Introuvable' });
@@ -440,6 +469,7 @@ async function startServer() {
     if (!Db.isValidTable(req.params.table)) {
       return res.status(400).json({ error: 'Table invalide' });
     }
+    if (!(await ensureTableAuthorized(req, res, req.params.table))) return;
     try {
       const ok = await Db.remove(req.params.table, req.params.id);
       if (!ok) return res.status(404).json({ error: 'Introuvable' });
@@ -459,6 +489,7 @@ async function startServer() {
     const distDir = path.resolve(process.cwd(), 'dist');
     app.use(
       express.static(distDir, {
+        index: false,
         setHeaders: (res, filePath) => {
           const normalized = filePath.replace(/\\/g, '/');
           if (normalized.includes('/assets/aistudio/')) {
@@ -473,11 +504,13 @@ async function startServer() {
         }
       })
     );
-    app.get('*', (_req, res) => {
+    app.get('*', async (req, res) => {
       const indexFile = path.join(distDir, 'index.html');
       if (fs.existsSync(indexFile)) {
         res.setHeader('Cache-Control', 'no-cache');
-        res.sendFile(indexFile);
+        const rawHtml = await fs.promises.readFile(indexFile, 'utf-8');
+        const enrichedHtml = await injectDynamicSeoIntoHtml(req, rawHtml);
+        res.type('text/html; charset=utf-8').send(enrichedHtml);
       } else {
         res.status(404).send('Build not found');
       }

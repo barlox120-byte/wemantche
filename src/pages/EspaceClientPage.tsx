@@ -16,7 +16,8 @@ import {
 import { Layout, ProductCard } from '../components/Layout';
 import { useApp } from '../context/AppContext';
 import { API, fmtPrice, Store } from '../lib/api';
-import { Auth } from '../lib/auth';
+import { Auth, sendContactNotificationEmail } from '../lib/auth';
+import { applySeoMeta } from '../lib/seo';
 import { getCustomOrderStatusMeta, parseCustomOrderMeta, type CustomOrderMetadata } from '../lib/customConfig';
 import { FileKit, getMaxDownloads, Notify } from '../lib/files';
 import type { CustomOrder, Message, MessageReply, NotificationItem, Order, OrderFile, Product, ProductFile } from '../types';
@@ -108,7 +109,12 @@ export default function EspaceClientPage() {
   }, []);
 
   useEffect(() => {
-    document.title = 'Espace client — WEMANTCHE REDACTION';
+    applySeoMeta({
+      title: 'Espace client — WEMANTCHE REDACTION',
+      description: 'Consultez vos commandes, téléchargements et factures WEMANTCHE REDACTION.',
+      canonicalPath: '/espace-client',
+      noindex: true
+    });
     if (Auth.isAdmin()) {
       navigate('/admin', { replace: true });
       return;
@@ -642,6 +648,13 @@ export default function EspaceClientPage() {
         status: 'nouveau'
       });
       Notify.send('admin@wemantche.com', 'Nouveau message support', `${profile.name || profile.email} : ${msgSubject.trim().slice(0, 60)}`, '/admin');
+      void sendContactNotificationEmail({
+        name: profile.name || profile.email,
+        email: profile.email,
+        subject: msgSubject.trim(),
+        message: msgBody.trim(),
+        source: 'espace_client',
+      });
       setMyMessages(prev => [created, ...prev]);
       setMsgSubject('');
       setMsgBody('');
@@ -674,6 +687,13 @@ export default function EspaceClientPage() {
         setMyMessages(prev => prev.map(m => (m.id === msg.id ? { ...m, status: 'nouveau' } : m)));
       }
       Notify.send('admin@wemantche.com', 'Réponse client', `${s.name || s.email} a répondu à « ${(msg.subject || '').slice(0, 60)} ».`, '/admin');
+      void sendContactNotificationEmail({
+        name: s.name || msg.name || s.email,
+        email: s.email,
+        subject: `Réponse support : ${msg.subject || 'Votre demande'}`,
+        message: body,
+        source: 'espace_client',
+      });
       toast('Réponse envoyée !');
     } catch {
       toast("Erreur lors de l'envoi de votre réponse.", 'error');

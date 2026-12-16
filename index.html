@@ -1,15 +1,84 @@
 <!doctype html>
-<html lang="fr">
+<html lang="fr" prefix="og: https://ogp.me/ns#">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light" />
-    <title>WEMANTCHE REDACTION — Documents académiques & professionnels de qualité</title>
-    <meta name="description" content="Plateforme de vente de documents académiques et professionnels, avec commande sur mesure." />
-    <meta property="og:title" content="WEMANTCHE REDACTION — Documents académiques & professionnels" />
-    <meta property="og:description" content="Plateforme de vente de documents académiques et professionnels, avec commande sur mesure." />
+    <meta name="theme-color" content="#1b64b0" />
+    <title>WEMANTCHE REDACTION — Mémoires, Business Plans &amp; CV sur mesure</title>
+    <meta
+      name="description"
+      content="Commandez vos mémoires, thèses, business plans, rapports de stage et CV sur mesure, ou téléchargez nos modèles prêts à l'emploi. Livraison Word/PDF, paiement Mobile Money."
+    />
+    <meta
+      name="keywords"
+      content="rédaction mémoire, business plan, rapport de stage, thèse, exposé, CV professionnel, lettre de motivation, WEMANTCHE REDACTION, Cotonou, Bénin, rédaction sur mesure"
+    />
+    <meta name="author" content="WEMANTCHE REDACTION" />
+    <meta name="publisher" content="WEMANTCHE REDACTION" />
+    <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1" />
+    <meta name="googlebot" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1" />
+    <meta name="geo.region" content="BJ-LI" />
+    <meta name="geo.placename" content="Cotonou, Bénin" />
+    <meta name="geo.position" content="6.370293;2.391236" />
+    <meta name="ICBM" content="6.370293, 2.391236" />
+
+    <!-- OpenGraph -->
     <meta property="og:type" content="website" />
+    <meta property="og:locale" content="fr_BJ" />
+    <meta property="og:site_name" content="WEMANTCHE REDACTION" />
+    <meta property="og:title" content="WEMANTCHE REDACTION — Mémoires, Business Plans &amp; CV sur mesure" />
+    <meta
+      property="og:description"
+      content="Commandez vos mémoires, business plans, rapports de stage et CV sur mesure, ou téléchargez nos modèles académiques et professionnels."
+    />
+    <meta property="og:image" content="/assets/aistudio/image_ba123fb6.png" />
+    <meta property="og:image:alt" content="WEMANTCHE REDACTION — Rédaction académique et professionnelle" />
+
+    <!-- Twitter / X Cards -->
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="WEMANTCHE REDACTION — Mémoires, Business Plans &amp; CV sur mesure" />
+    <meta
+      name="twitter:description"
+      content="Rédaction académique et professionnelle sur mesure et bibliothèque de documents prêts à télécharger en Word et PDF."
+    />
+    <meta name="twitter:image" content="/assets/aistudio/image_ba123fb6.png" />
+
+    <!-- Discovery links (SEO & GEO) -->
+    <link rel="sitemap" type="application/xml" title="Sitemap" href="/sitemap.xml" />
+    <link rel="alternate" type="text/plain" title="LLMs Context" href="/llms.txt" />
+    <link rel="alternate" type="text/plain" title="LLMs Full Context" href="/llms-full.txt" />
+    <link rel="alternate" type="application/json" title="AI Context Graph" href="/ai-context.json" />
+
+    <!-- Baseline Schema.org JSON-LD (enrichi dynamiquement par route) -->
+    <script type="application/ld+json" id="wemantche-ld-json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": ["Organization", "ProfessionalService"],
+            "name": "WEMANTCHE REDACTION",
+            "alternateName": ["WEMANTCHE", "Wemantche Rédaction"],
+            "description": "Plateforme de rédaction sur mesure et vente de modèles de documents académiques et professionnels (mémoires, thèses, business plans, rapports de stage, exposés, CV).",
+            "email": "contact@wemantche.com",
+            "telephone": "+2290197000000",
+            "priceRange": "4 000 FCFA - 250 000 FCFA",
+            "address": {
+              "@type": "PostalAddress",
+              "addressLocality": "Cotonou",
+              "addressRegion": "Littoral",
+              "addressCountry": "BJ"
+            }
+          },
+          {
+            "@type": "WebSite",
+            "name": "WEMANTCHE REDACTION",
+            "inLanguage": "fr"
+          }
+        ]
+      }
+    </script>
+
     <link rel="icon" type="image/jpeg" href="/assets/aistudio/logo_804242b8.jpg" />
     <link rel="preload" as="image" href="/assets/aistudio/logo_804242b8.webp" type="image/webp" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -31,4 +100,3 @@
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
-

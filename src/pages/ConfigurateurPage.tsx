@@ -20,6 +20,7 @@ import {
   type QuestionnaireAnswerValue
 } from '../lib/customConfig';
 import { FileKit } from '../lib/files';
+import { applySeoMeta, buildConfiguratorSchemaGraph } from '../lib/seo';
 import { CUSTOM_EXTRAS_CATALOG, SITE_DEADLINES, SITE_DOC_TYPES } from '../data/configuratorData';
 import type { Deadline, DocType, DocTypeConfigRecord, SettingItem } from '../types';
 
@@ -186,7 +187,27 @@ export default function ConfigurateurPage() {
   const [mobileBreakdownOpen, setMobileBreakdownOpen] = useState(false);
 
   useEffect(() => {
-    document.title = 'Commande sur mesure — WEMANTCHE REDACTION';
+    const dt = selectedDocType || undefined;
+    applySeoMeta({
+      title: dt
+        ? `Commander ${dt.name} sur mesure — WEMANTCHE REDACTION`
+        : 'Commande sur mesure & Devis instantané — WEMANTCHE REDACTION',
+      description: dt
+        ? `Configurez et commandez votre ${dt.name.toLowerCase()} sur mesure dès ${dt.fixed_price.toLocaleString('fr-FR')} FCFA. Devis instantané, livraison Word/PDF, paiement Mobile Money.`
+        : 'Configurez votre mémoire, thèse, business plan, rapport de stage ou CV sur mesure. Devis instantané en FCFA et paiement sécurisé FedaPay.',
+      canonicalPath: dt ? `/commande-sur-mesure?type=${encodeURIComponent(dt.id)}` : '/commande-sur-mesure',
+      keywords: [
+        'commande sur mesure rédaction',
+        'devis mémoire FCFA',
+        'rédaction business plan sur mesure',
+        'configurateur WEMANTCHE',
+        ...(dt ? [dt.name] : [])
+      ],
+      schema: buildConfiguratorSchemaGraph(docTypes, deadlines, dt)
+    });
+  }, [docTypes, deadlines, selectedDocType]);
+
+  useEffect(() => {
     let cancelled = false;
     const applyDocTypes = (dtRes: { data: DocType[] }) => {
       if (cancelled) return;

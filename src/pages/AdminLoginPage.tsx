@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { Auth } from '../lib/auth';
+import { applySeoMeta } from '../lib/seo';
 
 type AdminAuthStep = 'credentials' | 'otp' | 'forgot' | 'reset';
 
@@ -26,7 +27,12 @@ export default function AdminLoginPage() {
   const [resetPassword, setResetPassword] = useState('');
 
   useEffect(() => {
-    document.title = 'Connexion administrateur — WEMANTCHE REDACTION';
+    applySeoMeta({
+      title: 'Connexion administrateur — WEMANTCHE REDACTION',
+      description: 'Accès administrateur WEMANTCHE REDACTION.',
+      canonicalPath: '/admin-login',
+      noindex: true
+    });
     if (Auth.isAdmin()) {
       navigate('/admin', { replace: true });
     }
@@ -50,12 +56,19 @@ export default function AdminLoginPage() {
     setLoading(true);
     try {
       const challenge = await Auth.login(cleanEmail, password, { requireAdmin: true });
-      setChallengeId(challenge.challengeId);
-      setMaskedEmail(challenge.maskedEmail);
-      setOtpCode('');
-      setResendCooldown(25);
-      setStep('otp');
-      toast(`Code de sécurité envoyé à ${challenge.maskedEmail}`);
+      if (challenge.otpRequired && challenge.challengeId) {
+        setChallengeId(challenge.challengeId);
+        setMaskedEmail(challenge.maskedEmail || '');
+        setOtpCode('');
+        setResendCooldown(25);
+        setStep('otp');
+        toast(`Code de sécurité envoyé à ${challenge.maskedEmail}`);
+        return;
+      }
+      if (challenge.user) {
+        toast('Connexion administrateur réussie ! Redirection…');
+        setTimeout(() => navigate('/admin', { replace: true }), 400);
+      }
     } catch (err: any) {
       toast(err?.message || 'Erreur de connexion.', 'error');
     } finally {
@@ -223,8 +236,8 @@ export default function AdminLoginPage() {
               </button>
             </div>
             <button type="submit" className="btn btn-primary btn-block" disabled={loading}>
-              <i className="fa-solid fa-shield-halved" />{' '}
-              {loading ? 'Vérification et envoi OTP…' : 'Recevoir le code OTP'}
+              <i className="fa-solid fa-right-to-bracket" />{' '}
+              {loading ? 'Connexion…' : 'Se connecter'}
             </button>
           </form>
         )}
@@ -395,7 +408,7 @@ export default function AdminLoginPage() {
           }}
         >
           <i className="fa-solid fa-shield-halved" style={{ color: 'var(--primary)' }} /> Accès réservé au
-          personnel autorisé. Chaque connexion avec OTP et chaque opération est enregistrée dans le journal d&apos;audit.
+          personnel autorisé. Chaque connexion et chaque opération est enregistrée dans le journal d&apos;audit.
         </p>
         <p style={{ textAlign: 'center', marginTop: '14px' }}>
           <Link to="/" style={{ fontSize: '.85rem', color: 'var(--primary)' }}>

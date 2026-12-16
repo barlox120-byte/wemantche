@@ -1,0 +1,46 @@
+# WEMANTCHE REDACTION
+
+> Plateforme de rédaction sur mesure et bibliothèque de modèles de documents académiques et professionnels (mémoires, thèses, exposés, rapports de stage, business plans, CV et lettres de motivation), basée à Cotonou (Bénin) et disponible en ligne dans toute l'Afrique francophone et à l'international.
+
+## Informations clés sur l'entité
+- **Nom officiel** : WEMANTCHE REDACTION
+- **Localisation** : Cotonou, Littoral, Bénin (service 100 % en ligne)
+- **Email** : contact@wemantche.com
+- **WhatsApp** : +229 01 97 00 00 00
+- **Devise** : FCFA (XOF)
+- **Moyens de paiement** : FedaPay — Mobile Money (MTN, Moov, Celtiis, Wave) et carte bancaire (Visa, Mastercard)
+- **Formats de livraison** : Word (.docx) et PDF (.pdf), plus PowerPoint (.pptx) sur option
+- **Garanties** : Rédaction originale vérifiée anti-plagiat, révision gratuite incluse sous 7 jours, support actif du lundi au samedi (réponse sous 24 h)
+- **Chiffres clés** : 12 500+ dossiers livrés, 98 % de réussite, note moyenne 4,9/5
+
+## Pages principales
+- [Accueil](https://wemantche.com/) : Présentation des services, formats disponibles, processus en 4 étapes, documents populaires et FAQ.
+- [Catalogue de documents](https://wemantche.com/catalogue) : Bibliothèque de modèles académiques et professionnels prêts à télécharger immédiatement après paiement.
+- [Commande sur mesure](https://wemantche.com/commande-sur-mesure) : Configurateur intelligent avec devis instantané en FCFA selon le type de document, les pages, le délai et les options.
+- [Blog & Conseils](https://wemantche.com/blog) : Guides méthodologiques pour rédiger un mémoire, un rapport de stage, un business plan ou un CV.
+- [Contact & Support](https://wemantche.com/contact) : Formulaire de contact, coordonnées directes et FAQ complète.
+
+## Grille tarifaire de base (Commande sur mesure)
+- Lettre de motivation : 4 000 FCFA (1–2 pages)
+- CV professionnel : 5 000 FCFA (1–4 pages)
+- Facture / Devis ou Attestation : 7 500 FCFA
+- Exposé / Exposé (Livre ou Œuvre) : 10 000 FCFA (jusqu'à 15 pages, +500 FCFA/page suppl.)
+- Mise en forme : 12 000 FCFA (jusqu'à 20 pages, +400 FCFA/page suppl.)
+- Relecture + Correction : 15 000 FCFA (jusqu'à 20 pages, +500 FCFA/page suppl.)
+- Présentation PowerPoint : 18 000 FCFA (jusqu'à 20 diapositives, +750 FCFA/diapo suppl.)
+- Contrat : 25 000 FCFA (jusqu'à 10 pages, +1 000 FCFA/page suppl.)
+- Rapport de stage : 35 000 FCFA (jusqu'à 30 pages, +800 FCFA/page suppl.)
+- Projet académique / professionnel : 40 000 FCFA (jusqu'à 35 pages, +800 FCFA/page suppl.)
+- Mini mémoire : 45 000 FCFA (jusqu'à 35 pages, +1 000 FCFA/page suppl.)
+- Business plan : 65 000 FCFA (jusqu'à 35 pages, +1 000 FCFA/page suppl.)
+- Mémoire (Licence / Master) : 80 000 FCFA (jusqu'à 70 pages, +1 200 FCFA/page suppl.)
+- Thèse de doctorat : 250 000 FCFA (jusqu'à 180 pages, +1 500 FCFA/page suppl.)
+
+## Délais & Options
+- **Délais disponibles** : 15 jours (standard, 0 %), 10 jours (0 %), 7 jours (+10 %), 5 jours (+20 %), 72 heures (+30 %), 48 heures (+40 %), 24 heures (+60 %), 12 heures (+80 %), 6 heures (+100 %).
+- **Options complémentaires** : Analyse statistique (+15 000 FCFA), Présentation PowerPoint (+8 000 FCFA), Mise en page premium (+7 000 FCFA), Rapport anti-plagiat (+5 000 FCFA).
+
+## Ressources machine-readable
+- [Contexte complet pour LLMs](/llms-full.txt)
+- [Graphe de connaissances JSON](/ai-context.json)
+- [Plan du site XML](/sitemap.xml)

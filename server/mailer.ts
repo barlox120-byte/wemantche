@@ -43,7 +43,7 @@ export function getSmtpConfig() {
   const secureEnv = getEnv('SMTP_SECURE', '');
   const secure = secureEnv !== '' ? secureEnv.toLowerCase() === 'true' : port === 465;
   const user = getEnv('SMTP_USER', 'contact@wemantche.com');
-  const pass = getEnv('SMTP_PASS') || getEnv('MAIL_PASSWORD');
+  const pass = getEnv('SMTP_PASSWORD') || getEnv('SMTP_PASS') || getEnv('MAIL_PASSWORD');
   const fromEmail = getEnv('SMTP_FROM_EMAIL', user || 'contact@wemantche.com');
   const fromName = getEnv('SMTP_FROM_NAME', 'WEMANTCHE REDACTION');
   return { host, port, secure, user, pass, fromEmail, fromName };
@@ -155,6 +155,7 @@ export function resolveBaseAppUrl(fallback = 'https://wemantche.com'): string {
 export interface BrandedEmailOptions {
   preheader?: string;
   heading: string;
+  bannerUrl?: string;
   greeting?: string;
   paragraphs: string[];
   codeBox?: { code: string; caption?: string };
@@ -169,6 +170,7 @@ export function renderBrandedEmail(opts: BrandedEmailOptions): { html: string; t
   const safeHeading = escapeHtml(opts.heading);
   const safeGreeting = opts.greeting ? escapeHtml(opts.greeting) : '';
   const safePreheader = opts.preheader ? escapeHtml(opts.preheader) : safeHeading;
+  const safeBannerUrl = opts.bannerUrl ? sanitizeEmailCtaUrl(opts.bannerUrl, appUrl) : '';
   const safeCtaUrl = opts.ctaUrl ? sanitizeEmailCtaUrl(opts.ctaUrl, appUrl) : '';
   const safeCtaLabel = opts.ctaLabel ? escapeHtml(opts.ctaLabel) : '';
   const safeFooter = escapeHtml(
@@ -235,6 +237,11 @@ export function renderBrandedEmail(opts: BrandedEmailOptions): { html: string; t
               <div style="margin-top:4px;font-size:12px;color:#cbd5e1;">Documents académiques &amp; professionnels sur mesure</div>
             </td>
           </tr>
+          ${
+            safeBannerUrl
+              ? `<tr><td style="padding:0;line-height:0;background:#0f172a;"><img src="${escapeHtml(safeBannerUrl)}" alt="${safeHeading}" style="display:block;width:100%;max-height:240px;object-fit:cover;border:0;" /></td></tr>`
+              : ''
+          }
           <tr>
             <td style="padding:28px;">
               <h1 style="margin:0 0 16px;font-size:21px;line-height:1.35;color:#0f172a;">${safeHeading}</h1>
@@ -318,7 +325,7 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailResult>
 
   const transportPair = getTransporter();
   if (!transportPair) {
-    const err = 'Mot de passe SMTP (SMTP_PASS) non configuré sur le serveur.';
+    const err = 'Mot de passe SMTP (SMTP_PASSWORD) non configuré sur le serveur.';
     await writeEmailLog({
       campaignId: input.campaignId,
       to,
@@ -398,6 +405,39 @@ export async function sendLoginOtpEmail(opts: {
   });
 }
 
+export async function sendRegistrationOtpEmail(opts: {
+  to: string;
+  name?: string;
+  code: string;
+  expiresMinutes?: number;
+}) {
+  const mins = opts.expiresMinutes ?? 10;
+  const { html, text } = renderBrandedEmail({
+    preheader: `Code de confirmation d’inscription WEMANTCHE : ${opts.code}`,
+    heading: 'Confirmez votre inscription avec ce code OTP',
+    greeting: `Bonjour ${opts.name || 'cher utilisateur'},`,
+    paragraphs: [
+      'Merci de créer votre compte sur WEMANTCHE REDACTION.',
+      'Pour vérifier votre adresse email et activer votre espace client, saisissez le code à 6 chiffres ci-dessous :',
+    ],
+    codeBox: {
+      code: opts.code,
+      caption: `Ce code expire dans ${mins} minutes. Ne le partagez avec personne.`,
+    },
+    footerNote:
+      'Si vous n’êtes pas à l’origine de cette inscription, vous pouvez ignorer cet email en toute sécurité.',
+  });
+
+  return sendEmail({
+    to: opts.to,
+    toName: opts.name,
+    subject: `${opts.code} — Confirmation d’inscription WEMANTCHE REDACTION`,
+    template: 'otp_register',
+    html,
+    text,
+  });
+}
+
 export async function sendPasswordResetOtpEmail(opts: {
   to: string;
   name?: string;
@@ -438,8 +478,8 @@ export async function sendWelcomeEmail(opts: { to: string; name: string; appUrl?
     heading: 'Bienvenue sur WEMANTCHE REDACTION !',
     greeting: `Bonjour ${opts.name},`,
     paragraphs: [
-      'Votre compte client a bien été créé. Vous pouvez dès maintenant accéder au catalogue de documents académiques et professionnels ou configurer une rédaction sur mesure.',
-      'À chaque connexion, un code de sécurité OTP vous sera envoyé sur cette adresse pour protéger votre compte.',
+      'Votre compte client a bien été créé et confirmé. Vous pouvez dès maintenant accéder au catalogue de documents académiques et professionnels ou configurer une rédaction sur mesure.',
+      'Vous pouvez désormais vous connecter à tout moment avec votre adresse email et votre mot de passe.',
     ],
     ctaLabel: 'Accéder à mon espace client',
     ctaUrl: `${baseUrl}/espace-client`,
@@ -639,6 +679,143 @@ export async function sendDeliveryReadyEmail(opts: {
     toName: opts.name,
     subject: `Votre document est prêt — ${opts.orderNumber || 'WEMANTCHE'}`,
     template: 'delivery_ready',
+    html,
+    text,
+  });
+}
+
+export async function sendNewsletterSubscribedEmail(opts: {
+  to: string;
+  name?: string;
+  appUrl?: string;
+}) {
+  if (!isSmtpConfigured()) return { sent: false, skipped: true };
+  const baseUrl = opts.appUrl || resolveBaseAppUrl();
+  const { html, text } = renderBrandedEmail({
+    preheader: 'Votre inscription à la newsletter WEMANTCHE REDACTION est confirmée',
+    heading: 'Bienvenue dans notre newsletter !',
+    greeting: `Bonjour ${opts.name || 'cher lecteur'},`,
+    paragraphs: [
+      'Votre inscription à la newsletter WEMANTCHE REDACTION est bien enregistrée.',
+      'Vous recevrez nos nouveaux modèles académiques et professionnels, nos conseils de rédaction et nos offres privilèges.',
+    ],
+    ctaLabel: 'Découvrir le catalogue',
+    ctaUrl: `${baseUrl}/catalogue`,
+  });
+
+  return sendEmail({
+    to: opts.to,
+    toName: opts.name,
+    subject: 'Inscription confirmée — Newsletter WEMANTCHE REDACTION',
+    template: 'newsletter_welcome',
+    html,
+    text,
+  });
+}
+
+export async function sendContactNotificationEmails(opts: {
+  name: string;
+  email: string;
+  subject: string;
+  message: string;
+  source?: string;
+  appUrl?: string;
+}) {
+  if (!isSmtpConfigured()) return { clientSent: false, adminSent: false, skipped: true };
+  const baseUrl = opts.appUrl || resolveBaseAppUrl();
+  const cfg = getSmtpConfig();
+  const adminEmail = getEnv('ADMIN_ALERT_EMAIL', cfg.user || 'contact@wemantche.com');
+  const sourceLabel = opts.source === 'espace_client' ? 'Espace Client' : 'Page Contact';
+
+  const clientRendered = renderBrandedEmail({
+    preheader: `Nous avons bien reçu votre message : ${opts.subject}`,
+    heading: 'Votre message a bien été transmis à notre équipe',
+    greeting: `Bonjour ${opts.name || 'cher utilisateur'},`,
+    paragraphs: [
+      'Nous avons bien reçu votre demande et notre équipe éditoriale vous répondra sous 24 heures ouvrées.',
+      `Objet : ${opts.subject}`,
+    ],
+    ctaLabel: 'Visiter mon espace client',
+    ctaUrl: `${baseUrl}/espace-client`,
+  });
+
+  const adminRendered = renderBrandedEmail({
+    preheader: `Nouveau message (${sourceLabel}) : ${opts.subject}`,
+    heading: `Nouveau message support (${sourceLabel})`,
+    paragraphs: [opts.message],
+    infoRows: [
+      { label: 'Expéditeur', value: opts.name || 'Visiteur' },
+      { label: 'Email', value: opts.email },
+      { label: 'Objet', value: opts.subject },
+      { label: 'Source', value: sourceLabel },
+    ],
+    ctaLabel: 'Répondre dans l’admin',
+    ctaUrl: `${baseUrl}/admin`,
+  });
+
+  const [clientRes, adminRes] = await Promise.all([
+    isValidEmailAddress(opts.email)
+      ? sendEmail({
+          to: opts.email,
+          toName: opts.name,
+          subject: `Accusé de réception : ${opts.subject} — WEMANTCHE REDACTION`,
+          template: 'contact_confirmation',
+          html: clientRendered.html,
+          text: clientRendered.text,
+        })
+      : Promise.resolve({ sent: false }),
+    isValidEmailAddress(adminEmail)
+      ? sendEmail({
+          to: adminEmail,
+          toName: 'Support WEMANTCHE',
+          subject: `[Contact] ${opts.subject} — ${opts.name || opts.email}`,
+          template: 'contact_admin',
+          html: adminRendered.html,
+          text: adminRendered.text,
+        })
+      : Promise.resolve({ sent: false }),
+  ]);
+
+  return { clientSent: clientRes.sent, adminSent: adminRes.sent };
+}
+
+export async function sendNewOrderAdminEmail(opts: {
+  orderNumber: string;
+  customerName: string;
+  customerEmail: string;
+  kind: 'catalog' | 'custom';
+  amountLabel: string;
+  summary: string;
+  appUrl?: string;
+}) {
+  if (!isSmtpConfigured()) return { sent: false, skipped: true };
+  const cfg = getSmtpConfig();
+  const adminEmail = getEnv('ADMIN_ALERT_EMAIL', cfg.user || 'contact@wemantche.com');
+  if (!isValidEmailAddress(adminEmail)) return { sent: false, skipped: true };
+  const baseUrl = opts.appUrl || resolveBaseAppUrl();
+  const title =
+    opts.kind === 'custom'
+      ? `Nouvelle commande sur mesure payée — ${opts.orderNumber}`
+      : `Nouvelle commande catalogue — ${opts.orderNumber}`;
+
+  const { html, text } = renderBrandedEmail({
+    preheader: `${title} (${opts.amountLabel})`,
+    heading: title,
+    paragraphs: [opts.summary],
+    infoRows: [
+      { label: 'Référence', value: opts.orderNumber },
+      { label: 'Client', value: `${opts.customerName} (${opts.customerEmail})` },
+      { label: 'Montant', value: opts.amountLabel },
+    ],
+    ctaLabel: 'Gérer dans l’administration',
+    ctaUrl: `${baseUrl}/admin`,
+  });
+
+  return sendEmail({
+    to: adminEmail,
+    toName: 'Administration WEMANTCHE',
+    subject: title,
+    template: 'admin_order_notice',
     html,
     text,
   });

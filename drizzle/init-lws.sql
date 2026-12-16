@@ -571,6 +571,10 @@ CREATE INDEX IF NOT EXISTS "idx_auth_otps_user" ON "auth_otps" USING btree ("use
 CREATE TABLE IF NOT EXISTS "email_campaigns" (
 	"id" text PRIMARY KEY NOT NULL,
 	"subject" text NOT NULL,
+	"preheader" text DEFAULT '',
+	"heading" text DEFAULT '',
+	"banner_url" text DEFAULT '',
+	"campaign_type" text DEFAULT 'marketing',
 	"audience" text DEFAULT 'all_clients' NOT NULL,
 	"recipient_emails" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"body_html" text DEFAULT '' NOT NULL,
@@ -607,3 +611,27 @@ CREATE INDEX IF NOT EXISTS "idx_email_logs_recipient" ON "email_logs" USING btre
 CREATE INDEX IF NOT EXISTS "idx_email_logs_campaign" ON "email_logs" USING btree ("campaign_id");
 CREATE INDEX IF NOT EXISTS "idx_email_logs_sent_at" ON "email_logs" USING btree ("sent_at");
 
+CREATE TABLE IF NOT EXISTS "newsletter_subscribers" (
+	"id" text PRIMARY KEY NOT NULL,
+	"email" text NOT NULL,
+	"name" text DEFAULT '',
+	"source" text DEFAULT 'footer' NOT NULL,
+	"status" text DEFAULT 'actif' NOT NULL,
+	"subscribed_at" bigint NOT NULL,
+	"created_at" bigint,
+	"updated_at" bigint,
+	"deleted" boolean DEFAULT false
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "idx_newsletter_subscribers_email" ON "newsletter_subscribers" USING btree (LOWER("email"));
+CREATE INDEX IF NOT EXISTS "idx_newsletter_subscribers_status" ON "newsletter_subscribers" USING btree ("status", "deleted");
+
+DO $$
+BEGIN
+	ALTER TABLE "email_campaigns" ADD COLUMN IF NOT EXISTS "preheader" text DEFAULT '';
+	ALTER TABLE "email_campaigns" ADD COLUMN IF NOT EXISTS "heading" text DEFAULT '';
+	ALTER TABLE "email_campaigns" ADD COLUMN IF NOT EXISTS "banner_url" text DEFAULT '';
+	ALTER TABLE "email_campaigns" ADD COLUMN IF NOT EXISTS "campaign_type" text DEFAULT 'marketing';
+EXCEPTION
+	WHEN insufficient_privilege THEN
+		RAISE NOTICE 'ALTER TABLE email_campaigns ignoré (exécutez en tant que propriétaire de la table si nécessaire).';
+END $$;

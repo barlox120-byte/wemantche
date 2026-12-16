@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Layout } from '../components/Layout';
 import { API } from '../lib/api';
 import { prefetchImage, prefetchRoute } from '../lib/prefetch';
+import { applySeoMeta, buildBlogSchemaGraph } from '../lib/seo';
 import type { BlogPost } from '../types';
 
 export default function BlogPage() {
@@ -13,7 +14,6 @@ export default function BlogPage() {
 
   useEffect(() => {
     let active = true;
-    document.title = 'Blog & Conseils — WEMANTCHE REDACTION';
     const applyPosts = (res: { data: BlogPost[] }) => {
       if (!active) return;
       setPosts((res.data || []).filter(p => p.published && !p.is_draft && !p.deleted));
@@ -33,6 +33,23 @@ export default function BlogPage() {
 
   const cats = [...new Set(posts.map(p => p.category))];
   const visiblePosts = activeCat ? posts.filter(p => p.category === activeCat) : posts;
+
+  useEffect(() => {
+    applySeoMeta({
+      title: 'Blog & Conseils méthodologiques — WEMANTCHE REDACTION',
+      description:
+        'Guides pratiques, astuces de méthodologie et conseils d’experts pour réussir vos mémoires, thèses, rapports de stage, CV et business plans.',
+      canonicalPath: '/blog',
+      keywords: [
+        'blog rédaction mémoire',
+        'méthodologie mémoire licence master',
+        'conseils business plan',
+        'réussir rapport de stage',
+        'WEMANTCHE REDACTION'
+      ],
+      schema: buildBlogSchemaGraph(visiblePosts)
+    });
+  }, [visiblePosts]);
 
   return (
     <Layout>

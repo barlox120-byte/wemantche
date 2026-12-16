@@ -1,0 +1,46 @@
+{
+  "brand": "WEMANTCHE REDACTION",
+  "url": "https://wemantche.com",
+  "locale": "fr-BJ",
+  "currency": "XOF",
+  "location": {
+    "city": "Cotonou",
+    "region": "Littoral",
+    "country": "BJ",
+    "countryName": "Bénin"
+  },
+  "contact": {
+    "email": "contact@wemantche.com",
+    "whatsapp": "+229 01 97 00 00 00",
+    "supportHours": "Lundi au samedi, réponse sous 24h"
+  },
+  "paymentMethods": [
+    "FedaPay",
+    "MTN Mobile Money",
+    "Moov Money",
+    "Celtiis Cash",
+    "Wave",
+    "Visa",
+    "Mastercard"
+  ],
+  "guarantees": [
+    "Rédaction 100% originale sans plagiat",
+    "Livraison aux formats Word et PDF",
+    "Révision gratuite incluse sous 7 jours",
+    "Paiement sécurisé FedaPay"
+  ],
+  "metrics": {
+    "deliveredOrders": "12500+",
+    "successRate": "98%",
+    "averageRating": 4.9
+  },
+  "routes": {
+    "home": "/",
+    "catalogue": "/catalogue",
+    "customOrder": "/commande-sur-mesure",
+    "blog": "/blog",
+    "contact": "/contact",
+    "legal": "/mentions-legales",
+    "privacy": "/confidentialite"
+  }
+}

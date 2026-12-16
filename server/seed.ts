@@ -668,6 +668,7 @@ export function createSeedData(): Record<string, any[]> {
     site_visits: [],
     auth_otps: [],
     email_campaigns: [],
-    email_logs: []
+    email_logs: [],
+    newsletter_subscribers: []
   };
 }

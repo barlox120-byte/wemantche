@@ -4,6 +4,7 @@ import { Layout } from '../components/Layout';
 import { useApp } from '../context/AppContext';
 import { API, COUPONS, fmtPrice, Store } from '../lib/api';
 import { Auth } from '../lib/auth';
+import { applySeoMeta } from '../lib/seo';
 import type { Category, Product } from '../types';
 
 const PAY_METHODS = [
@@ -32,7 +33,12 @@ export default function PanierPage() {
   const [fedaConfig, setFedaConfig] = useState<{ configured: boolean; mode: 'sandbox' | 'live' } | null>(null);
 
   useEffect(() => {
-    document.title = 'Mon panier — WEMANTCHE REDACTION';
+    applySeoMeta({
+      title: 'Mon panier — WEMANTCHE REDACTION',
+      description: 'Finalisez votre commande de documents sur WEMANTCHE REDACTION via FedaPay.',
+      canonicalPath: '/panier',
+      noindex: true
+    });
     let active = true;
     Promise.all([
       API.list<Product>('products', { status: 'publié', omit: 'description,extra_info,gallery', limit: 2000 }),

@@ -45,6 +45,8 @@ export interface Category {
   promo_enabled?: boolean;
   promo_price?: number;
   active?: boolean;
+  created_at?: number;
+  updated_at?: number;
   deleted?: boolean;
 }
 
@@ -59,6 +61,8 @@ export interface DocType {
   max_pages: number;
   sort_order: number;
   active: boolean;
+  created_at?: number;
+  updated_at?: number;
   deleted?: boolean;
 }
 
@@ -224,6 +228,7 @@ export interface BlogPost {
   published: boolean;
   is_draft?: boolean;
   created_at?: number;
+  updated_at?: number;
   deleted?: boolean;
 }
 
@@ -340,6 +345,10 @@ export interface SiteVisit {
 export interface EmailCampaign {
   id: string;
   subject: string;
+  preheader?: string;
+  heading?: string;
+  banner_url?: string;
+  campaign_type?: string;
   audience: string;
   recipient_emails?: string[];
   body_html: string;
@@ -367,6 +376,18 @@ export interface EmailLogItem {
   status: string;
   error_message?: string;
   sent_at: number;
+  created_at?: number;
+  updated_at?: number;
+  deleted?: boolean;
+}
+
+export interface NewsletterSubscriber {
+  id: string;
+  email: string;
+  name?: string;
+  source: string;
+  status: string;
+  subscribed_at: number;
   created_at?: number;
   updated_at?: number;
   deleted?: boolean;

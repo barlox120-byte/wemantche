@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion, useReducedMotion } from 'motion/react';
-import { ArrowRight, FileCheck2, FileText, GraduationCap, Search, ShieldCheck, SlidersHorizontal, Sparkles, TrendingUp } from 'lucide-react';
+import { ArrowRight, ChevronDown, FileCheck2, FileText, GraduationCap, Search, ShieldCheck, SlidersHorizontal, Sparkles, TrendingUp } from 'lucide-react';
 import { Layout, ProductCard, Stars } from '../components/Layout';
 import { DocTypeShowcaseCard } from '../components/CategoryShowcaseCard';
 import { BlurText } from '../components/reactbits/BlurText';
@@ -9,6 +9,7 @@ import { Magnet } from '../components/reactbits/Magnet';
 import { SpotlightTiltCard } from '../components/reactbits/SpotlightTiltCard';
 import { API, Store } from '../lib/api';
 import { prefetchRoute } from '../lib/prefetch';
+import { applySeoMeta, buildHomeSchemaGraph, HOME_FAQS } from '../lib/seo';
 import heroStudentImg from '../assets/images/hero_wemantche_student_1796904243842.jpg';
 import heroStudentWebp from '../assets/images/hero_wemantche_student_1796904243842.webp';
 import ctaWriterImg from '../assets/images/cta_wemantche_writer_1796906242172.jpg';
@@ -36,6 +37,7 @@ export default function HomePage() {
   const [heroPhotoFailed, setHeroPhotoFailed] = useState(false);
   const [bannerPhotoFailed, setBannerPhotoFailed] = useState(false);
   const [catQuery, setCatQuery] = useState('');
+  const [openFaq, setOpenFaq] = useState<number | null>(0);
 
   const temTrackRef = useRef<HTMLDivElement>(null);
   const temPaused = useRef(false);
@@ -44,10 +46,28 @@ export default function HomePage() {
   const mobileBandPos = useRef(0);
   const mobileBandDir = useRef(1);
 
+  useEffect(() => {
+    applySeoMeta({
+      title: 'WEMANTCHE REDACTION — Mémoires, Business Plans & CV sur mesure',
+      description:
+        "Commandez vos mémoires, thèses, business plans, rapports de stage et CV sur mesure, ou téléchargez nos modèles prêts à l'emploi. Livraison Word/PDF, paiement Mobile Money.",
+      canonicalPath: '/',
+      keywords: [
+        'WEMANTCHE REDACTION',
+        'rédaction mémoire sur mesure',
+        'business plan FCFA',
+        'rapport de stage',
+        'CV professionnel',
+        'thèse doctorat',
+        'documents académiques Cotonou Bénin'
+      ],
+      schema: buildHomeSchemaGraph(docTypes, products, HOME_FAQS)
+    });
+  }, [docTypes, products]);
+
   // Load products and testimonials
   useEffect(() => {
     let active = true;
-    document.title = 'WEMANTCHE REDACTION — Documents académiques & professionnels de qualité';
 
     const applyProducts = (prodRes: { data: Product[] }) => {
       if (!active) return;
@@ -620,6 +640,43 @@ export default function HomePage() {
             </div>
           </section>
         )}
+
+        {/* FAQ AEO — RÉPONSES DIRECTES */}
+        <section className="section" id="faq-section" aria-label="Questions fréquentes" style={{ background: 'var(--bg-soft)' }}>
+          <div className="container" style={{ maxWidth: 880 }}>
+            <div className="section-head">
+              <span className="kicker">Réponses rapides</span>
+              <h2>Questions fréquentes sur nos documents</h2>
+              <p>Tarifs fixes en FCFA, délais de livraison, paiement FedaPay et garanties anti-plagiat.</p>
+            </div>
+            <div className="contact-faq-list">
+              {HOME_FAQS.map((item, idx) => {
+                const isOpen = openFaq === idx;
+                return (
+                  <div key={idx} className={`contact-faq-card ${isOpen ? 'is-open' : ''}`}>
+                    <button
+                      type="button"
+                      className="contact-faq-trigger"
+                      aria-expanded={isOpen}
+                      onClick={() => setOpenFaq(isOpen ? null : idx)}
+                    >
+                      <span className="contact-faq-index">{String(idx + 1).padStart(2, '0')}</span>
+                      <span className="contact-faq-question">{item.q}</span>
+                      <span className="contact-faq-chevron" aria-hidden="true">
+                        <ChevronDown size={18} strokeWidth={2.2} />
+                      </span>
+                    </button>
+                    <div className="contact-faq-panel">
+                      <div className="contact-faq-panel-inner">
+                        <p>{item.a}</p>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
 
         {/* CTA */}
         <section className="section cta-promo-section">

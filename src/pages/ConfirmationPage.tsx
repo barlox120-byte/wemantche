@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Layout } from '../components/Layout';
 import { useApp } from '../context/AppContext';
 import { API, fmtPrice } from '../lib/api';
+import { applySeoMeta } from '../lib/seo';
 
 type VerifyPhase = 'verifying' | 'paid' | 'pending' | 'failed' | 'error';
 
@@ -91,7 +92,12 @@ export default function ConfirmationPage() {
   }, [orderId, txId, isCustom, clearCart]);
 
   useEffect(() => {
-    document.title = 'Confirmation — WEMANTCHE REDACTION';
+    applySeoMeta({
+      title: 'Confirmation de commande — WEMANTCHE REDACTION',
+      description: 'Confirmation de votre commande et vérification du paiement WEMANTCHE REDACTION.',
+      canonicalPath: '/confirmation',
+      noindex: true
+    });
     if (needsVerify) {
       void verifyPayment();
     }

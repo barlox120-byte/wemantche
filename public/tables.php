@@ -187,7 +187,8 @@ function getSchema(): array {
             'visited_ts' => 'int', 'created_at' => 'int', 'updated_at' => 'int', 'deleted' => 'bool',
         ],
         'email_campaigns' => [
-            'id' => 'text', 'subject' => 'text', 'audience' => 'text', 'recipient_emails' => 'jsonb',
+            'id' => 'text', 'subject' => 'text', 'preheader' => 'text', 'heading' => 'text',
+            'banner_url' => 'text', 'campaign_type' => 'text', 'audience' => 'text', 'recipient_emails' => 'jsonb',
             'body_html' => 'text', 'body_text' => 'text', 'cta_label' => 'text', 'cta_url' => 'text',
             'recipients_count' => 'int', 'sent_count' => 'int', 'failed_count' => 'int',
             'status' => 'text', 'sent_by' => 'text', 'sent_at' => 'int',
@@ -197,6 +198,11 @@ function getSchema(): array {
             'id' => 'text', 'campaign_id' => 'text', 'recipient_email' => 'text', 'recipient_name' => 'text',
             'template' => 'text', 'subject' => 'text', 'status' => 'text', 'error_message' => 'text',
             'sent_at' => 'int', 'created_at' => 'int', 'updated_at' => 'int', 'deleted' => 'bool',
+        ],
+        'newsletter_subscribers' => [
+            'id' => 'text', 'email' => 'text', 'name' => 'text', 'source' => 'text',
+            'status' => 'text', 'subscribed_at' => 'int',
+            'created_at' => 'int', 'updated_at' => 'int', 'deleted' => 'bool',
         ],
     ];
 }
@@ -352,10 +358,14 @@ function ensureDocTypeConfigsTable(PDO $pdo): void {
 }
 
 function ensureEmailTables(PDO $pdo): void {
-    $pdo->exec('
-        CREATE TABLE IF NOT EXISTS "email_campaigns" (
+    $statements = [
+        'CREATE TABLE IF NOT EXISTS "email_campaigns" (
             "id" text PRIMARY KEY NOT NULL,
             "subject" text NOT NULL,
+            "preheader" text DEFAULT \'\',
+            "heading" text DEFAULT \'\',
+            "banner_url" text DEFAULT \'\',
+            "campaign_type" text DEFAULT \'marketing\',
             "audience" text DEFAULT \'all_clients\' NOT NULL,
             "recipient_emails" jsonb DEFAULT \'[]\'::jsonb NOT NULL,
             "body_html" text DEFAULT \'\' NOT NULL,
@@ -371,11 +381,9 @@ function ensureEmailTables(PDO $pdo): void {
             "created_at" bigint,
             "updated_at" bigint,
             "deleted" boolean DEFAULT false
-        )
-    ');
-    $pdo->exec('CREATE INDEX IF NOT EXISTS "idx_email_campaigns_sent_at" ON "email_campaigns" USING btree ("sent_at")');
-    $pdo->exec('
-        CREATE TABLE IF NOT EXISTS "email_logs" (
+        )',
+        'CREATE INDEX IF NOT EXISTS "idx_email_campaigns_sent_at" ON "email_campaigns" USING btree ("sent_at")',
+        'CREATE TABLE IF NOT EXISTS "email_logs" (
             "id" text PRIMARY KEY NOT NULL,
             "campaign_id" text DEFAULT \'\',
             "recipient_email" text NOT NULL,
@@ -388,11 +396,36 @@ function ensureEmailTables(PDO $pdo): void {
             "created_at" bigint,
             "updated_at" bigint,
             "deleted" boolean DEFAULT false
-        )
-    ');
-    $pdo->exec('CREATE INDEX IF NOT EXISTS "idx_email_logs_recipient" ON "email_logs" USING btree ("recipient_email")');
-    $pdo->exec('CREATE INDEX IF NOT EXISTS "idx_email_logs_campaign" ON "email_logs" USING btree ("campaign_id")');
-    $pdo->exec('CREATE INDEX IF NOT EXISTS "idx_email_logs_sent_at" ON "email_logs" USING btree ("sent_at")');
+        )',
+        'CREATE INDEX IF NOT EXISTS "idx_email_logs_recipient" ON "email_logs" USING btree ("recipient_email")',
+        'CREATE INDEX IF NOT EXISTS "idx_email_logs_campaign" ON "email_logs" USING btree ("campaign_id")',
+        'CREATE INDEX IF NOT EXISTS "idx_email_logs_sent_at" ON "email_logs" USING btree ("sent_at")',
+        'CREATE TABLE IF NOT EXISTS "newsletter_subscribers" (
+            "id" text PRIMARY KEY NOT NULL,
+            "email" text NOT NULL,
+            "name" text DEFAULT \'\',
+            "source" text DEFAULT \'footer\' NOT NULL,
+            "status" text DEFAULT \'actif\' NOT NULL,
+            "subscribed_at" bigint NOT NULL,
+            "created_at" bigint,
+            "updated_at" bigint,
+            "deleted" boolean DEFAULT false
+        )',
+        'CREATE UNIQUE INDEX IF NOT EXISTS "idx_newsletter_subscribers_email" ON "newsletter_subscribers" USING btree (LOWER("email"))',
+        'CREATE INDEX IF NOT EXISTS "idx_newsletter_subscribers_status" ON "newsletter_subscribers" USING btree ("status", "deleted")',
+        'ALTER TABLE "email_campaigns" ADD COLUMN IF NOT EXISTS "preheader" text DEFAULT \'\'',
+        'ALTER TABLE "email_campaigns" ADD COLUMN IF NOT EXISTS "heading" text DEFAULT \'\'',
+        'ALTER TABLE "email_campaigns" ADD COLUMN IF NOT EXISTS "banner_url" text DEFAULT \'\'',
+        'ALTER TABLE "email_campaigns" ADD COLUMN IF NOT EXISTS "campaign_type" text DEFAULT \'marketing\'',
+    ];
+    foreach ($statements as $sql) {
+        try {
+            $pdo->exec($sql);
+        } catch (Throwable $ignored) {
+            // Ignore SQLSTATE 42501 when PGUSER is not the table owner
+        }
+    }
+    getExistingDbColumns($pdo, 'email_campaigns', true);
 }
 
 function getExistingDbColumns(PDO $pdo, string $table, bool $refresh = false): array {
@@ -536,9 +569,19 @@ function executeWithCategorySchemaRetry(PDO $pdo, string $table, callable $op, ?
             ensureDocTypeConfigsTable($pdo);
             return $op();
         }
-        if (($table === 'email_campaigns' || $table === 'email_logs') && ($sqlState === '42P01' || $sqlState === '42703')) {
+        if (($table === 'email_campaigns' || $table === 'email_logs' || $table === 'newsletter_subscribers') && ($sqlState === '42P01' || $sqlState === '42703')) {
             ensureEmailTables($pdo);
-            return $op();
+            try {
+                return $op();
+            } catch (PDOException $retryErr) {
+                if ((string)$retryErr->getCode() === '42703' && $fallbackOp !== null) {
+                    $existing = getExistingDbColumns($pdo, $table, true);
+                    if (!empty($existing)) {
+                        return $fallbackOp($existing);
+                    }
+                }
+                throw $retryErr;
+            }
         }
         throw $e;
     }
@@ -564,6 +607,13 @@ $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
 
 try {
     $pdo = getPdo();
+    if (in_array($table, ['email_campaigns', 'email_logs', 'newsletter_subscribers'], true)) {
+        require_once __DIR__ . '/mailer_lib.php';
+        $auth = wmResolveAuthenticatedUser($pdo);
+        if ($auth === null || !in_array((string)($auth['user']['role'] ?? ''), wmAdminRoles(), true)) {
+            sendJson(403, ['error' => 'Accès réservé aux administrateurs.']);
+        }
+    }
     $nowMs = (int)round(microtime(true) * 1000);
 
     if ($method === 'GET') {

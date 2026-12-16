@@ -11,7 +11,11 @@ import {
 import { computeOrderQuote, type RequestedOrderItem } from '../src/lib/pricing.ts';
 import type { Category, Deadline, DocType, DocTypeConfigRecord, Product, SettingItem } from '../src/types.ts';
 import { Db } from './db.ts';
-import { sendCatalogOrderConfirmationEmail, sendCustomOrderConfirmationEmail } from './mailer.ts';
+import {
+  sendCatalogOrderConfirmationEmail,
+  sendCustomOrderConfirmationEmail,
+  sendNewOrderAdminEmail,
+} from './mailer.ts';
 
 type FedaPayMode = 'sandbox' | 'live';
 
@@ -139,18 +143,27 @@ async function notifyAdminOrderPaid(order: Record<string, any>, isFree = false):
 
     const nowTs = Math.floor(Date.now() / 1000);
     const itemsArr = Array.isArray(order.items) ? order.items : [];
-    const totalLabel = formatXof(Number(order.total) || 0);
+    const totalLabel = isFree ? 'Gratuit' : formatXof(Number(order.total) || 0);
+    const message = isFree
+      ? `Commande gratuite ${orderNum} validée pour ${order.customer_name} (${order.customer_email}) — ${itemsArr.length} article(s).`
+      : `Paiement FedaPay de ${totalLabel} confirmé pour ${order.customer_name} (${order.customer_email}) via ${order.payment_method || 'FedaPay'}.`;
     await Promise.allSettled([
       Db.create('notifications', {
         user_email: 'admin@wemantche.com',
         title: `Paiement confirmé — ${orderNum}`,
-        message: isFree
-          ? `Commande gratuite ${orderNum} validée pour ${order.customer_name} (${order.customer_email}) — ${itemsArr.length} article(s).`
-          : `Paiement FedaPay de ${totalLabel} confirmé pour ${order.customer_name} (${order.customer_email}) via ${order.payment_method || 'FedaPay'}.`,
+        message,
         link: '/admin',
         read: false,
         created_ts: nowTs
-      })
+      }),
+      sendNewOrderAdminEmail({
+        orderNumber: orderNum,
+        customerName: String(order.customer_name || ''),
+        customerEmail: String(order.customer_email || ''),
+        kind: 'catalog',
+        amountLabel: totalLabel,
+        summary: message,
+      }),
     ]);
   } catch {
     // Non-blocking notification
@@ -175,15 +188,24 @@ async function notifyAdminCustomOrderPaid(order: Record<string, any>): Promise<v
 
     const nowTs = Math.floor(Date.now() / 1000);
     const totalLabel = formatXof(Number(order.estimated_price) || 0);
+    const message = `${order.customer_name} (${order.customer_email}) — ${order.doc_type} (${order.pages} p.) · ${totalLabel} payé via ${order.payment_method || 'FedaPay'}.`;
     await Promise.allSettled([
       Db.create('notifications', {
         user_email: 'admin@wemantche.com',
         title: `Commande sur mesure payée — ${orderNum}`,
-        message: `${order.customer_name} (${order.customer_email}) — ${order.doc_type} (${order.pages} p.) · ${totalLabel} payé via ${order.payment_method || 'FedaPay'}.`,
+        message,
         link: '/admin',
         read: false,
         created_ts: nowTs
-      })
+      }),
+      sendNewOrderAdminEmail({
+        orderNumber: orderNum,
+        customerName: String(order.customer_name || ''),
+        customerEmail: String(order.customer_email || ''),
+        kind: 'custom',
+        amountLabel: totalLabel,
+        summary: message,
+      }),
     ]);
   } catch {
     // Non-blocking notification

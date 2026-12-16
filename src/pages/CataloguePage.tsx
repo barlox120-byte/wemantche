@@ -4,6 +4,7 @@ import { Layout, ProductCard, SkeletonCards } from '../components/Layout';
 import { useApp } from '../context/AppContext';
 import { API, fmtPrice } from '../lib/api';
 import { isCategoryPromoActive } from '../lib/pricing';
+import { applySeoMeta, buildCatalogueSchemaGraph } from '../lib/seo';
 import type { Category, Product } from '../types';
 
 const PER_PAGE = 9;
@@ -30,7 +31,6 @@ export default function CataloguePage() {
 
   useEffect(() => {
     let active = true;
-    document.title = 'Catalogue de documents — WEMANTCHE REDACTION';
     const applyProducts = (res: { data: Product[] }) => {
       if (!active) return;
       setProducts((res.data || []).filter(p => p.status === 'publié' && !p.deleted));
@@ -119,6 +119,28 @@ export default function CataloguePage() {
   const totalPages = Math.max(1, Math.ceil(filtered.length / PER_PAGE));
   const safePage = Math.min(page, totalPages);
   const pageItems = filtered.slice((safePage - 1) * PER_PAGE, safePage * PER_PAGE);
+
+  useEffect(() => {
+    const activeCatSlug = cats.length === 1 ? cats[0] : undefined;
+    const activeCat = activeCatSlug ? categories.find(c => c.slug === activeCatSlug) : undefined;
+    applySeoMeta({
+      title: activeCat
+        ? `${activeCat.name} — Catalogue WEMANTCHE REDACTION`
+        : 'Catalogue de documents — WEMANTCHE REDACTION',
+      description: activeCat?.description
+        ? `${activeCat.description} Téléchargez nos documents ${activeCat.name.toLowerCase()} en Word et PDF avec paiement sécurisé.`
+        : 'Parcourez notre catalogue de mémoires, thèses, business plans, rapports de stage et CV prêts à télécharger immédiatement en Word et PDF.',
+      canonicalPath: activeCatSlug ? `/catalogue?cat=${encodeURIComponent(activeCatSlug)}` : '/catalogue',
+      keywords: [
+        'catalogue documents académiques',
+        'modèles de mémoires',
+        'business plans prêts à télécharger',
+        'rapports de stage PDF Word',
+        ...(activeCat ? [activeCat.name] : [])
+      ],
+      schema: buildCatalogueSchemaGraph(filtered, categories, activeCatSlug)
+    });
+  }, [cats, categories, filtered]);
 
   const toggleArr = (val: string, arr: string[], setter: React.Dispatch<React.SetStateAction<string[]>>) => {
     setter(arr.includes(val) ? arr.filter(x => x !== val) : [...arr, val]);

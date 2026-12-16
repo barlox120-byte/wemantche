@@ -5,6 +5,7 @@ import { Layout } from '../components/Layout';
 import { AuthDeskIllustration } from '../components/AuthDeskIllustration';
 import { useApp } from '../context/AppContext';
 import { ADMIN_ROLES, Auth } from '../lib/auth';
+import { applySeoMeta } from '../lib/seo';
 
 type AuthView = 'login' | 'otp' | 'register' | 'forgot' | 'reset';
 
@@ -31,7 +32,8 @@ export default function ConnexionPage() {
   const [liEmail, setLiEmail] = useState('');
   const [liPassword, setLiPassword] = useState('');
 
-  // Login OTP 2FA step
+  // OTP 2FA step (login or registration)
+  const [otpPurpose, setOtpPurpose] = useState<'login' | 'register'>('login');
   const [otpChallengeId, setOtpChallengeId] = useState('');
   const [otpMaskedEmail, setOtpMaskedEmail] = useState('');
   const [otpCode, setOtpCode] = useState('');
@@ -51,7 +53,12 @@ export default function ConnexionPage() {
   const [rsPassword, setRsPassword] = useState('');
 
   useEffect(() => {
-    document.title = 'Connexion & Inscription — WEMANTCHE REDACTION';
+    applySeoMeta({
+      title: 'Connexion & Inscription — WEMANTCHE REDACTION',
+      description: 'Connectez-vous ou créez votre compte client WEMANTCHE REDACTION.',
+      canonicalPath: '/connexion',
+      noindex: true
+    });
     if (Auth.isAdmin()) {
       navigate(safeRedirect || '/admin', { replace: true });
     } else if (Auth.session()) {
@@ -78,13 +85,26 @@ export default function ConnexionPage() {
     setBusy(true);
     try {
       const challenge = await Auth.login(cleanEmail, liPassword);
-      setOtpChallengeId(challenge.challengeId);
-      setOtpMaskedEmail(challenge.maskedEmail);
-      setOtpExpiresSec(challenge.expiresInSeconds || 600);
-      setOtpCode('');
-      setResendCooldown(25);
-      setView('otp');
-      toast(`Code de vérification envoyé à ${challenge.maskedEmail}`);
+      if (challenge.otpRequired && challenge.challengeId) {
+        setOtpPurpose(challenge.purpose === 'register' ? 'register' : 'login');
+        setOtpChallengeId(challenge.challengeId);
+        setOtpMaskedEmail(challenge.maskedEmail || '');
+        setOtpExpiresSec(challenge.expiresInSeconds || 600);
+        setOtpCode('');
+        setResendCooldown(25);
+        setView('otp');
+        toast(`Code de vérification envoyé à ${challenge.maskedEmail}`);
+        return;
+      }
+      if (challenge.user) {
+        if (ADMIN_ROLES.includes(challenge.user.role)) {
+          toast('Connexion administrateur réussie ! Redirection…');
+          setTimeout(() => navigate(safeRedirect || '/admin', { replace: true }), 400);
+        } else {
+          toast(`Bon retour ${challenge.user.name} !`);
+          setTimeout(() => navigate(safeRedirect || '/espace-client', { replace: true }), 400);
+        }
+      }
     } catch (err: any) {
       toast(err.message || 'Erreur de connexion', 'error');
     } finally {
@@ -101,10 +121,17 @@ export default function ConnexionPage() {
     }
     setBusy(true);
     try {
-      const user = await Auth.verifyOtp(otpChallengeId, cleanCode);
+      const { user, purpose, welcomeEmailSent } = await Auth.verifyOtp(otpChallengeId, cleanCode);
       if (ADMIN_ROLES.includes(user.role)) {
         toast('Connexion administrateur vérifiée ! Redirection…');
         setTimeout(() => navigate(safeRedirect || '/admin', { replace: true }), 450);
+      } else if (purpose === 'register') {
+        toast(
+          welcomeEmailSent
+            ? `Inscription validée ! Email de bienvenue envoyé à ${user.email}.`
+            : `Inscription validée ! Bienvenue ${user.name}`
+        );
+        setTimeout(() => navigate(safeRedirect || '/espace-client', { replace: true }), 550);
       } else {
         toast('Connexion vérifiée ! Redirection…');
         setTimeout(() => navigate(safeRedirect || '/espace-client', { replace: true }), 450);
@@ -154,14 +181,26 @@ export default function ConnexionPage() {
         phone: rgPhone.trim(),
         password: rgPassword,
       });
-      toast(
-        res.welcomeEmailSent
-          ? `Compte créé ! Un email de bienvenue a été envoyé à ${rgEmail.trim()}.`
-          : `Compte créé ! Bienvenue ${rgName.trim()}`
-      );
-      setTimeout(() => navigate(safeRedirect || '/espace-client'), 650);
+      if (res.otpRequired && res.challengeId) {
+        setOtpPurpose('register');
+        setOtpChallengeId(res.challengeId);
+        setOtpMaskedEmail(res.maskedEmail || rgEmail.trim());
+        setOtpExpiresSec(res.expiresInSeconds || 600);
+        setOtpCode('');
+        setResendCooldown(25);
+        setView('otp');
+        toast(`Code de confirmation envoyé à ${res.maskedEmail || rgEmail.trim()}`);
+      } else {
+        toast(
+          res.welcomeEmailSent
+            ? `Compte créé ! Un email de bienvenue a été envoyé à ${rgEmail.trim()}.`
+            : `Compte créé ! Bienvenue ${rgName.trim()}`
+        );
+        setTimeout(() => navigate(safeRedirect || '/espace-client'), 650);
+      }
     } catch (err: any) {
       toast(err.message || 'Erreur lors de la création du compte', 'error');
+    } finally {
       setBusy(false);
     }
   };
@@ -210,10 +249,13 @@ export default function ConnexionPage() {
       sideSub: 'Suivez vos rédactions sur mesure, téléchargez vos fichiers et demandez vos révisions en un clic.',
     },
     otp: {
-      title: 'Vérification par email',
+      title: otpPurpose === 'register' ? 'Finalisez votre inscription' : 'Vérification par email',
       sub: `Saisissez le code à 6 chiffres envoyé à ${otpMaskedEmail || 'votre adresse email'}`,
-      sideTitle: 'Connexion protégée par code OTP',
-      sideSub: 'Un code unique à usage limité est envoyé via mail.wemantche.com pour protéger l’accès à vos documents.',
+      sideTitle: otpPurpose === 'register' ? 'Inscription protégée par code OTP' : 'Connexion protégée par code OTP',
+      sideSub:
+        otpPurpose === 'register'
+          ? 'Un code unique est envoyé via mail.wemantche.com pour confirmer votre email et activer votre compte client.'
+          : 'Un code unique à usage limité est envoyé via mail.wemantche.com pour protéger l’accès à vos documents.',
     },
     register: {
       title: 'Créer un compte',
@@ -361,7 +403,7 @@ export default function ConnexionPage() {
                     </div>
 
                     <button type="submit" className="auth-primary-btn" disabled={busy}>
-                      {busy ? 'Vérification et envoi du code OTP…' : 'Continuer'}
+                      {busy ? 'Connexion…' : 'Se connecter'}
                     </button>
                   </form>
                 )}
@@ -418,7 +460,11 @@ export default function ConnexionPage() {
 
                     <button type="submit" className="auth-primary-btn" disabled={busy || otpCode.length !== 6}>
                       <KeyRound size={16} style={{ marginRight: 6 }} />
-                      {busy ? 'Validation…' : 'Vérifier et me connecter'}
+                      {busy
+                        ? 'Validation…'
+                        : otpPurpose === 'register'
+                          ? 'Valider et activer mon compte'
+                          : 'Vérifier et me connecter'}
                     </button>
 
                     <div
@@ -435,11 +481,12 @@ export default function ConnexionPage() {
                         type="button"
                         className="auth-back-link"
                         onClick={() => {
-                          setView('login');
+                          setView(otpPurpose === 'register' ? 'register' : 'login');
                           setOtpCode('');
                         }}
                       >
-                        <ArrowLeft size={15} /> Modifier mes identifiants
+                        <ArrowLeft size={15} />{' '}
+                        {otpPurpose === 'register' ? 'Modifier mes informations' : 'Modifier mes identifiants'}
                       </button>
 
                       <button
@@ -553,7 +600,7 @@ export default function ConnexionPage() {
                     </div>
 
                     <button type="submit" className="auth-primary-btn" disabled={busy}>
-                      {busy ? 'Création…' : 'Créer mon compte'}
+                      {busy ? 'Envoi du code OTP…' : 'Créer mon compte'}
                     </button>
                   </form>
                 )}

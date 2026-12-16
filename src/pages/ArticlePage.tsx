@@ -4,6 +4,7 @@ import { Layout } from '../components/Layout';
 import { MarkdownRenderer } from '../components/MarkdownRenderer';
 import { API } from '../lib/api';
 import { estimateReadingStats, extractHeadings } from '../lib/markdown';
+import { applySeoMeta, buildArticleSchemaGraph, truncateSeoText } from '../lib/seo';
 import type { BlogPost } from '../types';
 
 export default function ArticlePage() {
@@ -21,12 +22,6 @@ export default function ArticlePage() {
       if (!active) return;
       const found = (res.data || []).find(p => p.slug === slug && p.published && !p.is_draft && !p.deleted) || null;
       setPost(found);
-      if (found) {
-        document.title = found.seo_title ? found.seo_title : `${found.title} — WEMANTCHE REDACTION`;
-        const metaDesc = document.querySelector('meta[name="description"]');
-        const desc = found.seo_description || found.excerpt || '';
-        if (metaDesc && desc) metaDesc.setAttribute('content', desc);
-      }
     };
     API.list<BlogPost>('blog_posts', slug ? { slug, limit: 50 } : { limit: 2000 }, { onRevalidate: applyPost })
       .then(applyPost)
@@ -43,6 +38,32 @@ export default function ArticlePage() {
 
   const readingStats = useMemo(() => (post ? estimateReadingStats(post.content || '') : null), [post]);
   const headings = useMemo(() => (post ? extractHeadings(post.content || '') : []), [post]);
+
+  useEffect(() => {
+    if (!loading && !post) {
+      applySeoMeta({
+        title: 'Article introuvable — WEMANTCHE REDACTION',
+        description: "Cet article n'est pas disponible sur le blog WEMANTCHE REDACTION.",
+        noindex: true
+      });
+      return;
+    }
+    if (!post) return;
+    applySeoMeta({
+      title: post.seo_title ? post.seo_title : `${post.title} — WEMANTCHE REDACTION`,
+      description: truncateSeoText(post.seo_description || post.excerpt || post.content, 158),
+      canonicalPath: `/article?slug=${encodeURIComponent(post.slug)}`,
+      ogType: 'article',
+      image: post.image_url || undefined,
+      imageAlt: post.title,
+      keywords: [post.category, ...(post.tags || [])].filter(Boolean),
+      publishedTime: post.created_at ? new Date(post.created_at).toISOString() : undefined,
+      modifiedTime: post.updated_at ? new Date(post.updated_at).toISOString() : undefined,
+      articleSection: post.category || 'Conseils',
+      articleTags: post.tags || [],
+      schema: buildArticleSchemaGraph(post, readingStats)
+    });
+  }, [loading, post, readingStats]);
 
   return (
     <Layout>

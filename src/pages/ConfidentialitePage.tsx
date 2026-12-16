@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Layout } from '../components/Layout';
 import { useApp } from '../context/AppContext';
 import { Store } from '../lib/api';
+import { applySeoMeta, buildLegalPageSchemaGraph } from '../lib/seo';
 
 interface CookiePrefs {
   analytics: boolean;
@@ -17,7 +18,17 @@ export default function ConfidentialitePage() {
   );
 
   useEffect(() => {
-    document.title = 'Politique de confidentialité — WEMANTCHE REDACTION';
+    applySeoMeta({
+      title: 'Politique de confidentialité — WEMANTCHE REDACTION',
+      description:
+        'Découvrez comment WEMANTCHE REDACTION protège vos données personnelles conformément au RGPD et à la loi béninoise sur le numérique.',
+      canonicalPath: '/confidentialite',
+      schema: buildLegalPageSchemaGraph(
+        '/confidentialite',
+        'Politique de confidentialité — WEMANTCHE REDACTION',
+        'Protection des données personnelles et gestion des cookies sur WEMANTCHE REDACTION.'
+      )
+    });
   }, []);
 
   const updatedDate = new Date().toLocaleDateString('fr-FR', {

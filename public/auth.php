@@ -110,6 +110,42 @@ function sendLoginOtpForUser(PDO $pdo, array $user, string $targetEmail): array 
     return ['otp' => $otpRow, 'mail' => $res, 'ttlSec' => 600];
 }
 
+function sendRegistrationOtpForUser(PDO $pdo, array $user, string $targetEmail): array {
+    $code = (string)random_int(100000, 999999);
+    $ttlMs = 10 * 60 * 1000;
+    $otpRow = createOtpRow(
+        $pdo,
+        (string)$user['id'],
+        $targetEmail,
+        'register',
+        hashOtpCode($code, (string)$user['id']),
+        (int)round(microtime(true) * 1000) + $ttlMs
+    );
+    $rendered = wmRenderBrandedEmail([
+        'preheader' => 'Code de confirmation d’inscription WEMANTCHE : ' . $code,
+        'heading' => 'Confirmez votre inscription avec ce code OTP',
+        'greeting' => 'Bonjour ' . (string)($user['name'] ?: 'cher utilisateur') . ',',
+        'paragraphs' => [
+            'Merci de créer votre compte sur WEMANTCHE REDACTION.',
+            'Pour vérifier votre adresse email et activer votre espace client, saisissez le code à 6 chiffres ci-dessous :',
+        ],
+        'codeBox' => [
+            'code' => $code,
+            'caption' => 'Ce code expire dans 10 minutes. Ne le partagez avec personne.',
+        ],
+        'footerNote' => 'Si vous n’êtes pas à l’origine de cette inscription, vous pouvez ignorer cet email en toute sécurité.',
+    ]);
+    $res = wmSendEmail($pdo, [
+        'to' => $targetEmail,
+        'toName' => (string)($user['name'] ?? ''),
+        'subject' => $code . ' — Confirmation d’inscription WEMANTCHE REDACTION',
+        'template' => 'otp_register',
+        'html' => $rendered['html'],
+        'text' => $rendered['text'],
+    ]);
+    return ['otp' => $otpRow, 'mail' => $res, 'ttlSec' => 600];
+}
+
 function sendPasswordResetOtpForUser(PDO $pdo, array $user, string $email): array {
     $code = (string)random_int(100000, 999999);
     $ttlMs = 15 * 60 * 1000;
@@ -208,115 +244,76 @@ try {
         if (strlen($password) < 6) {
             sendJson(400, ['error' => 'Le mot de passe doit contenir au moins 6 caractères.']);
         }
-        if (findUserByIdentifier($pdo, $email) !== null) {
+        if (!wmIsSmtpConfigured()) {
+            sendJson(503, [
+                'error' => "L'envoi du code OTP d'inscription par email nécessite la configuration de SMTP_PASSWORD sur le serveur (mail.wemantche.com).",
+                'smtpNotConfigured' => true,
+            ]);
+        }
+
+        $existing = findUserByIdentifier($pdo, $email);
+        if ($existing !== null && ($existing['status'] ?? '') !== 'en_attente_otp') {
             sendJson(409, ['error' => 'Un compte existe déjà avec cet email.']);
         }
 
-        $id = makeId('users');
         $nowMs = (int)round(microtime(true) * 1000);
         $hash = wmHashPassword($password);
         $safeName = mb_substr($name, 0, 120, 'UTF-8');
         $safePhone = mb_substr($phone, 0, 40, 'UTF-8');
 
-        $ins = $pdo->prepare('
-            INSERT INTO "users" (
-                "id", "name", "email", "phone", "password_hash", "role", "status",
-                "reset_code", "must_reset", "last_login_ts", "downloads_count", "created_at", "updated_at", "deleted"
-            ) VALUES (
-                :id, :name, :email, :phone, :password_hash, \'client\', \'actif\',
-                \'\', false, :last_login_ts, 0, :created_at, :updated_at, false
-            )
-        ');
-        $ins->execute([
-            ':id' => $id,
-            ':name' => $safeName,
-            ':email' => $email,
-            ':phone' => $safePhone,
-            ':password_hash' => $hash,
-            ':last_login_ts' => $nowMs,
-            ':created_at' => $nowMs,
-            ':updated_at' => $nowMs,
-        ]);
-
-        try {
-            $nStmt = $pdo->prepare('
-                INSERT INTO "notifications" ("id", "user_email", "title", "message", "link", "read", "created_ts", "created_at", "updated_at", "deleted")
-                VALUES (:id, \'admin@wemantche.com\', \'Nouvelle inscription\', :msg, \'/admin\', false, :ts, :c, :u, false)
+        if ($existing !== null && ($existing['status'] ?? '') === 'en_attente_otp') {
+            $id = (string)$existing['id'];
+            $upd = $pdo->prepare('
+                UPDATE "users"
+                SET "name" = :name, "phone" = :phone, "password_hash" = :ph, "must_reset" = false, "updated_at" = :ua
+                WHERE "id" = :id
             ');
-            $nStmt->execute([
-                ':id' => makeId('notifications'),
-                ':msg' => $safeName . ' (' . $email . ') vient de créer un compte client.',
-                ':ts' => time(),
-                ':c' => $nowMs,
-                ':u' => $nowMs,
+            $upd->execute([
+                ':name' => $safeName,
+                ':phone' => $safePhone,
+                ':ph' => $hash,
+                ':ua' => $nowMs,
+                ':id' => $id,
             ]);
-        } catch (Throwable $ignored) {
+            $userRow = array_merge($existing, ['name' => $safeName, 'phone' => $safePhone]);
+        } else {
+            $id = makeId('users');
+            $ins = $pdo->prepare('
+                INSERT INTO "users" (
+                    "id", "name", "email", "phone", "password_hash", "role", "status",
+                    "reset_code", "must_reset", "last_login_ts", "downloads_count", "created_at", "updated_at", "deleted"
+                ) VALUES (
+                    :id, :name, :email, :phone, :password_hash, \'client\', \'en_attente_otp\',
+                    \'\', false, :last_login_ts, 0, :created_at, :updated_at, false
+                )
+            ');
+            $ins->execute([
+                ':id' => $id,
+                ':name' => $safeName,
+                ':email' => $email,
+                ':phone' => $safePhone,
+                ':password_hash' => $hash,
+                ':last_login_ts' => $nowMs,
+                ':created_at' => $nowMs,
+                ':updated_at' => $nowMs,
+            ]);
+            $userRow = ['id' => $id, 'name' => $safeName, 'email' => $email, 'phone' => $safePhone];
         }
 
-        $appUrl = resolveSafeOrigin();
-        $welcomeRendered = wmRenderBrandedEmail([
-            'preheader' => 'Bienvenue chez WEMANTCHE REDACTION — Votre compte est prêt',
-            'heading' => 'Bienvenue sur WEMANTCHE REDACTION !',
-            'greeting' => 'Bonjour ' . $safeName . ',',
-            'paragraphs' => [
-                'Votre compte client a bien été créé. Vous pouvez dès maintenant accéder au catalogue de documents académiques et professionnels ou configurer une rédaction sur mesure.',
-                'À chaque connexion, un code de sécurité OTP vous sera envoyé sur cette adresse pour protéger votre compte.',
-            ],
-            'ctaLabel' => 'Accéder à mon espace client',
-            'ctaUrl' => $appUrl . '/espace-client',
-        ]);
-        $welcomeRes = wmSendEmail($pdo, [
-            'to' => $email,
-            'toName' => $safeName,
-            'subject' => 'Bienvenue sur WEMANTCHE REDACTION !',
-            'template' => 'welcome',
-            'html' => $welcomeRendered['html'],
-            'text' => $welcomeRendered['text'],
-        ]);
-
-        $smtpCfg = wmGetSmtpConfig();
-        $adminAlertEmail = getEnvStr('ADMIN_ALERT_EMAIL', $smtpCfg['user'] ?: 'contact@wemantche.com');
-        if (wmIsValidEmail($adminAlertEmail)) {
-            $adminRendered = wmRenderBrandedEmail([
-                'preheader' => 'Nouvelle inscription client : ' . $safeName,
-                'heading' => 'Nouvelle inscription sur la plateforme',
-                'paragraphs' => ['Un nouveau client vient de s’inscrire sur WEMANTCHE REDACTION.'],
-                'infoRows' => [
-                    ['label' => 'Nom', 'value' => $safeName],
-                    ['label' => 'Email', 'value' => $email],
-                    ['label' => 'Téléphone / WhatsApp', 'value' => $safePhone ?: 'Non renseigné'],
-                ],
-                'ctaLabel' => 'Ouvrir l’administration',
-                'ctaUrl' => $appUrl . '/admin',
-            ]);
-            wmSendEmail($pdo, [
-                'to' => $adminAlertEmail,
-                'toName' => 'Administration WEMANTCHE',
-                'subject' => 'Nouvelle inscription : ' . $safeName,
-                'template' => 'admin_notice',
-                'html' => $adminRendered['html'],
-                'text' => $adminRendered['text'],
+        $sent = sendRegistrationOtpForUser($pdo, $userRow, $email);
+        if (empty($sent['mail']['sent'])) {
+            $pdo->prepare('UPDATE "auth_otps" SET "consumed" = true WHERE "id" = :id')->execute([':id' => $sent['otp']['id']]);
+            sendJson(502, [
+                'error' => $sent['mail']['error'] ?? "Impossible d'envoyer le code OTP d'inscription par email via mail.wemantche.com.",
             ]);
         }
-
-        $userRow = [
-            'id' => $id,
-            'name' => $safeName,
-            'email' => $email,
-            'phone' => $safePhone,
-            'role' => 'client',
-            'status' => 'actif',
-            'last_login_ts' => $nowMs,
-            'downloads_count' => 0,
-            'has_password' => true,
-        ];
-        $token = wmSignAuthToken($userRow);
-        wmSetAuthCookie($token);
 
         sendJson(201, [
-            'user' => $userRow,
-            'token' => $token,
-            'welcomeEmailSent' => !empty($welcomeRes['sent']),
+            'otpRequired' => true,
+            'purpose' => 'register',
+            'challengeId' => $sent['otp']['id'],
+            'maskedEmail' => wmMaskEmail($email),
+            'expiresInSeconds' => $sent['ttlSec'],
         ]);
     }
 
@@ -333,6 +330,9 @@ try {
         $user = findUserByIdentifier($pdo, $identifier);
         if ($user === null) {
             sendJson(401, ['error' => 'Aucun compte trouvé avec cet identifiant.']);
+        }
+        if (($user['status'] ?? '') === 'en_attente_otp') {
+            sendJson(403, ['error' => "Votre inscription n'est pas encore vérifiée par code OTP. Passez par l'onglet Inscription pour recevoir un nouveau code."]);
         }
         if (($user['status'] ?? '') === 'suspendu') {
             sendJson(403, ['error' => 'Ce compte est suspendu. Contactez le support.']);
@@ -372,31 +372,20 @@ try {
             }
         }
 
-        if (!wmIsSmtpConfigured()) {
-            sendJson(503, [
-                'error' => "L'envoi du code OTP par email nécessite la configuration de SMTP_PASS sur le serveur (mail.wemantche.com).",
-                'smtpNotConfigured' => true,
-            ]);
+        $nowMs = (int)round(microtime(true) * 1000);
+        try {
+            $pdo->prepare('UPDATE "users" SET "last_login_ts" = :ts, "updated_at" = :u WHERE "id" = :id')
+                ->execute([':ts' => $nowMs, ':u' => $nowMs, ':id' => $user['id']]);
+        } catch (Throwable $ignored) {
         }
-
-        $targetEmail = resolveOtpDeliveryEmail($user);
-        if ($targetEmail === '') {
-            sendJson(400, ['error' => 'Aucune adresse email valide associée à ce compte pour recevoir le code OTP.']);
-        }
-
-        $sent = sendLoginOtpForUser($pdo, $user, $targetEmail);
-        if (empty($sent['mail']['sent'])) {
-            $pdo->prepare('UPDATE "auth_otps" SET "consumed" = true WHERE "id" = :id')->execute([':id' => $sent['otp']['id']]);
-            sendJson(502, [
-                'error' => "Impossible d'envoyer le code OTP par email via mail.wemantche.com. Vérifiez les paramètres SMTP du serveur.",
-            ]);
-        }
+        $user['last_login_ts'] = $nowMs;
+        $token = wmSignAuthToken($user);
+        wmSetAuthCookie($token);
 
         sendJson(200, [
-            'otpRequired' => true,
-            'challengeId' => $sent['otp']['id'],
-            'maskedEmail' => wmMaskEmail($targetEmail),
-            'expiresInSeconds' => $sent['ttlSec'],
+            'otpRequired' => false,
+            'user' => wmSanitizeUser($user),
+            'token' => $token,
         ]);
     }
 
@@ -413,11 +402,12 @@ try {
         $stmt->execute([':id' => $challengeId]);
         $otp = $stmt->fetch();
 
-        if (!$otp || ($otp['purpose'] ?? '') !== 'login') {
+        $otpPurpose = (string)($otp['purpose'] ?? '');
+        if (!$otp || ($otpPurpose !== 'login' && $otpPurpose !== 'register')) {
             sendJson(400, ['error' => 'Session de vérification introuvable ou invalide.']);
         }
         if (!empty($otp['consumed']) && $otp['consumed'] !== 'f') {
-            sendJson(400, ['error' => 'Ce code a déjà été utilisé. Reconnectez-vous.']);
+            sendJson(400, ['error' => 'Ce code a déjà été utilisé. Demandez un nouveau code.']);
         }
         $nowMs = (int)round(microtime(true) * 1000);
         if ($nowMs > (int)($otp['expires_at'] ?? 0)) {
@@ -427,7 +417,7 @@ try {
         $attempts = (int)($otp['attempts'] ?? 0);
         if ($attempts >= 5) {
             $pdo->prepare('UPDATE "auth_otps" SET "consumed" = true WHERE "id" = :id')->execute([':id' => $otp['id']]);
-            sendJson(429, ['error' => 'Trop de tentatives erronées. Reconnectez-vous.']);
+            sendJson(429, ['error' => 'Trop de tentatives erronées. Recommencez.']);
         }
 
         if (!verifyOtpCodeHash($code, (string)$otp['user_id'], (string)$otp['code_hash'])) {
@@ -443,7 +433,7 @@ try {
             sendJson(401, [
                 'error' => $remaining > 0
                     ? sprintf('Code OTP incorrect (%d tentative(s) restante(s)).', $remaining)
-                    : 'Trop de tentatives erronées. Reconnectez-vous.',
+                    : 'Trop de tentatives erronées. Recommencez.',
             ]);
         }
 
@@ -459,10 +449,89 @@ try {
         if (($user['status'] ?? '') === 'suspendu' || ($user['status'] ?? '') === 'désactivé') {
             sendJson(403, ['error' => 'Ce compte est bloqué. Contactez le support.']);
         }
+        if ($otpPurpose === 'login' && ($user['status'] ?? '') === 'en_attente_otp') {
+            sendJson(403, ['error' => 'Veuillez finaliser votre inscription avant de vous connecter.']);
+        }
 
-        $pdo->prepare('UPDATE "users" SET "last_login_ts" = :ts, "updated_at" = :u WHERE "id" = :id')
-            ->execute([':ts' => $nowMs, ':u' => $nowMs, ':id' => $user['id']]);
-        $user['last_login_ts'] = $nowMs;
+        $welcomeEmailSent = false;
+        if ($otpPurpose === 'register') {
+            $wasPending = ($user['status'] ?? '') === 'en_attente_otp';
+            $pdo->prepare('UPDATE "users" SET "status" = \'actif\', "last_login_ts" = :ts, "updated_at" = :u WHERE "id" = :id')
+                ->execute([':ts' => $nowMs, ':u' => $nowMs, ':id' => $user['id']]);
+            $user['status'] = 'actif';
+            $user['last_login_ts'] = $nowMs;
+
+            if ($wasPending) {
+                $safeName = (string)($user['name'] ?? '');
+                $email = (string)($user['email'] ?? '');
+                $safePhone = (string)($user['phone'] ?? '');
+                try {
+                    $nStmt = $pdo->prepare('
+                        INSERT INTO "notifications" ("id", "user_email", "title", "message", "link", "read", "created_ts", "created_at", "updated_at", "deleted")
+                        VALUES (:id, \'admin@wemantche.com\', \'Nouvelle inscription\', :msg, \'/admin\', false, :ts, :c, :u, false)
+                    ');
+                    $nStmt->execute([
+                        ':id' => makeId('notifications'),
+                        ':msg' => $safeName . ' (' . $email . ') vient de confirmer son inscription par OTP.',
+                        ':ts' => time(),
+                        ':c' => $nowMs,
+                        ':u' => $nowMs,
+                    ]);
+                } catch (Throwable $ignored) {
+                }
+
+                $appUrl = resolveSafeOrigin();
+                $welcomeRendered = wmRenderBrandedEmail([
+                    'preheader' => 'Bienvenue chez WEMANTCHE REDACTION — Votre compte est prêt',
+                    'heading' => 'Bienvenue sur WEMANTCHE REDACTION !',
+                    'greeting' => 'Bonjour ' . $safeName . ',',
+                    'paragraphs' => [
+                        'Votre compte client a bien été vérifié et activé. Vous pouvez dès maintenant accéder au catalogue de documents académiques et professionnels ou configurer une rédaction sur mesure.',
+                        'Vous pouvez désormais vous connecter à tout moment avec votre adresse email et votre mot de passe.',
+                    ],
+                    'ctaLabel' => 'Accéder à mon espace client',
+                    'ctaUrl' => $appUrl . '/espace-client',
+                ]);
+                $welcomeRes = wmSendEmail($pdo, [
+                    'to' => $email,
+                    'toName' => $safeName,
+                    'subject' => 'Bienvenue sur WEMANTCHE REDACTION !',
+                    'template' => 'welcome',
+                    'html' => $welcomeRendered['html'],
+                    'text' => $welcomeRendered['text'],
+                ]);
+                $welcomeEmailSent = !empty($welcomeRes['sent']);
+
+                $smtpCfg = wmGetSmtpConfig();
+                $adminAlertEmail = getEnvStr('ADMIN_ALERT_EMAIL', $smtpCfg['user'] ?: 'contact@wemantche.com');
+                if (wmIsValidEmail($adminAlertEmail)) {
+                    $adminRendered = wmRenderBrandedEmail([
+                        'preheader' => 'Nouvelle inscription client : ' . $safeName,
+                        'heading' => 'Nouvelle inscription sur la plateforme',
+                        'paragraphs' => ['Un nouveau client vient de confirmer son inscription sur WEMANTCHE REDACTION.'],
+                        'infoRows' => [
+                            ['label' => 'Nom', 'value' => $safeName],
+                            ['label' => 'Email', 'value' => $email],
+                            ['label' => 'Téléphone / WhatsApp', 'value' => $safePhone ?: 'Non renseigné'],
+                        ],
+                        'ctaLabel' => 'Ouvrir l’administration',
+                        'ctaUrl' => $appUrl . '/admin',
+                    ]);
+                    wmSendEmail($pdo, [
+                        'to' => $adminAlertEmail,
+                        'toName' => 'Administration WEMANTCHE',
+                        'subject' => 'Nouvelle inscription : ' . $safeName,
+                        'template' => 'admin_notice',
+                        'html' => $adminRendered['html'],
+                        'text' => $adminRendered['text'],
+                    ]);
+                }
+            }
+        } else {
+            $pdo->prepare('UPDATE "users" SET "last_login_ts" = :ts, "updated_at" = :u WHERE "id" = :id')
+                ->execute([':ts' => $nowMs, ':u' => $nowMs, ':id' => $user['id']]);
+            $user['last_login_ts'] = $nowMs;
+        }
 
         $token = wmSignAuthToken($user);
         wmSetAuthCookie($token);
@@ -470,6 +539,8 @@ try {
         sendJson(200, [
             'user' => wmSanitizeUser($user),
             'token' => $token,
+            'purpose' => $otpPurpose,
+            'welcomeEmailSent' => $welcomeEmailSent,
         ]);
     }
 
@@ -477,14 +548,15 @@ try {
         $body = readJsonBody();
         $challengeId = trim((string)($body['challengeId'] ?? ''));
         if ($challengeId === '') {
-            sendJson(400, ['error' => 'Référence de connexion manquante.']);
+            sendJson(400, ['error' => 'Référence de vérification manquante.']);
         }
 
         $stmt = $pdo->prepare('SELECT * FROM "auth_otps" WHERE "id" = :id LIMIT 1');
         $stmt->execute([':id' => $challengeId]);
         $prev = $stmt->fetch();
-        if (!$prev || ($prev['purpose'] ?? '') !== 'login') {
-            sendJson(400, ['error' => 'Demande expirée. Reconnectez-vous.']);
+        $prevPurpose = (string)($prev['purpose'] ?? '');
+        if (!$prev || ($prevPurpose !== 'login' && $prevPurpose !== 'register')) {
+            sendJson(400, ['error' => 'Demande expirée. Recommencez.']);
         }
         $nowMs = (int)round(microtime(true) * 1000);
         if ($nowMs - (int)($prev['created_at'] ?? 0) < 25000) {
@@ -501,12 +573,16 @@ try {
             sendJson(403, ['error' => 'Compte indisponible.']);
         }
 
-        $targetEmail = resolveOtpDeliveryEmail($user);
+        $targetEmail = $prevPurpose === 'register'
+            ? trim((string)($user['email'] ?? ''))
+            : resolveOtpDeliveryEmail($user);
         if ($targetEmail === '') {
             sendJson(400, ['error' => 'Adresse email introuvable pour ce compte.']);
         }
 
-        $sent = sendLoginOtpForUser($pdo, $user, $targetEmail);
+        $sent = $prevPurpose === 'register'
+            ? sendRegistrationOtpForUser($pdo, $user, $targetEmail)
+            : sendLoginOtpForUser($pdo, $user, $targetEmail);
         if (empty($sent['mail']['sent'])) {
             $pdo->prepare('UPDATE "auth_otps" SET "consumed" = true WHERE "id" = :id')->execute([':id' => $sent['otp']['id']]);
             sendJson(502, ['error' => 'Échec de renvoi du code OTP par email.']);
@@ -514,6 +590,7 @@ try {
 
         sendJson(200, [
             'challengeId' => $sent['otp']['id'],
+            'purpose' => $prevPurpose,
             'maskedEmail' => wmMaskEmail($targetEmail),
             'expiresInSeconds' => $sent['ttlSec'],
         ]);
@@ -567,11 +644,11 @@ try {
             sendJson(400, ['error' => 'Adresse email invalide.']);
         }
         if (!wmIsSmtpConfigured()) {
-            sendJson(503, ['error' => "L'envoi du code de réinitialisation nécessite SMTP_PASS dans la configuration serveur."]);
+            sendJson(503, ['error' => "L'envoi du code de réinitialisation nécessite SMTP_PASSWORD dans la configuration serveur."]);
         }
 
         $user = findUserByIdentifier($pdo, $email);
-        if ($user && ($user['status'] ?? '') !== 'suspendu' && ($user['status'] ?? '') !== 'désactivé') {
+        if ($user && ($user['status'] ?? '') !== 'suspendu' && ($user['status'] ?? '') !== 'désactivé' && ($user['status'] ?? '') !== 'en_attente_otp') {
             sendPasswordResetOtpForUser($pdo, $user, $email);
         }
 
@@ -679,7 +756,7 @@ try {
                 sendJson(400, ['error' => 'Cet utilisateur ne possède pas une adresse email valide.']);
             }
             if (!wmIsSmtpConfigured()) {
-                sendJson(503, ['error' => 'Configuration SMTP (SMTP_PASS) manquante sur le serveur.']);
+                sendJson(503, ['error' => 'Configuration SMTP (SMTP_PASSWORD) manquante sur le serveur.']);
             }
             $res = sendPasswordResetOtpForUser($pdo, $targetUser, $targetEmail);
             if (empty($res['mail']['sent'])) {

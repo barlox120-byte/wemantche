@@ -1,6 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ADMIN_ROLES, Auth } from '../../lib/auth';
-import type { CustomOrder, EmailCampaign, EmailLogItem, Order, User } from '../../types';
+import {
+  AUDIENCE_OPTIONS,
+  CAMPAIGN_PRESETS,
+  CAMPAIGN_TYPE_OPTIONS,
+  interpolateCampaignTokens,
+  isValidCampaignEmail,
+  parseEmailInputList,
+  sanitizeCampaignUrl,
+  type CampaignAudienceType,
+  type CampaignTypeKey,
+} from '../../lib/campaignEmail';
+import type { CustomOrder, EmailCampaign, EmailLogItem, NewsletterSubscriber, Order, User } from '../../types';
 
 interface SmtpStatus {
   configured: boolean;
@@ -13,71 +24,6 @@ interface SmtpStatus {
   imapHost: string;
   imapPort: number;
   pop3Port: number;
-}
-
-type AudienceType =
-  | 'all_clients'
-  | 'catalog_buyers'
-  | 'custom_buyers'
-  | 'prospects'
-  | 'admins'
-  | 'custom_list';
-
-const AUDIENCE_OPTIONS: Array<{ value: AudienceType; label: string; desc: string }> = [
-  { value: 'all_clients', label: 'Tous les clients & acheteurs', desc: 'Comptes clients actifs + acheteurs catalogue & sur mesure' },
-  { value: 'catalog_buyers', label: 'Acheteurs catalogue', desc: 'Clients ayant au moins une commande catalogue payée' },
-  { value: 'custom_buyers', label: 'Clients sur mesure', desc: 'Clients ayant déposé une demande de rédaction sur mesure' },
-  { value: 'prospects', label: 'Inscrits sans commande', desc: 'Comptes clients actifs n’ayant pas encore commandé' },
-  { value: 'admins', label: 'Équipe d’administration', desc: 'Administrateurs, rédacteurs et modérateurs' },
-  { value: 'custom_list', label: 'Liste personnalisée uniquement', desc: 'Uniquement les adresses saisies ci-dessous' },
-];
-
-const CAMPAIGN_PRESETS: Array<{
-  label: string;
-  subject: string;
-  bodyText: string;
-  ctaLabel: string;
-  ctaUrl: string;
-}> = [
-  {
-    label: 'Promo Catalogue',
-    subject: 'Offre spéciale sur nos modèles de documents WEMANTCHE',
-    bodyText:
-      "Profitez d'une sélection de mémoires, rapports de stage et business plans prêts à l'emploi sur notre boutique.\n\nUtilisez le code WELCOME10 lors de votre prochaine commande pour bénéficier de 10% de réduction.",
-    ctaLabel: 'Découvrir le catalogue',
-    ctaUrl: '/catalogue',
-  },
-  {
-    label: 'Rédaction Sur Mesure',
-    subject: 'Confiez-nous la rédaction de votre mémoire ou dossier professionnel',
-    bodyText:
-      'Vous préparez un mémoire, un rapport de stage ou un business plan ? Notre équipe vous accompagne de la problématique jusqu’à la mise en forme finale.\n\nEstimez votre tarif en ligne en moins de 2 minutes via notre configurateur.',
-    ctaLabel: 'Configurer ma commande',
-    ctaUrl: '/commande-sur-mesure',
-  },
-  {
-    label: 'Nouvel Article / Conseils',
-    subject: 'Nouveaux conseils méthodologiques sur le blog WEMANTCHE',
-    bodyText:
-      'Découvrez nos derniers guides pratiques pour structurer vos travaux académiques, réussir vos soutenances et convaincre vos jurys ou investisseurs.',
-    ctaLabel: 'Lire les articles',
-    ctaUrl: '/blog',
-  },
-];
-
-function isValidEmail(email: string): boolean {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
-}
-
-function parseCustomEmailList(raw: string): string[] {
-  return Array.from(
-    new Set(
-      String(raw || '')
-        .split(/[\s,;]+/)
-        .map(s => s.trim().toLowerCase())
-        .filter(isValidEmail)
-    )
-  );
 }
 
 export function AdminEmailsPanel({
@@ -95,24 +41,40 @@ export function AdminEmailsPanel({
   const [smtp, setSmtp] = useState<SmtpStatus | null>(null);
   const [campaigns, setCampaigns] = useState<EmailCampaign[]>([]);
   const [logs, setLogs] = useState<EmailLogItem[]>([]);
+  const [subscribers, setSubscribers] = useState<NewsletterSubscriber[]>([]);
 
   // Test email state
   const [testEmail, setTestEmail] = useState(() => Auth.session()?.email || 'contact@wemantche.com');
   const [testingSmtp, setTestingSmtp] = useState(false);
+  const [testingCampaign, setTestingCampaign] = useState(false);
 
   // Campaign composer state
-  const [audience, setAudience] = useState<AudienceType>('all_clients');
+  const [editingDraftId, setEditingDraftId] = useState<string | null>(null);
+  const [campaignType, setCampaignType] = useState<CampaignTypeKey>('marketing');
+  const [audience, setAudience] = useState<CampaignAudienceType>('everyone');
   const [customEmailsRaw, setCustomEmailsRaw] = useState('');
+  const [excludeEmailsRaw, setExcludeEmailsRaw] = useState('');
   const [subject, setSubject] = useState('');
+  const [preheader, setPreheader] = useState('');
+  const [heading, setHeading] = useState('');
+  const [bannerUrl, setBannerUrl] = useState('');
   const [bodyText, setBodyText] = useState('');
   const [ctaLabel, setCtaLabel] = useState('');
   const [ctaUrl, setCtaUrl] = useState('');
+  const [showAdvancedFields, setShowAdvancedFields] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
+  const [savingDraft, setSavingDraft] = useState(false);
   const [sendingCampaign, setSendingCampaign] = useState(false);
 
-  // History tabs & filter
-  const [historyTab, setHistoryTab] = useState<'campaigns' | 'logs'>('campaigns');
+  // History tabs & filters
+  const [historyTab, setHistoryTab] = useState<'campaigns' | 'subscribers' | 'logs'>('campaigns');
+  const [campaignStatusFilter, setCampaignStatusFilter] = useState<string>('all');
   const [logFilter, setLogFilter] = useState<string>('all');
+
+  // Subscriber admin state
+  const [newSubEmail, setNewSubEmail] = useState('');
+  const [newSubName, setNewSubName] = useState('');
+  const [subBusy, setSubBusy] = useState(false);
 
   const fetchMailStatus = useCallback(async () => {
     setLoading(true);
@@ -132,6 +94,7 @@ export function AdminEmailsPanel({
       setSmtp(json.smtp || null);
       setCampaigns(Array.isArray(json.campaigns) ? json.campaigns : []);
       setLogs(Array.isArray(json.logs) ? json.logs : []);
+      setSubscribers(Array.isArray(json.subscribers) ? json.subscribers : []);
     } catch (err: any) {
       toast(err?.message || 'Impossible de charger la configuration email.', 'error');
     } finally {
@@ -143,13 +106,19 @@ export function AdminEmailsPanel({
     void fetchMailStatus();
   }, [fetchMailStatus]);
 
-  const parsedCustomEmails = useMemo(() => parseCustomEmailList(customEmailsRaw), [customEmailsRaw]);
+  const parsedCustomEmails = useMemo(() => parseEmailInputList(customEmailsRaw), [customEmailsRaw]);
+  const parsedExcludeEmails = useMemo(() => parseEmailInputList(excludeEmailsRaw), [excludeEmailsRaw]);
+  const activeSubscribers = useMemo(
+    () => subscribers.filter(s => !s.deleted && s.status === 'actif'),
+    [subscribers]
+  );
 
   const estimatedRecipients = useMemo(() => {
+    const excluded = new Set(parsedExcludeEmails);
     const set = new Set<string>();
     const add = (email?: string) => {
       const clean = String(email || '').trim().toLowerCase();
-      if (isValidEmail(clean)) set.add(clean);
+      if (isValidCampaignEmail(clean) && !excluded.has(clean)) set.add(clean);
     };
 
     const buyerSet = new Set<string>();
@@ -165,7 +134,7 @@ export function AdminEmailsPanel({
       }
     }
 
-    if (audience === 'all_clients') {
+    if (audience === 'everyone') {
       for (const u of users) {
         if (!u.deleted && u.status !== 'suspendu' && u.status !== 'désactivé' && !ADMIN_ROLES.includes(u.role)) {
           add(u.email);
@@ -173,6 +142,17 @@ export function AdminEmailsPanel({
       }
       for (const o of orders) if (!o.deleted) add(o.customer_email);
       for (const co of customOrders) if (!co.deleted) add(co.customer_email);
+      for (const s of activeSubscribers) add(s.email);
+    } else if (audience === 'all_clients') {
+      for (const u of users) {
+        if (!u.deleted && u.status !== 'suspendu' && u.status !== 'désactivé' && !ADMIN_ROLES.includes(u.role)) {
+          add(u.email);
+        }
+      }
+      for (const o of orders) if (!o.deleted) add(o.customer_email);
+      for (const co of customOrders) if (!co.deleted) add(co.customer_email);
+    } else if (audience === 'newsletter') {
+      for (const s of activeSubscribers) add(s.email);
     } else if (audience === 'catalog_buyers') {
       for (const o of orders) if (!o.deleted && o.status === 'payée') add(o.customer_email);
     } else if (audience === 'custom_buyers') {
@@ -192,11 +172,51 @@ export function AdminEmailsPanel({
 
     for (const ce of parsedCustomEmails) add(ce);
     return Array.from(set);
-  }, [audience, users, orders, customOrders, parsedCustomEmails]);
+  }, [audience, users, orders, customOrders, activeSubscribers, parsedCustomEmails, parsedExcludeEmails]);
+
+  const resetComposer = () => {
+    setEditingDraftId(null);
+    setSubject('');
+    setPreheader('');
+    setHeading('');
+    setBannerUrl('');
+    setBodyText('');
+    setCtaLabel('');
+    setCtaUrl('');
+    setCustomEmailsRaw('');
+    setExcludeEmailsRaw('');
+    setShowPreview(false);
+  };
+
+  const loadCampaignIntoComposer = (c: EmailCampaign, asDraftEdit: boolean) => {
+    setEditingDraftId(asDraftEdit && c.status === 'brouillon' ? c.id : null);
+    setCampaignType((c.campaign_type as CampaignTypeKey) || 'marketing');
+    setAudience((c.audience as CampaignAudienceType) || 'everyone');
+    setSubject(c.subject || '');
+    setPreheader(c.preheader || '');
+    setHeading(c.heading || '');
+    setBannerUrl(c.banner_url || '');
+    setBodyText(c.body_text || '');
+    setCtaLabel(c.cta_label || '');
+    setCtaUrl(c.cta_url || '');
+    if (c.audience === 'custom_list' && Array.isArray(c.recipient_emails)) {
+      setCustomEmailsRaw(c.recipient_emails.join(', '));
+    } else {
+      setCustomEmailsRaw('');
+    }
+    if (c.preheader || c.heading || c.banner_url) {
+      setShowAdvancedFields(true);
+    }
+    setShowPreview(true);
+    toast(
+      asDraftEdit ? 'Brouillon chargé dans l’éditeur.' : 'Campagne dupliquée dans l’éditeur.',
+      'info'
+    );
+  };
 
   const handleTestSmtp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isValidEmail(testEmail)) {
+    if (!isValidCampaignEmail(testEmail)) {
       toast('Adresse email de test invalide.', 'error');
       return;
     }
@@ -224,6 +244,90 @@ export function AdminEmailsPanel({
     }
   };
 
+  const handleTestCampaign = async () => {
+    if (!isValidCampaignEmail(testEmail)) {
+      toast('Saisissez une adresse email valide dans le champ de test ci-dessus.', 'error');
+      return;
+    }
+    if (!subject.trim() || !bodyText.trim()) {
+      toast('Renseignez l’objet et le message avant d’envoyer un aperçu test.', 'error');
+      return;
+    }
+    setTestingCampaign(true);
+    try {
+      if (!Auth.getToken()) await Auth.restoreSession();
+      const res = await fetch('/api/mail/test-campaign', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'fetch',
+          ...Auth.getAuthHeaders(),
+        },
+        body: JSON.stringify({
+          targetEmail: testEmail.trim(),
+          subject: subject.trim(),
+          preheader: preheader.trim(),
+          heading: heading.trim(),
+          bannerUrl: bannerUrl.trim(),
+          bodyText: bodyText.trim(),
+          ctaLabel: ctaLabel.trim(),
+          ctaUrl: ctaUrl.trim(),
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.error || 'Échec de l’envoi du test.');
+      toast(`Aperçu [TEST] envoyé à ${testEmail.trim()} !`);
+      void fetchMailStatus();
+    } catch (err: any) {
+      toast(err?.message || 'Erreur lors de l’envoi de l’aperçu test.', 'error');
+    } finally {
+      setTestingCampaign(false);
+    }
+  };
+
+  const handleSaveDraft = async () => {
+    if (!subject.trim()) {
+      toast('Renseignez au moins l’objet pour enregistrer le brouillon.', 'error');
+      return;
+    }
+    setSavingDraft(true);
+    try {
+      if (!Auth.getToken()) await Auth.restoreSession();
+      const res = await fetch('/api/mail/save-draft', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'fetch',
+          ...Auth.getAuthHeaders(),
+        },
+        body: JSON.stringify({
+          draftId: editingDraftId || undefined,
+          campaignType,
+          audience,
+          customEmails: parsedCustomEmails,
+          subject: subject.trim(),
+          preheader: preheader.trim(),
+          heading: heading.trim(),
+          bannerUrl: bannerUrl.trim(),
+          bodyText: bodyText.trim(),
+          ctaLabel: ctaLabel.trim(),
+          ctaUrl: ctaUrl.trim(),
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.error || 'Échec de l’enregistrement du brouillon.');
+      if (json?.campaign?.id) setEditingDraftId(json.campaign.id);
+      toast(editingDraftId ? 'Brouillon mis à jour.' : 'Brouillon enregistré !');
+      await fetchMailStatus();
+    } catch (err: any) {
+      toast(err?.message || 'Erreur lors de la sauvegarde du brouillon.', 'error');
+    } finally {
+      setSavingDraft(false);
+    }
+  };
+
   const handleSendCampaign = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!subject.trim() || !bodyText.trim()) {
@@ -246,9 +350,15 @@ export function AdminEmailsPanel({
           ...Auth.getAuthHeaders(),
         },
         body: JSON.stringify({
+          draftId: editingDraftId || undefined,
+          campaignType,
           audience,
           customEmails: parsedCustomEmails,
+          excludeEmails: parsedExcludeEmails,
           subject: subject.trim(),
+          preheader: preheader.trim(),
+          heading: heading.trim(),
+          bannerUrl: bannerUrl.trim(),
           bodyText: bodyText.trim(),
           ctaLabel: ctaLabel.trim(),
           ctaUrl: ctaUrl.trim(),
@@ -259,12 +369,7 @@ export function AdminEmailsPanel({
       toast(
         `Campagne envoyée : ${json.sentCount ?? 0}/${json.totalRecipients ?? estimatedRecipients.length} email(s) délivré(s).`
       );
-      setSubject('');
-      setBodyText('');
-      setCtaLabel('');
-      setCtaUrl('');
-      setCustomEmailsRaw('');
-      setShowPreview(false);
+      resetComposer();
       await fetchMailStatus();
     } catch (err: any) {
       toast(err?.message || 'Erreur lors de l’envoi de la campagne.', 'error');
@@ -272,6 +377,70 @@ export function AdminEmailsPanel({
       setSendingCampaign(false);
     }
   };
+
+  const handleDeleteCampaign = async (id: string) => {
+    try {
+      if (!Auth.getToken()) await Auth.restoreSession();
+      const res = await fetch('/api/mail/delete-campaign', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'fetch',
+          ...Auth.getAuthHeaders(),
+        },
+        body: JSON.stringify({ id }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.error || 'Impossible de supprimer la campagne.');
+      if (editingDraftId === id) resetComposer();
+      toast('Campagne supprimée.');
+      await fetchMailStatus();
+    } catch (err: any) {
+      toast(err?.message || 'Erreur lors de la suppression.', 'error');
+    }
+  };
+
+  const handleSubscriberAction = async (
+    action: 'add' | 'toggle' | 'delete',
+    payload: { id?: string; email?: string; name?: string }
+  ) => {
+    setSubBusy(true);
+    try {
+      if (!Auth.getToken()) await Auth.restoreSession();
+      const res = await fetch('/api/mail/subscriber', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'fetch',
+          ...Auth.getAuthHeaders(),
+        },
+        body: JSON.stringify({ action, ...payload }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.error || 'Opération impossible.');
+      if (action === 'add') {
+        setNewSubEmail('');
+        setNewSubName('');
+        toast('Abonné ajouté à la newsletter.');
+      } else if (action === 'toggle') {
+        toast('Statut de l’abonné mis à jour.');
+      } else {
+        toast('Abonné retiré.');
+      }
+      await fetchMailStatus();
+    } catch (err: any) {
+      toast(err?.message || 'Erreur lors de la gestion de l’abonné.', 'error');
+    } finally {
+      setSubBusy(false);
+    }
+  };
+
+  const filteredCampaigns = useMemo(() => {
+    if (campaignStatusFilter === 'all') return campaigns;
+    return campaigns.filter(c => c.status === campaignStatusFilter);
+  }, [campaigns, campaignStatusFilter]);
 
   const filteredLogs = useMemo(() => {
     if (logFilter === 'all') return logs;
@@ -283,7 +452,7 @@ export function AdminEmailsPanel({
       );
     }
     if (logFilter === 'welcome') return logs.filter(l => l.template === 'welcome' || l.template === 'admin_notice');
-    if (logFilter === 'campaign') return logs.filter(l => l.template === 'campaign');
+    if (logFilter === 'campaign') return logs.filter(l => l.template === 'campaign' || l.template === 'campaign_test');
     return logs;
   }, [logs, logFilter]);
 
@@ -298,14 +467,21 @@ export function AdminEmailsPanel({
         })
       : '—';
 
+  const sampleRecipient = { name: Auth.session()?.name || 'Koffi Mensah', email: testEmail || 'client@exemple.com' };
+  const previewHeading = interpolateCampaignTokens(heading.trim() || subject.trim(), sampleRecipient);
+  const previewSafeBanner = sanitizeCampaignUrl(bannerUrl.trim(), '');
   const previewParagraphs = useMemo(
     () =>
-      bodyText
+      interpolateCampaignTokens(bodyText, sampleRecipient)
         .split(/\n{2,}/)
         .map(p => p.trim())
         .filter(Boolean),
-    [bodyText]
+    [bodyText, sampleRecipient.name, sampleRecipient.email]
   );
+
+  const insertToken = (token: '{{nom}}' | '{{email}}') => {
+    setBodyText(prev => (prev ? `${prev}${prev.endsWith(' ') || prev.endsWith('\n') ? '' : ' '}${token}` : token));
+  };
 
   return (
     <>
@@ -317,11 +493,11 @@ export function AdminEmailsPanel({
               <i className="fa-solid fa-server" /> Passerelle SMTP &amp; Messagerie WEMANTCHE
             </h3>
             <p className="dash-card-sub">
-              Envoi des codes OTP, inscriptions, confirmations de commande et campagnes marketing
+              Envoi des codes OTP, inscriptions, confirmations de commande, newsletters et campagnes marketing
             </p>
           </div>
           <span className={`dash-status ${smtp?.configured ? 'is-success' : 'is-warning'}`}>
-            {loading ? 'Vérification…' : smtp?.configured ? 'SMTP connecté (SSL/TLS)' : 'SMTP_PASS à configurer'}
+            {loading ? 'Vérification…' : smtp?.configured ? 'SMTP connecté (SSL/TLS)' : 'SMTP_PASSWORD à configurer'}
           </span>
         </div>
 
@@ -346,10 +522,10 @@ export function AdminEmailsPanel({
             <div style={{ fontSize: '.78rem', color: 'var(--text-muted)' }}>{smtp?.fromName || 'WEMANTCHE REDACTION'}</div>
           </div>
           <div style={{ padding: '12px 14px', borderRadius: 12, background: 'var(--bg-soft)', border: '1px solid var(--border)' }}>
-            <small style={{ color: 'var(--text-muted)', display: 'block' }}>Serveur entrant</small>
-            <b>{smtp?.imapHost || 'mail.wemantche.com'}</b>
+            <small style={{ color: 'var(--text-muted)', display: 'block' }}>Abonnés Newsletter</small>
+            <b>{activeSubscribers.length} actif(s)</b>
             <div style={{ fontSize: '.78rem', color: 'var(--text-muted)' }}>
-              IMAP {smtp?.imapPort || 993} · POP3 {smtp?.pop3Port || 995}
+              {subscribers.length} inscrit(s) enregistrés
             </div>
           </div>
         </div>
@@ -367,8 +543,8 @@ export function AdminEmailsPanel({
             }}
           >
             <i className="fa-solid fa-triangle-exclamation" /> Définissez la variable serveur{' '}
-            <code>SMTP_PASS</code> (mot de passe de <b>{smtp.user}</b>) dans vos Secrets / <code>.env</code> pour activer
-            l’envoi réel des OTP et campagnes.
+            <code>SMTP_PASSWORD</code> (mot de passe de <b>{smtp.user}</b>) dans vos Secrets / <code>.env</code> pour activer
+            l’envoi réel des OTP, tests et campagnes.
           </div>
         )}
 
@@ -376,31 +552,39 @@ export function AdminEmailsPanel({
           <input
             className="form-input"
             type="email"
-            placeholder="Destinataire du test (ex : contact@wemantche.com)"
+            placeholder="Email pour tests SMTP et aperçus [TEST] (ex : contact@wemantche.com)"
             value={testEmail}
             onChange={e => setTestEmail(e.target.value)}
             style={{ flex: 1, minWidth: 230 }}
           />
           <button type="submit" className="btn btn-outline btn-sm" disabled={testingSmtp}>
-            <i className="fa-solid fa-paper-plane" /> {testingSmtp ? 'Envoi test…' : 'Tester l’envoi SMTP'}
+            <i className="fa-solid fa-paper-plane" /> {testingSmtp ? 'Envoi test…' : 'Tester la passerelle SMTP'}
           </button>
         </form>
       </div>
 
-      {/* 2. Composer & lancer une campagne */}
+      {/* 2. Studio de création de campagnes email */}
       <div className="dash-card">
         <div className="dash-card-head">
           <div>
             <h3>
-              <i className="fa-solid fa-bullhorn" /> Lancer une campagne email
+              <i className="fa-solid fa-bullhorn" />{' '}
+              {editingDraftId ? 'Modifier le brouillon de campagne' : 'Créer et lancer une campagne email'}
             </h3>
             <p className="dash-card-sub">
-              Ciblez vos clients, acheteurs ou prospects avec un modèle WEMANTCHE mis en page
+              Créez tout type de campagne (promo, newsletter, relance, annonce, blog) avec brouillons, test et personnalisation
             </p>
           </div>
-          <span className="badge badge-blue" style={{ fontSize: '.82rem' }}>
-            {estimatedRecipients.length} destinataire(s) ciblé(s)
-          </span>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            {editingDraftId && (
+              <button type="button" className="btn btn-outline btn-sm" onClick={resetComposer}>
+                Nouveau message
+              </button>
+            )}
+            <span className="badge badge-blue" style={{ fontSize: '.82rem' }}>
+              {estimatedRecipients.length} destinataire(s) ciblé(s)
+            </span>
+          </div>
         </div>
 
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
@@ -413,10 +597,15 @@ export function AdminEmailsPanel({
               type="button"
               className="btn btn-outline btn-sm"
               onClick={() => {
+                setCampaignType(p.campaignType);
+                setAudience(p.audience);
                 setSubject(p.subject);
+                setPreheader(p.preheader);
+                setHeading(p.heading);
                 setBodyText(p.bodyText);
                 setCtaLabel(p.ctaLabel);
                 setCtaUrl(p.ctaUrl);
+                setShowAdvancedFields(true);
               }}
             >
               {p.label}
@@ -427,6 +616,23 @@ export function AdminEmailsPanel({
         <form onSubmit={handleSendCampaign}>
           <div className="form-row">
             <div className="form-group">
+              <label className="form-label" htmlFor="camp-type">
+                Type de campagne
+              </label>
+              <select
+                id="camp-type"
+                className="form-select"
+                value={campaignType}
+                onChange={e => setCampaignType(e.target.value as CampaignTypeKey)}
+              >
+                {CAMPAIGN_TYPE_OPTIONS.map(opt => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="form-group">
               <label className="form-label" htmlFor="camp-audience">
                 Audience cible
               </label>
@@ -434,7 +640,7 @@ export function AdminEmailsPanel({
                 id="camp-audience"
                 className="form-select"
                 value={audience}
-                onChange={e => setAudience(e.target.value as AudienceType)}
+                onChange={e => setAudience(e.target.value as CampaignAudienceType)}
               >
                 {AUDIENCE_OPTIONS.map(opt => (
                   <option key={opt.value} value={opt.value}>
@@ -446,17 +652,33 @@ export function AdminEmailsPanel({
                 {AUDIENCE_OPTIONS.find(o => o.value === audience)?.desc}
               </small>
             </div>
+          </div>
+
+          <div className="form-row">
             <div className="form-group">
               <label className="form-label" htmlFor="camp-extra-emails">
-                {audience === 'custom_list' ? 'Liste des emails *' : 'Emails supplémentaires (optionnel)'}
+                {audience === 'custom_list' ? 'Liste des emails (virgules ou retours à la ligne) *' : 'Emails supplémentaires (optionnel)'}
               </label>
-              <input
+              <textarea
                 id="camp-extra-emails"
-                className="form-input"
-                type="text"
+                className="form-textarea"
+                rows={2}
                 placeholder="ex: client1@gmail.com, client2@yahoo.fr"
                 value={customEmailsRaw}
                 onChange={e => setCustomEmailsRaw(e.target.value)}
+              />
+            </div>
+            <div className="form-group">
+              <label className="form-label" htmlFor="camp-exclude-emails">
+                Emails à exclure (optionnel)
+              </label>
+              <textarea
+                id="camp-exclude-emails"
+                className="form-textarea"
+                rows={2}
+                placeholder="ex: exclure@exemple.com"
+                value={excludeEmailsRaw}
+                onChange={e => setExcludeEmailsRaw(e.target.value)}
               />
             </div>
           </div>
@@ -470,22 +692,107 @@ export function AdminEmailsPanel({
               className="form-input"
               required
               maxLength={200}
-              placeholder="Ex : -15% sur tous les business plans cette semaine"
+              placeholder="Ex : {{nom}}, -15% sur tous les business plans cette semaine"
               value={subject}
               onChange={e => setSubject(e.target.value)}
             />
           </div>
 
+          <div style={{ marginBottom: 12 }}>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              onClick={() => setShowAdvancedFields(v => !v)}
+            >
+              <i className={`fa-solid ${showAdvancedFields ? 'fa-chevron-up' : 'fa-sliders'}`} />{' '}
+              {showAdvancedFields ? 'Masquer les options d’en-tête & bannière' : 'Personnaliser titre, pré-en-tête & bannière'}
+            </button>
+          </div>
+
+          {showAdvancedFields && (
+            <div
+              style={{
+                padding: 14,
+                borderRadius: 12,
+                background: 'var(--bg-soft)',
+                border: '1px solid var(--border)',
+                marginBottom: 14,
+              }}
+            >
+              <div className="form-row">
+                <div className="form-group">
+                  <label className="form-label" htmlFor="camp-heading">
+                    Titre affiché dans l’email (optionnel)
+                  </label>
+                  <input
+                    id="camp-heading"
+                    className="form-input"
+                    maxLength={200}
+                    placeholder="Laissez vide pour reprendre l’objet"
+                    value={heading}
+                    onChange={e => setHeading(e.target.value)}
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label" htmlFor="camp-preheader">
+                    Texte d’aperçu boîte de réception (pré-en-tête)
+                  </label>
+                  <input
+                    id="camp-preheader"
+                    className="form-input"
+                    maxLength={200}
+                    placeholder="Ex : Offre valable jusqu’à dimanche minuit"
+                    value={preheader}
+                    onChange={e => setPreheader(e.target.value)}
+                  />
+                </div>
+              </div>
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label className="form-label" htmlFor="camp-banner">
+                  Image bannière (URL https://… ou chemin /assets/… ou /uploads/…)
+                </label>
+                <input
+                  id="camp-banner"
+                  className="form-input"
+                  placeholder="Ex : /assets/aistudio/image_ba123fb6.png"
+                  value={bannerUrl}
+                  onChange={e => setBannerUrl(e.target.value)}
+                />
+              </div>
+            </div>
+          )}
+
           <div className="form-group">
-            <label className="form-label" htmlFor="camp-body">
-              Message * <small style={{ color: 'var(--text-muted)' }}>(séparez les paragraphes par une ligne vide)</small>
-            </label>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 6 }}>
+              <label className="form-label" htmlFor="camp-body" style={{ marginBottom: 0 }}>
+                Message * <small style={{ color: 'var(--text-muted)' }}>(séparez les paragraphes par une ligne vide)</small>
+              </label>
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                <small style={{ color: 'var(--text-muted)' }}>Variables :</small>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  style={{ padding: '2px 8px', fontSize: '.75rem' }}
+                  onClick={() => insertToken('{{nom}}')}
+                >
+                  + {'{{nom}}'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  style={{ padding: '2px 8px', fontSize: '.75rem' }}
+                  onClick={() => insertToken('{{email}}')}
+                >
+                  + {'{{email}}'}
+                </button>
+              </div>
+            </div>
             <textarea
               id="camp-body"
               className="form-textarea"
               required
-              rows={6}
-              placeholder="Rédigez le contenu de votre campagne…"
+              rows={7}
+              placeholder="Rédigez le contenu de votre campagne… Astuce : utilisez {{nom}} pour personnaliser automatiquement avec le nom du destinataire."
               value={bodyText}
               onChange={e => setBodyText(e.target.value)}
             />
@@ -527,6 +834,24 @@ export function AdminEmailsPanel({
               <i className="fa-regular fa-eye" /> {showPreview ? 'Masquer l’aperçu' : 'Aperçu du rendu'}
             </button>
             <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              disabled={savingDraft || !subject.trim()}
+              onClick={() => void handleSaveDraft()}
+            >
+              <i className="fa-regular fa-floppy-disk" />{' '}
+              {savingDraft ? 'Enregistrement…' : editingDraftId ? 'Mettre à jour le brouillon' : 'Enregistrer brouillon'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              disabled={testingCampaign || !subject.trim() || !bodyText.trim()}
+              onClick={() => void handleTestCampaign()}
+            >
+              <i className="fa-solid fa-flask" />{' '}
+              {testingCampaign ? 'Envoi test…' : `Envoyer un test à ${testEmail || 'admin'}`}
+            </button>
+            <button
               type="submit"
               className="btn btn-primary"
               disabled={sendingCampaign || !subject.trim() || !bodyText.trim() || estimatedRecipients.length === 0}
@@ -565,13 +890,24 @@ export function AdminEmailsPanel({
                   Documents académiques &amp; professionnels sur mesure
                 </div>
               </div>
+              {previewSafeBanner && (
+                <div style={{ background: '#0f172a' }}>
+                  <img
+                    src={previewSafeBanner}
+                    alt={previewHeading || 'Bannière campagne'}
+                    style={{ width: '100%', maxHeight: 200, objectFit: 'cover', display: 'block' }}
+                  />
+                </div>
+              )}
               <div style={{ padding: 22 }}>
                 <h4 style={{ margin: '0 0 12px', fontSize: '1.08rem', color: '#0f172a' }}>
-                  {subject || 'Objet de votre campagne'}
+                  {previewHeading || 'Objet de votre campagne'}
                 </h4>
-                <p style={{ margin: '0 0 12px', fontWeight: 600, fontSize: '.9rem', color: '#0f172a' }}>
-                  Bonjour [Nom du destinataire],
-                </p>
+                {!/\{\{\s*nom\s*\}\}/i.test(bodyText) && (
+                  <p style={{ margin: '0 0 12px', fontWeight: 600, fontSize: '.9rem', color: '#0f172a' }}>
+                    Bonjour {sampleRecipient.name},
+                  </p>
+                )}
                 {previewParagraphs.length > 0 ? (
                   previewParagraphs.map((p, idx) => (
                     <p key={idx} style={{ margin: '0 0 12px', fontSize: '.9rem', color: '#334155', lineHeight: 1.55, whiteSpace: 'pre-line' }}>
@@ -604,7 +940,7 @@ export function AdminEmailsPanel({
         )}
       </div>
 
-      {/* 3. Historique des campagnes & journal des envois */}
+      {/* 3. Historique des campagnes, abonnés newsletter & journal des envois */}
       <div className="dash-card">
         <div className="dash-card-head">
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -614,6 +950,13 @@ export function AdminEmailsPanel({
               onClick={() => setHistoryTab('campaigns')}
             >
               <i className="fa-solid fa-bullhorn" /> Campagnes ({campaigns.length})
+            </button>
+            <button
+              type="button"
+              className={`btn btn-sm ${historyTab === 'subscribers' ? 'btn-primary' : 'btn-outline'}`}
+              onClick={() => setHistoryTab('subscribers')}
+            >
+              <i className="fa-solid fa-users-line" /> Abonnés Newsletter ({activeSubscribers.length})
             </button>
             <button
               type="button"
@@ -628,58 +971,229 @@ export function AdminEmailsPanel({
           </button>
         </div>
 
-        {historyTab === 'campaigns' ? (
-          campaigns.length ? (
-            <div style={{ overflowX: 'auto' }}>
-              <table className="adm-table">
-                <thead>
-                  <tr>
-                    <th>Objet</th>
-                    <th>Audience</th>
-                    <th>Envoyés</th>
-                    <th>Statut</th>
-                    <th>Date</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {campaigns.map(c => (
-                    <tr key={c.id}>
-                      <td>
-                        <b>{c.subject}</b>
-                        <br />
-                        <small style={{ color: 'var(--text-muted)' }}>Par {c.sent_by || 'admin'}</small>
-                      </td>
-                      <td>{AUDIENCE_OPTIONS.find(o => o.value === c.audience)?.label || c.audience}</td>
-                      <td>
-                        <b>{c.sent_count}</b> / {c.recipients_count}
-                        {c.failed_count > 0 && (
-                          <small style={{ color: '#ef4444', marginLeft: 6 }}>({c.failed_count} échec)</small>
-                        )}
-                      </td>
-                      <td>
-                        <span
-                          className={`dash-status ${
-                            c.status === 'envoyée' ? 'is-success' : c.status === 'échec' ? 'is-danger' : 'is-warning'
-                          }`}
-                        >
-                          {c.status}
-                        </span>
-                      </td>
-                      <td style={{ whiteSpace: 'nowrap' }}>{fmtDt(c.sent_at || c.created_at)}</td>
+        {historyTab === 'campaigns' && (
+          <>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
+              {[
+                ['all', 'Toutes'],
+                ['brouillon', 'Brouillons'],
+                ['envoyée', 'Envoyées'],
+                ['partielle', 'Partielles'],
+                ['échec', 'Échecs'],
+              ].map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={`btn btn-sm ${campaignStatusFilter === key ? 'btn-primary' : 'btn-outline'}`}
+                  onClick={() => setCampaignStatusFilter(key)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {filteredCampaigns.length ? (
+              <div style={{ overflowX: 'auto' }}>
+                <table className="adm-table">
+                  <thead>
+                    <tr>
+                      <th>Objet &amp; Type</th>
+                      <th>Audience</th>
+                      <th>Envoyés</th>
+                      <th>Statut</th>
+                      <th>Date</th>
+                      <th>Actions</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <div className="dash-empty">
-              <span className="dash-empty-ico">
-                <i className="fa-regular fa-paper-plane" />
-              </span>
-              <p>Aucune campagne email envoyée pour le moment.</p>
-            </div>
-          )
-        ) : (
+                  </thead>
+                  <tbody>
+                    {filteredCampaigns.map(c => (
+                      <tr key={c.id}>
+                        <td>
+                          <b>{c.subject}</b>
+                          <br />
+                          <small style={{ color: 'var(--text-muted)' }}>
+                            {CAMPAIGN_TYPE_OPTIONS.find(t => t.value === c.campaign_type)?.label || 'Marketing'} · Par{' '}
+                            {c.sent_by || 'admin'}
+                          </small>
+                        </td>
+                        <td>{AUDIENCE_OPTIONS.find(o => o.value === c.audience)?.label || c.audience}</td>
+                        <td>
+                          {c.status === 'brouillon' ? (
+                            <span style={{ color: 'var(--text-muted)' }}>Brouillon</span>
+                          ) : (
+                            <>
+                              <b>{c.sent_count}</b> / {c.recipients_count}
+                              {c.failed_count > 0 && (
+                                <small style={{ color: '#ef4444', marginLeft: 6 }}>({c.failed_count} échec)</small>
+                              )}
+                            </>
+                          )}
+                        </td>
+                        <td>
+                          <span
+                            className={`dash-status ${
+                              c.status === 'envoyée'
+                                ? 'is-success'
+                                : c.status === 'échec'
+                                  ? 'is-danger'
+                                  : c.status === 'brouillon'
+                                    ? 'is-info'
+                                    : 'is-warning'
+                            }`}
+                          >
+                            {c.status}
+                          </span>
+                        </td>
+                        <td style={{ whiteSpace: 'nowrap' }}>{fmtDt(c.sent_at || c.updated_at || c.created_at)}</td>
+                        <td style={{ whiteSpace: 'nowrap' }}>
+                          <div style={{ display: 'flex', gap: 6 }}>
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              title={c.status === 'brouillon' ? 'Modifier le brouillon' : 'Dupliquer / Réutiliser'}
+                              onClick={() => loadCampaignIntoComposer(c, c.status === 'brouillon')}
+                            >
+                              <i className={`fa-regular ${c.status === 'brouillon' ? 'fa-pen-to-square' : 'fa-copy'}`} />
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              style={{ color: '#b91c1c' }}
+                              title="Supprimer cette campagne"
+                              onClick={() => void handleDeleteCampaign(c.id)}
+                            >
+                              <i className="fa-regular fa-trash-can" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="dash-empty">
+                <span className="dash-empty-ico">
+                  <i className="fa-regular fa-paper-plane" />
+                </span>
+                <p>Aucune campagne dans ce filtre pour le moment.</p>
+              </div>
+            )}
+          </>
+        )}
+
+        {historyTab === 'subscribers' && (
+          <>
+            <form
+              onSubmit={e => {
+                e.preventDefault();
+                if (!isValidCampaignEmail(newSubEmail)) {
+                  toast('Adresse email invalide.', 'error');
+                  return;
+                }
+                void handleSubscriberAction('add', { email: newSubEmail.trim(), name: newSubName.trim() });
+              }}
+              style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 14, alignItems: 'center' }}
+            >
+              <input
+                className="form-input"
+                type="email"
+                required
+                placeholder="Ajouter un email abonné…"
+                value={newSubEmail}
+                onChange={e => setNewSubEmail(e.target.value)}
+                style={{ flex: 2, minWidth: 210 }}
+              />
+              <input
+                className="form-input"
+                type="text"
+                placeholder="Nom (optionnel)"
+                value={newSubName}
+                onChange={e => setNewSubName(e.target.value)}
+                style={{ flex: 1, minWidth: 160 }}
+              />
+              <button type="submit" className="btn btn-primary btn-sm" disabled={subBusy}>
+                <i className="fa-solid fa-plus" /> Ajouter
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => {
+                  setAudience('newsletter');
+                  toast('Audience basculée sur Abonnés Newsletter dans l’éditeur ci-dessus.');
+                }}
+              >
+                <i className="fa-solid fa-bullhorn" /> Cibler dans une campagne
+              </button>
+            </form>
+
+            {subscribers.length ? (
+              <div style={{ overflowX: 'auto' }}>
+                <table className="adm-table">
+                  <thead>
+                    <tr>
+                      <th>Email</th>
+                      <th>Nom</th>
+                      <th>Source</th>
+                      <th>Statut</th>
+                      <th>Inscrit le</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {subscribers.map(s => (
+                      <tr key={s.id}>
+                        <td>
+                          <b>{s.email}</b>
+                        </td>
+                        <td>{s.name || '—'}</td>
+                        <td>
+                          <span className="badge badge-blue">{s.source || 'footer'}</span>
+                        </td>
+                        <td>
+                          <span className={`dash-status ${s.status === 'actif' ? 'is-success' : 'is-warning'}`}>
+                            {s.status}
+                          </span>
+                        </td>
+                        <td style={{ whiteSpace: 'nowrap' }}>{fmtDt(s.subscribed_at || s.created_at)}</td>
+                        <td style={{ whiteSpace: 'nowrap' }}>
+                          <div style={{ display: 'flex', gap: 6 }}>
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              disabled={subBusy}
+                              onClick={() => void handleSubscriberAction('toggle', { id: s.id })}
+                            >
+                              {s.status === 'actif' ? 'Désabonner' : 'Réactiver'}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              style={{ color: '#b91c1c' }}
+                              disabled={subBusy}
+                              onClick={() => void handleSubscriberAction('delete', { id: s.id })}
+                            >
+                              <i className="fa-regular fa-trash-can" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="dash-empty">
+                <span className="dash-empty-ico">
+                  <i className="fa-solid fa-users-line" />
+                </span>
+                <p>Aucun abonné newsletter enregistré pour le moment.</p>
+              </div>
+            )}
+          </>
+        )}
+
+        {historyTab === 'logs' && (
           <>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
               {[

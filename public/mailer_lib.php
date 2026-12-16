@@ -20,9 +20,12 @@ if (!function_exists('loadEnvFiles')) {
                 continue;
             }
             foreach ($lines as $line) {
-                $trimmed = trim($line);
+                $trimmed = ltrim(trim($line), "\xEF\xBB\xBF");
                 if ($trimmed === '' || strpos($trimmed, '#') === 0) {
                     continue;
+                }
+                if (stripos($trimmed, 'export ') === 0) {
+                    $trimmed = trim(substr($trimmed, 7));
                 }
                 $eqPos = strpos($trimmed, '=');
                 if ($eqPos === false) {
@@ -34,12 +37,12 @@ if (!function_exists('loadEnvFiles')) {
                 if ($len >= 2 && (($val[0] === '"' && $val[$len - 1] === '"') || ($val[0] === "'" && $val[$len - 1] === "'"))) {
                     $val = substr($val, 1, -1);
                 }
-                if ($key !== '' && getenv($key) === false) {
+                $current = getenv($key);
+                if ($key !== '' && ($current === false || ($current === '' && $val !== ''))) {
                     putenv($key . '=' . $val);
                     $_ENV[$key] = $val;
                 }
             }
-            break;
         }
     }
 }
@@ -164,6 +167,10 @@ function wmEnsureAuthAndMailTables(PDO $pdo): void {
         'CREATE TABLE IF NOT EXISTS "email_campaigns" (
             "id" text PRIMARY KEY NOT NULL,
             "subject" text NOT NULL,
+            "preheader" text DEFAULT \'\',
+            "heading" text DEFAULT \'\',
+            "banner_url" text DEFAULT \'\',
+            "campaign_type" text DEFAULT \'marketing\',
             "audience" text NOT NULL,
             "recipient_emails" jsonb DEFAULT \'[]\'::jsonb NOT NULL,
             "body_html" text DEFAULT \'\',
@@ -197,6 +204,23 @@ function wmEnsureAuthAndMailTables(PDO $pdo): void {
         )',
         'CREATE INDEX IF NOT EXISTS "idx_email_logs_sent_at" ON "email_logs" USING btree ("sent_at" DESC)',
         'CREATE INDEX IF NOT EXISTS "idx_email_logs_campaign" ON "email_logs" USING btree ("campaign_id")',
+        'CREATE TABLE IF NOT EXISTS "newsletter_subscribers" (
+            "id" text PRIMARY KEY NOT NULL,
+            "email" text NOT NULL,
+            "name" text DEFAULT \'\',
+            "source" text DEFAULT \'footer\' NOT NULL,
+            "status" text DEFAULT \'actif\' NOT NULL,
+            "subscribed_at" bigint NOT NULL,
+            "created_at" bigint,
+            "updated_at" bigint,
+            "deleted" boolean DEFAULT false
+        )',
+        'CREATE UNIQUE INDEX IF NOT EXISTS "idx_newsletter_subscribers_email" ON "newsletter_subscribers" USING btree (LOWER("email"))',
+        'CREATE INDEX IF NOT EXISTS "idx_newsletter_subscribers_status" ON "newsletter_subscribers" USING btree ("status", "deleted")',
+        'ALTER TABLE "email_campaigns" ADD COLUMN IF NOT EXISTS "preheader" text DEFAULT \'\'',
+        'ALTER TABLE "email_campaigns" ADD COLUMN IF NOT EXISTS "heading" text DEFAULT \'\'',
+        'ALTER TABLE "email_campaigns" ADD COLUMN IF NOT EXISTS "banner_url" text DEFAULT \'\'',
+        'ALTER TABLE "email_campaigns" ADD COLUMN IF NOT EXISTS "campaign_type" text DEFAULT \'marketing\'',
     ];
     foreach ($statements as $sql) {
         try {
@@ -204,6 +228,28 @@ function wmEnsureAuthAndMailTables(PDO $pdo): void {
         } catch (Throwable $ignored) {
         }
     }
+}
+
+function wmGetExistingColumns(PDO $pdo, string $table, bool $refresh = false): array {
+    static $cache = [];
+    if (!$refresh && isset($cache[$table])) {
+        return $cache[$table];
+    }
+    $cols = [];
+    try {
+        $stmt = $pdo->prepare(
+            'SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = :t'
+        );
+        $stmt->execute([':t' => $table]);
+        foreach ($stmt->fetchAll() as $row) {
+            if (!empty($row['column_name'])) {
+                $cols[(string)$row['column_name']] = true;
+            }
+        }
+    } catch (Throwable $ignored) {
+    }
+    $cache[$table] = $cols;
+    return $cols;
 }
 
 function wmAdminRoles(): array {
@@ -261,7 +307,7 @@ function wmGetSmtpConfig(): array {
     $secureEnv = strtolower(getEnvStr('SMTP_SECURE', ''));
     $secure = $secureEnv !== '' ? ($secureEnv === 'true') : ($port === 465);
     $user = getEnvStr('SMTP_USER', 'contact@wemantche.com');
-    $pass = getEnvStr('SMTP_PASS') ?: getEnvStr('MAIL_PASSWORD');
+    $pass = getEnvStr('SMTP_PASSWORD') ?: (getEnvStr('SMTP_PASS') ?: getEnvStr('MAIL_PASSWORD'));
     $fromEmail = getEnvStr('SMTP_FROM_EMAIL', $user !== '' ? $user : 'contact@wemantche.com');
     $fromName = getEnvStr('SMTP_FROM_NAME', 'WEMANTCHE REDACTION');
     return [
@@ -299,9 +345,18 @@ function wmGetSmtpPublicInfo(): array {
     ];
 }
 
+function wmInterpolateCampaignTokens(string $text, string $name, string $email): string {
+    $safeName = trim($name) !== '' ? trim($name) : 'Client';
+    $safeEmail = trim($email);
+    $out = preg_replace('/\{\{\s*nom\s*\}\}/iu', $safeName, $text) ?? $text;
+    $out = preg_replace('/\{\{\s*email\s*\}\}/iu', $safeEmail, $out) ?? $out;
+    return $out;
+}
+
 function wmRenderBrandedEmail(array $opts): array {
     $appUrl = resolveSafeOrigin();
     $heading = (string)($opts['heading'] ?? '');
+    $bannerUrl = wmSanitizeCtaUrl((string)($opts['bannerUrl'] ?? ''), $appUrl);
     $greeting = (string)($opts['greeting'] ?? '');
     $preheader = (string)($opts['preheader'] ?? $heading);
     $paragraphs = is_array($opts['paragraphs'] ?? null) ? $opts['paragraphs'] : [];
@@ -367,6 +422,7 @@ function wmRenderBrandedEmail(array $opts): array {
         . '<div style="font-size:18px;font-weight:800;letter-spacing:0.3px;">WEMANTCHE <span style="color:#93c5fd;">REDACTION</span></div>'
         . '<div style="margin-top:4px;font-size:12px;color:#cbd5e1;">Documents académiques &amp; professionnels sur mesure</div>'
         . '</td></tr>'
+        . ($bannerUrl !== '' ? '<tr><td style="padding:0;line-height:0;background:#0f172a;"><img src="' . wmEscapeHtml($bannerUrl) . '" alt="' . wmEscapeHtml($heading) . '" style="display:block;width:100%;max-height:240px;object-fit:cover;border:0;" /></td></tr>' : '')
         . '<tr><td style="padding:28px;">'
         . '<h1 style="margin:0 0 16px;font-size:21px;line-height:1.35;color:#0f172a;">' . wmEscapeHtml($heading) . '</h1>'
         . $greetingHtml . $paragraphsHtml . $codeHtml . $infoHtml . $ctaHtml
@@ -501,7 +557,7 @@ function wmSendEmail(PDO $pdo, array $input): array {
 
     $cfg = wmGetSmtpConfig();
     if ($cfg['pass'] === '') {
-        $err = 'Mot de passe SMTP (SMTP_PASS) non configuré sur le serveur.';
+        $err = 'Mot de passe SMTP (SMTP_PASSWORD) non configuré sur le serveur.';
         wmWriteEmailLog($pdo, [
             'campaign_id' => $campaignId,
             'to' => $to,
@@ -719,6 +775,129 @@ function wmSendCustomOrderConfirmationEmail(PDO $pdo, array $order): array {
     ]);
 }
 
+function wmSendNewsletterSubscribedEmail(PDO $pdo, string $email, string $name = ''): array {
+    if (!wmIsSmtpConfigured() || !wmIsValidEmail($email)) {
+        return ['sent' => false, 'skipped' => true];
+    }
+    $appUrl = resolveSafeOrigin();
+    $rendered = wmRenderBrandedEmail([
+        'preheader' => 'Votre inscription à la newsletter WEMANTCHE REDACTION est confirmée',
+        'heading' => 'Bienvenue dans notre newsletter !',
+        'greeting' => 'Bonjour ' . ($name !== '' ? $name : 'cher lecteur') . ',',
+        'paragraphs' => [
+            'Votre inscription à la newsletter WEMANTCHE REDACTION est bien enregistrée.',
+            'Vous recevrez nos nouveaux modèles académiques et professionnels, nos conseils de rédaction et nos offres privilèges.',
+        ],
+        'ctaLabel' => 'Découvrir le catalogue',
+        'ctaUrl' => $appUrl . '/catalogue',
+    ]);
+    return wmSendEmail($pdo, [
+        'to' => $email,
+        'toName' => $name,
+        'subject' => 'Inscription confirmée — Newsletter WEMANTCHE REDACTION',
+        'template' => 'newsletter_welcome',
+        'html' => $rendered['html'],
+        'text' => $rendered['text'],
+    ]);
+}
+
+function wmSendContactNotificationEmails(PDO $pdo, string $name, string $email, string $subject, string $message, string $source = 'contact'): array {
+    if (!wmIsSmtpConfigured()) {
+        return ['clientSent' => false, 'adminSent' => false, 'skipped' => true];
+    }
+    $appUrl = resolveSafeOrigin();
+    $cfg = wmGetSmtpConfig();
+    $adminEmail = getEnvStr('ADMIN_ALERT_EMAIL', $cfg['user'] ?: 'contact@wemantche.com');
+    $sourceLabel = $source === 'espace_client' ? 'Espace Client' : 'Page Contact';
+
+    $clientSent = false;
+    if (wmIsValidEmail($email)) {
+        $clientRendered = wmRenderBrandedEmail([
+            'preheader' => 'Nous avons bien reçu votre message : ' . $subject,
+            'heading' => 'Votre message a bien été transmis à notre équipe',
+            'greeting' => 'Bonjour ' . ($name !== '' ? $name : 'cher utilisateur') . ',',
+            'paragraphs' => [
+                'Nous avons bien reçu votre demande et notre équipe éditoriale vous répondra sous 24 heures ouvrées.',
+                'Objet : ' . $subject,
+            ],
+            'ctaLabel' => 'Visiter mon espace client',
+            'ctaUrl' => $appUrl . '/espace-client',
+        ]);
+        $cRes = wmSendEmail($pdo, [
+            'to' => $email,
+            'toName' => $name,
+            'subject' => 'Accusé de réception : ' . $subject . ' — WEMANTCHE REDACTION',
+            'template' => 'contact_confirmation',
+            'html' => $clientRendered['html'],
+            'text' => $clientRendered['text'],
+        ]);
+        $clientSent = !empty($cRes['sent']);
+    }
+
+    $adminSent = false;
+    if (wmIsValidEmail($adminEmail)) {
+        $adminRendered = wmRenderBrandedEmail([
+            'preheader' => 'Nouveau message (' . $sourceLabel . ') : ' . $subject,
+            'heading' => 'Nouveau message support (' . $sourceLabel . ')',
+            'paragraphs' => [$message],
+            'infoRows' => [
+                ['label' => 'Expéditeur', 'value' => $name !== '' ? $name : 'Visiteur'],
+                ['label' => 'Email', 'value' => $email],
+                ['label' => 'Objet', 'value' => $subject],
+                ['label' => 'Source', 'value' => $sourceLabel],
+            ],
+            'ctaLabel' => 'Répondre dans l’admin',
+            'ctaUrl' => $appUrl . '/admin',
+        ]);
+        $aRes = wmSendEmail($pdo, [
+            'to' => $adminEmail,
+            'toName' => 'Support WEMANTCHE',
+            'subject' => '[Contact] ' . $subject . ' — ' . ($name !== '' ? $name : $email),
+            'template' => 'contact_admin',
+            'html' => $adminRendered['html'],
+            'text' => $adminRendered['text'],
+        ]);
+        $adminSent = !empty($aRes['sent']);
+    }
+
+    return ['clientSent' => $clientSent, 'adminSent' => $adminSent];
+}
+
+function wmSendNewOrderAdminEmail(PDO $pdo, string $orderNumber, string $customerName, string $customerEmail, string $kind, string $amountLabel, string $summary): array {
+    if (!wmIsSmtpConfigured()) {
+        return ['sent' => false, 'skipped' => true];
+    }
+    $cfg = wmGetSmtpConfig();
+    $adminEmail = getEnvStr('ADMIN_ALERT_EMAIL', $cfg['user'] ?: 'contact@wemantche.com');
+    if (!wmIsValidEmail($adminEmail)) {
+        return ['sent' => false, 'skipped' => true];
+    }
+    $appUrl = resolveSafeOrigin();
+    $title = $kind === 'custom'
+        ? ('Nouvelle commande sur mesure payée — ' . $orderNumber)
+        : ('Nouvelle commande catalogue — ' . $orderNumber);
+    $rendered = wmRenderBrandedEmail([
+        'preheader' => $title . ' (' . $amountLabel . ')',
+        'heading' => $title,
+        'paragraphs' => [$summary],
+        'infoRows' => [
+            ['label' => 'Référence', 'value' => $orderNumber],
+            ['label' => 'Client', 'value' => $customerName . ' (' . $customerEmail . ')'],
+            ['label' => 'Montant', 'value' => $amountLabel],
+        ],
+        'ctaLabel' => 'Gérer dans l’administration',
+        'ctaUrl' => $appUrl . '/admin',
+    ]);
+    return wmSendEmail($pdo, [
+        'to' => $adminEmail,
+        'toName' => 'Administration WEMANTCHE',
+        'subject' => $title,
+        'template' => 'admin_order_notice',
+        'html' => $rendered['html'],
+        'text' => $rendered['text'],
+    ]);
+}
+
 // ============================================================================
 // AUTH, PASSWORD HASHING & SIGNED SESSION TOKENS
 // ============================================================================
@@ -728,7 +907,8 @@ function wmGetSessionSecret(): string {
     if (strlen($configured) >= 16) {
         return hash('sha256', $configured, true);
     }
-    $material = (string)(getenv('PGPASSWORD') ?: '') . '|' . (string)(getenv('SMTP_PASS') ?: '') . '|' . getEnvStr('PGDATABASE') . '|' . __DIR__;
+    $smtpSecret = getEnvStr('SMTP_PASSWORD') ?: getEnvStr('SMTP_PASS');
+    $material = (string)(getenv('PGPASSWORD') ?: '') . '|' . $smtpSecret . '|' . getEnvStr('PGDATABASE') . '|' . __DIR__;
     return hash('sha256', $material, true);
 }
 

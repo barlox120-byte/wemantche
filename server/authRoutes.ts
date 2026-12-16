@@ -2,6 +2,10 @@ import crypto from 'node:crypto';
 import type { Express, Request, Response } from 'express';
 import { Db } from './db.ts';
 import {
+  interpolateCampaignTokens,
+  sanitizeCampaignUrl,
+} from '../src/lib/campaignEmail.ts';
+import {
   getSmtpConfig,
   getSmtpPublicInfo,
   isSmtpConfigured,
@@ -9,12 +13,15 @@ import {
   maskEmailAddress,
   renderBrandedEmail,
   resolveBaseAppUrl,
+  sendContactNotificationEmails,
   sendDeliveryReadyEmail,
   sendEmail,
   sendLoginOtpEmail,
   sendNewRegistrationAdminEmail,
+  sendNewsletterSubscribedEmail,
   sendPasswordChangedEmail,
   sendPasswordResetOtpEmail,
+  sendRegistrationOtpEmail,
   sendWelcomeEmail,
 } from './mailer.ts';
 
@@ -217,7 +224,7 @@ export function sanitizeUserForClient(user: Record<string, any>): Record<string,
   };
 }
 
-async function resolveAuthenticatedUser(req: Request): Promise<{ user: Record<string, any>; token: string } | null> {
+export async function resolveAuthenticatedUser(req: Request): Promise<{ user: Record<string, any>; token: string } | null> {
   const authHeader = String(req.headers.authorization || '').trim();
   let token = '';
   let fromCookie = false;
@@ -314,46 +321,79 @@ export function registerAuthAndMailRoutes(app: Express) {
         return res.status(400).json({ error: 'Le mot de passe doit contenir au moins 6 caractères.' });
       }
 
+      if (!isSmtpConfigured()) {
+        return res.status(503).json({
+          error:
+            "L'envoi du code OTP d'inscription par email nécessite la configuration de SMTP_PASSWORD sur le serveur (mail.wemantche.com).",
+          smtpNotConfigured: true,
+        });
+      }
+
       const existing = await findUserByIdentifier(email);
-      if (existing) {
+      if (existing && existing.status !== 'en_attente_otp') {
         return res.status(409).json({ error: 'Un compte existe déjà avec cet email.' });
       }
 
       const now = Date.now();
-      const user = await Db.create('users', {
-        name: name.slice(0, 120),
+      const safeName = name.slice(0, 120);
+      const safePhone = phone.slice(0, 40);
+      const passwordHash = hashPasswordServer(password);
+
+      let user: Record<string, any>;
+      if (existing && existing.status === 'en_attente_otp') {
+        const updated = await Db.update('users', existing.id, {
+          name: safeName,
+          phone: safePhone,
+          password_hash: passwordHash,
+          must_reset: false,
+        });
+        user = updated || { ...existing, name: safeName, phone: safePhone };
+      } else {
+        user = await Db.create('users', {
+          name: safeName,
+          email,
+          phone: safePhone,
+          password_hash: passwordHash,
+          role: 'client',
+          status: 'en_attente_otp',
+          reset_code: '',
+          must_reset: false,
+          last_login_ts: now,
+          downloads_count: 0,
+        });
+      }
+
+      const code = String(crypto.randomInt(100000, 1000000));
+      const otpRow = await Db.otps.create({
+        user_id: user.id,
         email,
-        phone: phone.slice(0, 40),
-        password_hash: hashPasswordServer(password),
-        role: 'client',
-        status: 'actif',
-        reset_code: '',
-        must_reset: false,
-        last_login_ts: now,
-        downloads_count: 0,
+        purpose: 'register',
+        code_hash: hashOtpCode(code, user.id),
+        expires_at: now + OTP_LOGIN_TTL_MS,
       });
 
-      const appUrl = resolveAppOrigin(req);
-      const [, welcomeResult] = await Promise.all([
-        Db.create('notifications', {
-          user_email: 'admin@wemantche.com',
-          title: 'Nouvelle inscription',
-          message: `${name} (${email}) vient de créer un compte client.`,
-          link: '/admin',
-          read: false,
-          created_ts: Math.floor(now / 1000),
-        }).catch(() => null),
-        sendWelcomeEmail({ to: email, name, appUrl }),
-        sendNewRegistrationAdminEmail({ name, email, phone, appUrl }),
-      ]);
+      const sendRes = await sendRegistrationOtpEmail({
+        to: email,
+        name: safeName,
+        code,
+        expiresMinutes: 10,
+      });
 
-      const token = signAuthToken(user);
-      setAuthCookie(req, res, token);
+      if (!sendRes.sent) {
+        await Db.otps.update(otpRow.id, { consumed: true }).catch(() => {});
+        return res.status(502).json({
+          error:
+            sendRes.error ||
+            "Impossible d'envoyer le code OTP d'inscription par email via mail.wemantche.com.",
+        });
+      }
 
       return res.status(201).json({
-        user: sanitizeUserForClient(user),
-        token,
-        welcomeEmailSent: Boolean(welcomeResult?.sent),
+        otpRequired: true,
+        purpose: 'register',
+        challengeId: otpRow.id,
+        maskedEmail: maskEmailAddress(email),
+        expiresInSeconds: Math.floor(OTP_LOGIN_TTL_MS / 1000),
       });
     } catch (err: any) {
       console.error('[Auth Register] Error:', err?.message || err);
@@ -375,6 +415,12 @@ export function registerAuthAndMailRoutes(app: Express) {
       const user = await findUserByIdentifier(identifier);
       if (!user) {
         return res.status(401).json({ error: 'Aucun compte trouvé avec cet identifiant.' });
+      }
+      if (user.status === 'en_attente_otp') {
+        return res.status(403).json({
+          error:
+            "Votre inscription n'est pas encore vérifiée par code OTP. Passez par l'onglet Inscription pour recevoir un nouveau code.",
+        });
       }
       if (user.status === 'suspendu') {
         return res.status(403).json({ error: 'Ce compte est suspendu. Contactez le support.' });
@@ -402,50 +448,17 @@ export function registerAuthAndMailRoutes(app: Express) {
         }
       }
 
-      if (!isSmtpConfigured()) {
-        return res.status(503).json({
-          error:
-            "L'envoi du code OTP par email nécessite la configuration de SMTP_PASS sur le serveur (mail.wemantche.com).",
-          smtpNotConfigured: true,
-        });
-      }
+      const now = Date.now();
+      const freshUser = { ...user, last_login_ts: now };
+      await Db.update('users', user.id, { last_login_ts: now }).catch(() => {});
 
-      const targetEmail = resolveOtpDeliveryEmail(user);
-      if (!targetEmail) {
-        return res.status(400).json({
-          error: 'Aucune adresse email valide associée à ce compte pour recevoir le code OTP.',
-        });
-      }
-
-      const code = String(crypto.randomInt(100000, 1000000));
-      const otpRow = await Db.otps.create({
-        user_id: user.id,
-        email: targetEmail,
-        purpose: 'login',
-        code_hash: hashOtpCode(code, user.id),
-        expires_at: Date.now() + OTP_LOGIN_TTL_MS,
-      });
-
-      const sendRes = await sendLoginOtpEmail({
-        to: targetEmail,
-        name: user.name,
-        code,
-        expiresMinutes: 10,
-      });
-
-      if (!sendRes.sent) {
-        await Db.otps.update(otpRow.id, { consumed: true }).catch(() => {});
-        return res.status(502).json({
-          error:
-            "Impossible d'envoyer le code OTP par email via mail.wemantche.com. Vérifiez les paramètres SMTP du serveur.",
-        });
-      }
+      const token = signAuthToken(freshUser);
+      setAuthCookie(req, res, token);
 
       return res.json({
-        otpRequired: true,
-        challengeId: otpRow.id,
-        maskedEmail: maskEmailAddress(targetEmail),
-        expiresInSeconds: Math.floor(OTP_LOGIN_TTL_MS / 1000),
+        otpRequired: false,
+        user: sanitizeUserForClient(freshUser),
+        token,
       });
     } catch (err: any) {
       console.error('[Auth Login] Error:', err?.message || err);
@@ -464,11 +477,12 @@ export function registerAuthAndMailRoutes(app: Express) {
       }
 
       const otp = await Db.otps.get(challengeId);
-      if (!otp || otp.purpose !== 'login') {
+      const otpPurpose = String(otp?.purpose || '');
+      if (!otp || (otpPurpose !== 'login' && otpPurpose !== 'register')) {
         return res.status(400).json({ error: 'Session de vérification introuvable ou invalide.' });
       }
       if (otp.consumed) {
-        return res.status(400).json({ error: 'Ce code a déjà été utilisé. Reconnectez-vous.' });
+        return res.status(400).json({ error: 'Ce code a déjà été utilisé. Demandez un nouveau code.' });
       }
       if (Date.now() > Number(otp.expires_at || 0)) {
         await Db.otps.update(otp.id, { consumed: true }).catch(() => {});
@@ -476,7 +490,7 @@ export function registerAuthAndMailRoutes(app: Express) {
       }
       if (Number(otp.attempts || 0) >= OTP_MAX_ATTEMPTS) {
         await Db.otps.update(otp.id, { consumed: true }).catch(() => {});
-        return res.status(429).json({ error: 'Trop de tentatives erronées. Reconnectez-vous.' });
+        return res.status(429).json({ error: 'Trop de tentatives erronées. Recommencez.' });
       }
 
       if (!verifyOtpCodeHash(code, otp.user_id, String(otp.code_hash || ''))) {
@@ -490,7 +504,7 @@ export function registerAuthAndMailRoutes(app: Express) {
           error:
             remaining > 0
               ? `Code OTP incorrect (${remaining} tentative(s) restante(s)).`
-              : 'Trop de tentatives erronées. Reconnectez-vous.',
+              : 'Trop de tentatives erronées. Recommencez.',
         });
       }
 
@@ -502,16 +516,52 @@ export function registerAuthAndMailRoutes(app: Express) {
       if (user.status === 'suspendu' || user.status === 'désactivé') {
         return res.status(403).json({ error: 'Ce compte est bloqué. Contactez le support.' });
       }
+      if (otpPurpose === 'login' && user.status === 'en_attente_otp') {
+        return res.status(403).json({ error: 'Veuillez finaliser votre inscription avant de vous connecter.' });
+      }
 
-      const loginTs = Date.now();
-      await Db.update('users', user.id, { last_login_ts: loginTs }).catch(() => {});
-      const freshUser = { ...user, last_login_ts: loginTs };
+      const now = Date.now();
+      let welcomeEmailSent = false;
+      let freshUser: Record<string, any> = { ...user, last_login_ts: now };
+
+      if (otpPurpose === 'register') {
+        const wasPending = user.status === 'en_attente_otp';
+        await Db.update('users', user.id, { status: 'actif', last_login_ts: now }).catch(() => {});
+        freshUser = { ...freshUser, status: 'actif' };
+
+        if (wasPending) {
+          const appUrl = resolveAppOrigin(req);
+          const [, welcomeResult] = await Promise.all([
+            Db.create('notifications', {
+              user_email: 'admin@wemantche.com',
+              title: 'Nouvelle inscription',
+              message: `${user.name} (${user.email}) vient de confirmer son inscription par OTP.`,
+              link: '/admin',
+              read: false,
+              created_ts: Math.floor(now / 1000),
+            }).catch(() => null),
+            sendWelcomeEmail({ to: user.email, name: user.name, appUrl }),
+            sendNewRegistrationAdminEmail({
+              name: user.name,
+              email: user.email,
+              phone: user.phone,
+              appUrl,
+            }),
+          ]);
+          welcomeEmailSent = Boolean(welcomeResult?.sent);
+        }
+      } else {
+        await Db.update('users', user.id, { last_login_ts: now }).catch(() => {});
+      }
+
       const token = signAuthToken(freshUser);
       setAuthCookie(req, res, token);
 
       return res.json({
         user: sanitizeUserForClient(freshUser),
         token,
+        purpose: otpPurpose,
+        welcomeEmailSent,
       });
     } catch (err: any) {
       console.error('[Auth VerifyOTP] Error:', err?.message || err);
@@ -523,11 +573,12 @@ export function registerAuthAndMailRoutes(app: Express) {
     try {
       const challengeId = String(req.body?.challengeId || '').trim();
       if (!challengeId) {
-        return res.status(400).json({ error: 'Référence de connexion manquante.' });
+        return res.status(400).json({ error: 'Référence de vérification manquante.' });
       }
       const prev = await Db.otps.get(challengeId);
-      if (!prev || prev.purpose !== 'login') {
-        return res.status(400).json({ error: 'Demande expirée. Reconnectez-vous.' });
+      const prevPurpose = String(prev?.purpose || '');
+      if (!prev || (prevPurpose !== 'login' && prevPurpose !== 'register')) {
+        return res.status(400).json({ error: 'Demande expirée. Recommencez.' });
       }
       if (Date.now() - Number(prev.created_at || 0) < 25_000) {
         return res.status(429).json({ error: 'Patientez quelques secondes avant de renvoyer un code.' });
@@ -541,7 +592,7 @@ export function registerAuthAndMailRoutes(app: Express) {
         return res.status(403).json({ error: 'Compte indisponible.' });
       }
 
-      const targetEmail = resolveOtpDeliveryEmail(user);
+      const targetEmail = prevPurpose === 'register' ? String(user.email || '').trim() : resolveOtpDeliveryEmail(user);
       if (!targetEmail) {
         return res.status(400).json({ error: 'Adresse email introuvable pour ce compte.' });
       }
@@ -550,17 +601,25 @@ export function registerAuthAndMailRoutes(app: Express) {
       const otpRow = await Db.otps.create({
         user_id: user.id,
         email: targetEmail,
-        purpose: 'login',
+        purpose: prevPurpose,
         code_hash: hashOtpCode(code, user.id),
         expires_at: Date.now() + OTP_LOGIN_TTL_MS,
       });
 
-      const sendRes = await sendLoginOtpEmail({
-        to: targetEmail,
-        name: user.name,
-        code,
-        expiresMinutes: 10,
-      });
+      const sendRes =
+        prevPurpose === 'register'
+          ? await sendRegistrationOtpEmail({
+              to: targetEmail,
+              name: user.name,
+              code,
+              expiresMinutes: 10,
+            })
+          : await sendLoginOtpEmail({
+              to: targetEmail,
+              name: user.name,
+              code,
+              expiresMinutes: 10,
+            });
 
       if (!sendRes.sent) {
         await Db.otps.update(otpRow.id, { consumed: true }).catch(() => {});
@@ -569,6 +628,7 @@ export function registerAuthAndMailRoutes(app: Express) {
 
       return res.json({
         challengeId: otpRow.id,
+        purpose: prevPurpose,
         maskedEmail: maskEmailAddress(targetEmail),
         expiresInSeconds: Math.floor(OTP_LOGIN_TTL_MS / 1000),
       });
@@ -630,12 +690,12 @@ export function registerAuthAndMailRoutes(app: Express) {
       }
       if (!isSmtpConfigured()) {
         return res.status(503).json({
-          error: "L'envoi du code de réinitialisation nécessite SMTP_PASS dans la configuration serveur.",
+          error: "L'envoi du code de réinitialisation nécessite SMTP_PASSWORD dans la configuration serveur.",
         });
       }
 
       const user = await findUserByIdentifier(email);
-      if (user && user.status !== 'suspendu' && user.status !== 'désactivé') {
+      if (user && user.status !== 'suspendu' && user.status !== 'désactivé' && user.status !== 'en_attente_otp') {
         const code = String(crypto.randomInt(100000, 1000000));
         await Db.otps.create({
           user_id: user.id,
@@ -758,7 +818,7 @@ export function registerAuthAndMailRoutes(app: Express) {
           return res.status(400).json({ error: 'Cet utilisateur ne possède pas une adresse email valide.' });
         }
         if (!isSmtpConfigured()) {
-          return res.status(503).json({ error: 'Configuration SMTP (SMTP_PASS) manquante sur le serveur.' });
+          return res.status(503).json({ error: 'Configuration SMTP (SMTP_PASSWORD) manquante sur le serveur.' });
         }
         const code = String(crypto.randomInt(100000, 1000000));
         await Db.otps.create({
@@ -787,8 +847,103 @@ export function registerAuthAndMailRoutes(app: Express) {
   });
 
   // ============================================================================
-  // ADMIN EMAIL CAMPAIGNS, DIAGNOSTICS & TRANSACTIONAL TRIGGERS
+  // PUBLIC NEWSLETTER SUBSCRIPTION + ADMIN EMAIL CAMPAIGNS & LOGS
   // ============================================================================
+
+  app.post('/api/mail/subscribe', async (req: Request, res: Response) => {
+    try {
+      const email = String(req.body?.email || '').trim().toLowerCase();
+      const name = String(req.body?.name || '').trim().slice(0, 120);
+      const source = String(req.body?.source || 'footer').trim().slice(0, 40) || 'footer';
+
+      if (!isValidEmailAddress(email)) {
+        return res.status(400).json({ error: 'Veuillez saisir une adresse email valide.' });
+      }
+
+      const existingList = (await Db.list('newsletter_subscribers', { limit: 2000 })) as any[];
+      const existing = existingList.find(
+        s => !s.deleted && String(s.email || '').trim().toLowerCase() === email
+      );
+      const now = Date.now();
+
+      if (existing) {
+        if (existing.status === 'actif') {
+          return res.json({
+            ok: true,
+            alreadySubscribed: true,
+            message: 'Vous êtes déjà inscrit à notre newsletter.',
+          });
+        }
+        await Db.update('newsletter_subscribers', existing.id, {
+          status: 'actif',
+          name: name || existing.name || '',
+          source: source || existing.source || 'footer',
+          subscribed_at: now,
+        });
+        sendNewsletterSubscribedEmail({
+          to: email,
+          name: name || existing.name || '',
+          appUrl: resolveAppOrigin(req),
+        }).catch(() => undefined);
+        return res.json({
+          ok: true,
+          reactivated: true,
+          message: 'Votre abonnement à la newsletter a été réactivé !',
+        });
+      }
+
+      await Db.create('newsletter_subscribers', {
+        email,
+        name,
+        source,
+        status: 'actif',
+        subscribed_at: now,
+      });
+
+      sendNewsletterSubscribedEmail({
+        to: email,
+        name,
+        appUrl: resolveAppOrigin(req),
+      }).catch(() => undefined);
+
+      return res.status(201).json({
+        ok: true,
+        message: 'Merci ! Vous êtes bien inscrit à notre newsletter.',
+      });
+    } catch {
+      return res.status(500).json({ error: 'Erreur lors de l’inscription à la newsletter.' });
+    }
+  });
+
+  app.post('/api/mail/contact', async (req: Request, res: Response) => {
+    try {
+      const body = req.body || {};
+      const name = String(body.name || '').trim().slice(0, 120);
+      const email = String(body.email || '').trim().toLowerCase();
+      const subject = String(body.subject || 'Demande de support').trim().slice(0, 180);
+      const message = String(body.message || '').trim().slice(0, 4000);
+      const source = String(body.source || 'contact').trim().slice(0, 30);
+
+      if (!isValidEmailAddress(email) || !message) {
+        return res.status(400).json({ error: 'Email ou message invalide.' });
+      }
+      if (!isSmtpConfigured()) {
+        return res.json({ ok: false, skipped: true });
+      }
+
+      const result = await sendContactNotificationEmails({
+        name,
+        email,
+        subject,
+        message,
+        source,
+        appUrl: resolveAppOrigin(req),
+      });
+      return res.json({ ok: true, ...result });
+    } catch {
+      return res.json({ ok: false });
+    }
+  });
 
   app.get('/api/mail/status', async (req: Request, res: Response) => {
     try {
@@ -796,16 +951,23 @@ export function registerAuthAndMailRoutes(app: Express) {
       if (!auth || !ADMIN_ROLES.has(String(auth.user.role || ''))) {
         return res.status(403).json({ error: 'Accès réservé aux administrateurs.' });
       }
-      const [campaigns, logs] = await Promise.all([
-        Db.list('email_campaigns', { limit: 200 }),
+      const [campaigns, logs, subscribers] = await Promise.all([
+        Db.list('email_campaigns', { limit: 250 }),
         Db.list('email_logs', { limit: 400 }),
+        Db.list('newsletter_subscribers', { limit: 2000 }),
       ]);
-      campaigns.sort((a, b) => (Number(b.sent_at || b.created_at) || 0) - (Number(a.sent_at || a.created_at) || 0));
+      campaigns.sort(
+        (a, b) => (Number(b.sent_at || b.updated_at || b.created_at) || 0) - (Number(a.sent_at || a.updated_at || a.created_at) || 0)
+      );
       logs.sort((a, b) => (Number(b.sent_at || b.created_at) || 0) - (Number(a.sent_at || a.created_at) || 0));
+      subscribers.sort(
+        (a, b) => (Number(b.subscribed_at || b.created_at) || 0) - (Number(a.subscribed_at || a.created_at) || 0)
+      );
       return res.json({
         smtp: getSmtpPublicInfo(),
         campaigns,
         logs,
+        subscribers,
       });
     } catch {
       return res.status(500).json({ error: 'Erreur lors du chargement de la messagerie.' });
@@ -824,7 +986,7 @@ export function registerAuthAndMailRoutes(app: Express) {
       }
       if (!isSmtpConfigured()) {
         return res.status(503).json({
-          error: 'SMTP_PASS non configuré dans les variables d’environnement serveur (.env / Secrets).',
+          error: 'SMTP_PASSWORD non configuré dans les variables d’environnement serveur (.env / Secrets).',
         });
       }
 
@@ -858,6 +1020,226 @@ export function registerAuthAndMailRoutes(app: Express) {
     }
   });
 
+  app.post('/api/mail/test-campaign', async (req: Request, res: Response) => {
+    try {
+      const auth = await resolveAuthenticatedUser(req);
+      if (!auth || !ADMIN_ROLES.has(String(auth.user.role || ''))) {
+        return res.status(403).json({ error: 'Accès réservé aux administrateurs.' });
+      }
+      if (!isSmtpConfigured()) {
+        return res.status(503).json({
+          error: 'SMTP_PASSWORD non configuré dans les variables d’environnement serveur (.env / Secrets).',
+        });
+      }
+
+      const body = req.body || {};
+      const targetEmail = String(body.targetEmail || auth.user.email || '').trim().toLowerCase();
+      const subject = String(body.subject || '').trim();
+      const preheader = String(body.preheader || '').trim();
+      const heading = String(body.heading || '').trim();
+      const bannerUrl = sanitizeCampaignUrl(String(body.bannerUrl || ''), resolveAppOrigin(req));
+      const bodyText = String(body.bodyText || '').trim();
+      const ctaLabel = String(body.ctaLabel || '').trim();
+      const ctaUrl = sanitizeCampaignUrl(String(body.ctaUrl || ''), resolveAppOrigin(req));
+
+      if (!isValidEmailAddress(targetEmail)) {
+        return res.status(400).json({ error: 'Adresse email de test invalide.' });
+      }
+      if (!subject || !bodyText) {
+        return res.status(400).json({ error: 'Renseignez l’objet et le contenu du message.' });
+      }
+
+      const sampleRec = { name: auth.user.name || 'Client', email: targetEmail };
+      const finalSubject = `[TEST] ${interpolateCampaignTokens(subject, sampleRec)}`.slice(0, 220);
+      const finalHeading = interpolateCampaignTokens(heading || subject, sampleRec);
+      const finalPreheader = interpolateCampaignTokens(preheader || subject, sampleRec);
+      const paragraphs = interpolateCampaignTokens(bodyText, sampleRec)
+        .split(/\n{2,}/)
+        .map(p => p.trim())
+        .filter(Boolean);
+
+      const { html, text } = renderBrandedEmail({
+        preheader: finalPreheader,
+        heading: finalHeading,
+        bannerUrl: bannerUrl || undefined,
+        greeting: `Bonjour ${sampleRec.name},`,
+        paragraphs,
+        ctaLabel: ctaLabel || undefined,
+        ctaUrl: ctaUrl || undefined,
+      });
+
+      const result = await sendEmail({
+        to: targetEmail,
+        toName: sampleRec.name,
+        subject: finalSubject,
+        template: 'campaign_test',
+        html,
+        text,
+      });
+
+      if (!result.sent) {
+        return res.status(502).json({ error: result.error || 'Échec de l’envoi d’aperçu.' });
+      }
+
+      return res.json({ ok: true, sentTo: targetEmail });
+    } catch {
+      return res.status(500).json({ error: 'Erreur lors de l’envoi de l’aperçu test.' });
+    }
+  });
+
+  app.post('/api/mail/save-draft', async (req: Request, res: Response) => {
+    try {
+      const auth = await resolveAuthenticatedUser(req);
+      if (!auth || !ADMIN_ROLES.has(String(auth.user.role || ''))) {
+        return res.status(403).json({ error: 'Accès réservé aux administrateurs.' });
+      }
+
+      const body = req.body || {};
+      const draftId = String(body.draftId || '').trim();
+      const subject = String(body.subject || '').trim();
+      const preheader = String(body.preheader || '').trim();
+      const heading = String(body.heading || '').trim();
+      const bannerUrl = sanitizeCampaignUrl(String(body.bannerUrl || ''), '');
+      const campaignType = String(body.campaignType || 'marketing').trim() || 'marketing';
+      const audience = String(body.audience || 'all_clients').trim();
+      const bodyText = String(body.bodyText || '').trim();
+      const ctaLabel = String(body.ctaLabel || '').trim();
+      const ctaUrl = sanitizeCampaignUrl(String(body.ctaUrl || ''), '');
+      const customEmails = Array.isArray(body.customEmails)
+        ? body.customEmails.map((e: unknown) => String(e || '').trim().toLowerCase()).filter(isValidEmailAddress)
+        : [];
+
+      if (!subject) {
+        return res.status(400).json({ error: 'Renseignez au moins l’objet pour enregistrer le brouillon.' });
+      }
+
+      const paragraphs = bodyText
+        .split(/\n{2,}/)
+        .map(p => p.trim())
+        .filter(Boolean);
+      const previewRendered = renderBrandedEmail({
+        preheader: preheader || subject,
+        heading: heading || subject,
+        bannerUrl: bannerUrl || undefined,
+        paragraphs,
+        ctaLabel: ctaLabel || undefined,
+        ctaUrl: ctaUrl || undefined,
+      });
+
+      const payload = {
+        subject: subject.slice(0, 220),
+        preheader: preheader.slice(0, 220),
+        heading: heading.slice(0, 220),
+        banner_url: bannerUrl,
+        campaign_type: campaignType,
+        audience,
+        recipient_emails: customEmails,
+        body_html: previewRendered.html,
+        body_text: bodyText,
+        cta_label: ctaLabel,
+        cta_url: ctaUrl,
+        status: 'brouillon',
+        sent_by: auth.user.email || auth.user.name || 'admin',
+      };
+
+      if (draftId) {
+        const existing = await Db.get('email_campaigns', draftId);
+        if (existing && !existing.deleted && existing.status === 'brouillon') {
+          const updated = await Db.update('email_campaigns', draftId, payload);
+          return res.json({ ok: true, campaign: updated });
+        }
+      }
+
+      const created = await Db.create('email_campaigns', {
+        ...payload,
+        recipients_count: customEmails.length,
+        sent_count: 0,
+        failed_count: 0,
+      });
+      return res.json({ ok: true, campaign: created });
+    } catch {
+      return res.status(500).json({ error: 'Erreur lors de la sauvegarde du brouillon.' });
+    }
+  });
+
+  app.post('/api/mail/delete-campaign', async (req: Request, res: Response) => {
+    try {
+      const auth = await resolveAuthenticatedUser(req);
+      if (!auth || !ADMIN_ROLES.has(String(auth.user.role || ''))) {
+        return res.status(403).json({ error: 'Accès réservé aux administrateurs.' });
+      }
+      const id = String(req.body?.id || '').trim();
+      if (!id) {
+        return res.status(400).json({ error: 'Identifiant campagne manquant.' });
+      }
+      const ok = await Db.remove('email_campaigns', id);
+      if (!ok) {
+        return res.status(404).json({ error: 'Campagne introuvable.' });
+      }
+      return res.json({ ok: true });
+    } catch {
+      return res.status(500).json({ error: 'Erreur lors de la suppression.' });
+    }
+  });
+
+  app.post('/api/mail/subscriber', async (req: Request, res: Response) => {
+    try {
+      const auth = await resolveAuthenticatedUser(req);
+      if (!auth || !ADMIN_ROLES.has(String(auth.user.role || ''))) {
+        return res.status(403).json({ error: 'Accès réservé aux administrateurs.' });
+      }
+      const action = String(req.body?.action || '').trim();
+      if (action === 'add') {
+        const email = String(req.body?.email || '').trim().toLowerCase();
+        const name = String(req.body?.name || '').trim().slice(0, 120);
+        if (!isValidEmailAddress(email)) {
+          return res.status(400).json({ error: 'Adresse email invalide.' });
+        }
+        const list = (await Db.list('newsletter_subscribers', { limit: 2000 })) as any[];
+        const existing = list.find(s => !s.deleted && String(s.email || '').trim().toLowerCase() === email);
+        const now = Date.now();
+        if (existing) {
+          const updated = await Db.update('newsletter_subscribers', existing.id, {
+            status: 'actif',
+            name: name || existing.name || '',
+            subscribed_at: now,
+          });
+          return res.json({ ok: true, subscriber: updated });
+        }
+        const created = await Db.create('newsletter_subscribers', {
+          email,
+          name,
+          source: 'admin',
+          status: 'actif',
+          subscribed_at: now,
+        });
+        return res.json({ ok: true, subscriber: created });
+      }
+
+      if (action === 'toggle') {
+        const id = String(req.body?.id || '').trim();
+        const sub = (await Db.get('newsletter_subscribers', id)) as any;
+        if (!sub || sub.deleted) {
+          return res.status(404).json({ error: 'Abonné introuvable.' });
+        }
+        const nextStatus = sub.status === 'actif' ? 'désabonné' : 'actif';
+        const updated = await Db.update('newsletter_subscribers', id, { status: nextStatus });
+        return res.json({ ok: true, subscriber: updated });
+      }
+
+      if (action === 'delete') {
+        const id = String(req.body?.id || '').trim();
+        const ok = await Db.remove('newsletter_subscribers', id);
+        if (!ok) return res.status(404).json({ error: 'Abonné introuvable.' });
+        return res.json({ ok: true });
+      }
+
+      return res.status(400).json({ error: 'Action invalide.' });
+    } catch {
+      return res.status(500).json({ error: 'Erreur lors de la gestion de l’abonné.' });
+    }
+  });
+
   app.post('/api/mail/send-campaign', async (req: Request, res: Response) => {
     try {
       const auth = await resolveAuthenticatedUser(req);
@@ -866,32 +1248,43 @@ export function registerAuthAndMailRoutes(app: Express) {
       }
       if (!isSmtpConfigured()) {
         return res.status(503).json({
-          error: 'SMTP_PASS non configuré dans les variables d’environnement serveur (.env / Secrets).',
+          error: 'SMTP_PASSWORD non configuré dans les variables d’environnement serveur (.env / Secrets).',
         });
       }
 
       const body = req.body || {};
+      const draftId = String(body.draftId || '').trim();
       const subject = String(body.subject || '').trim();
+      const preheader = String(body.preheader || '').trim();
+      const heading = String(body.heading || '').trim();
+      const bannerUrl = sanitizeCampaignUrl(String(body.bannerUrl || ''), '');
+      const campaignType = String(body.campaignType || 'marketing').trim() || 'marketing';
       const bodyText = String(body.bodyText || '').trim();
       const audience = String(body.audience || 'all_clients').trim();
       const ctaLabel = String(body.ctaLabel || '').trim();
-      const ctaUrl = String(body.ctaUrl || '').trim();
+      const ctaUrl = sanitizeCampaignUrl(String(body.ctaUrl || ''), '');
       const customEmailsInput = Array.isArray(body.customEmails) ? body.customEmails : [];
+      const excludeEmailsInput = Array.isArray(body.excludeEmails) ? body.excludeEmails : [];
 
       if (!subject || !bodyText) {
         return res.status(400).json({ error: 'Renseignez l’objet et le contenu du message.' });
       }
 
-      const [users, orders, customOrders] = await Promise.all([
+      const [users, orders, customOrders, subscribers] = await Promise.all([
         Db.list('users', { limit: 2000 }),
         Db.list('orders', { limit: 2000 }),
         Db.list('custom_orders', { limit: 2000 }),
+        Db.list('newsletter_subscribers', { limit: 2000 }).catch(() => []),
       ]);
+
+      const excludedSet = new Set<string>(
+        excludeEmailsInput.map((e: unknown) => String(e || '').trim().toLowerCase()).filter(Boolean)
+      );
 
       const recipientMap = new Map<string, string>();
       const addRecipient = (emailRaw: unknown, nameRaw?: unknown) => {
         const email = String(emailRaw || '').trim().toLowerCase();
-        if (!isValidEmailAddress(email)) return;
+        if (!isValidEmailAddress(email) || excludedSet.has(email)) return;
         const name = String(nameRaw || '').trim();
         if (!recipientMap.has(email) || (name && !recipientMap.get(email))) {
           recipientMap.set(email, name);
@@ -911,7 +1304,7 @@ export function registerAuthAndMailRoutes(app: Express) {
         }
       }
 
-      if (audience === 'all_clients') {
+      if (audience === 'everyone') {
         for (const u of users) {
           if (!u.deleted && u.status !== 'suspendu' && u.status !== 'désactivé' && !ADMIN_ROLES.has(String(u.role || ''))) {
             addRecipient(u.email, u.name);
@@ -922,6 +1315,25 @@ export function registerAuthAndMailRoutes(app: Express) {
         }
         for (const co of customOrders) {
           if (!co.deleted) addRecipient(co.customer_email, co.customer_name);
+        }
+        for (const s of subscribers as any[]) {
+          if (!s.deleted && s.status === 'actif') addRecipient(s.email, s.name);
+        }
+      } else if (audience === 'all_clients') {
+        for (const u of users) {
+          if (!u.deleted && u.status !== 'suspendu' && u.status !== 'désactivé' && !ADMIN_ROLES.has(String(u.role || ''))) {
+            addRecipient(u.email, u.name);
+          }
+        }
+        for (const o of orders) {
+          if (!o.deleted) addRecipient(o.customer_email, o.customer_name);
+        }
+        for (const co of customOrders) {
+          if (!co.deleted) addRecipient(co.customer_email, co.customer_name);
+        }
+      } else if (audience === 'newsletter') {
+        for (const s of subscribers as any[]) {
+          if (!s.deleted && s.status === 'actif') addRecipient(s.email, s.name);
         }
       } else if (audience === 'catalog_buyers') {
         for (const o of orders) {
@@ -952,7 +1364,6 @@ export function registerAuthAndMailRoutes(app: Express) {
         }
       }
 
-      // Always allow extra customEmails appended explicitly
       if (audience !== 'custom_list' && customEmailsInput.length > 0) {
         for (const raw of customEmailsInput) addRecipient(raw);
       }
@@ -963,21 +1374,25 @@ export function registerAuthAndMailRoutes(app: Express) {
       }
 
       const now = Date.now();
-      const appUrl = resolveAppOrigin(req);
-      const paragraphs = bodyText
+      const previewParagraphs = bodyText
         .split(/\n{2,}/)
         .map(p => p.trim())
         .filter(Boolean);
       const previewRendered = renderBrandedEmail({
-        preheader: subject,
-        heading: subject,
-        paragraphs,
+        preheader: preheader || subject,
+        heading: heading || subject,
+        bannerUrl: bannerUrl || undefined,
+        paragraphs: previewParagraphs,
         ctaLabel: ctaLabel || undefined,
         ctaUrl: ctaUrl || undefined,
       });
 
-      const campaign = await Db.create('email_campaigns', {
+      const baseCampaignFields = {
         subject: subject.slice(0, 220),
+        preheader: preheader.slice(0, 220),
+        heading: heading.slice(0, 220),
+        banner_url: bannerUrl,
+        campaign_type: campaignType,
         audience,
         recipient_emails: recipients.map(r => r.email),
         body_html: previewRendered.html,
@@ -990,8 +1405,20 @@ export function registerAuthAndMailRoutes(app: Express) {
         status: 'en cours',
         sent_by: auth.user.email || auth.user.name || 'admin',
         sent_at: now,
-      });
+      };
 
+      let campaign: any = null;
+      if (draftId) {
+        const existingDraft = await Db.get('email_campaigns', draftId);
+        if (existingDraft && !existingDraft.deleted && existingDraft.status === 'brouillon') {
+          campaign = await Db.update('email_campaigns', draftId, baseCampaignFields);
+        }
+      }
+      if (!campaign) {
+        campaign = await Db.create('email_campaigns', baseCampaignFields);
+      }
+
+      const bodyUsesNomToken = /\{\{\s*nom\s*\}\}/i.test(bodyText);
       let sentCount = 0;
       let failedCount = 0;
       const BATCH_SIZE = 5;
@@ -999,18 +1426,27 @@ export function registerAuthAndMailRoutes(app: Express) {
         const chunk = recipients.slice(i, i + BATCH_SIZE);
         const results = await Promise.all(
           chunk.map(rec => {
+            const personalizedSubject = interpolateCampaignTokens(subject, rec).slice(0, 220);
+            const personalizedHeading = interpolateCampaignTokens(heading || subject, rec);
+            const personalizedPreheader = interpolateCampaignTokens(preheader || subject, rec);
+            const personalizedParagraphs = interpolateCampaignTokens(bodyText, rec)
+              .split(/\n{2,}/)
+              .map(p => p.trim())
+              .filter(Boolean);
+
             const { html, text } = renderBrandedEmail({
-              preheader: subject,
-              heading: subject,
-              greeting: rec.name ? `Bonjour ${rec.name},` : undefined,
-              paragraphs,
+              preheader: personalizedPreheader,
+              heading: personalizedHeading,
+              bannerUrl: bannerUrl || undefined,
+              greeting: !bodyUsesNomToken && rec.name ? `Bonjour ${rec.name},` : undefined,
+              paragraphs: personalizedParagraphs,
               ctaLabel: ctaLabel || undefined,
               ctaUrl: ctaUrl || undefined,
             });
             return sendEmail({
               to: rec.email,
               toName: rec.name,
-              subject,
+              subject: personalizedSubject,
               template: 'campaign',
               html,
               text,

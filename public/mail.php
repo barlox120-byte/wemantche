@@ -15,6 +15,58 @@ function readMailJsonBody(): array {
     return is_array($decoded) ? $decoded : [];
 }
 
+function wmBindAndExecute(PDOStatement $stmt, array $typedValues): void {
+    foreach ($typedValues as $param => $val) {
+        if (is_bool($val)) {
+            $stmt->bindValue($param, $val, PDO::PARAM_BOOL);
+        } elseif (is_int($val)) {
+            $stmt->bindValue($param, $val, PDO::PARAM_INT);
+        } elseif ($val === null) {
+            $stmt->bindValue($param, null, PDO::PARAM_NULL);
+        } else {
+            $stmt->bindValue($param, (string)$val, PDO::PARAM_STR);
+        }
+    }
+    $stmt->execute();
+}
+
+function wmInsertCampaignRow(PDO $pdo, array $fields): void {
+    $existing = wmGetExistingColumns($pdo, 'email_campaigns');
+    $cols = [];
+    $placeholders = [];
+    $params = [];
+    foreach ($fields as $col => $meta) {
+        if (!empty($existing) && !isset($existing[$col])) {
+            continue;
+        }
+        $cols[] = '"' . $col . '"';
+        $placeholders[] = !empty($meta['jsonb']) ? ('CAST(:' . $col . ' AS jsonb)') : (':' . $col);
+        $params[':' . $col] = $meta['value'];
+    }
+    $sql = sprintf('INSERT INTO "email_campaigns" (%s) VALUES (%s)', implode(', ', $cols), implode(', ', $placeholders));
+    wmBindAndExecute($pdo->prepare($sql), $params);
+}
+
+function wmUpdateCampaignRow(PDO $pdo, string $id, array $fields): void {
+    $existing = wmGetExistingColumns($pdo, 'email_campaigns');
+    $sets = [];
+    $params = [':__id' => $id];
+    foreach ($fields as $col => $meta) {
+        if (!empty($existing) && !isset($existing[$col])) {
+            continue;
+        }
+        $sets[] = !empty($meta['jsonb'])
+            ? sprintf('"%s" = CAST(:%s AS jsonb)', $col, $col)
+            : sprintf('"%s" = :%s', $col, $col);
+        $params[':' . $col] = $meta['value'];
+    }
+    if (empty($sets)) {
+        return;
+    }
+    $sql = sprintf('UPDATE "email_campaigns" SET %s WHERE "id" = :__id', implode(', ', $sets));
+    wmBindAndExecute($pdo->prepare($sql), $params);
+}
+
 $action = trim((string)($_GET['__action'] ?? ''));
 $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
 
@@ -22,6 +74,96 @@ try {
     $pdo = getPdo();
     wmEnsureAuthAndMailTables($pdo);
 
+    // Endpoint public : inscription newsletter depuis le footer / landing page
+    if ($action === 'subscribe' && $method === 'POST') {
+        $body = readMailJsonBody();
+        $email = strtolower(trim((string)($body['email'] ?? '')));
+        $name = mb_substr(trim((string)($body['name'] ?? '')), 0, 120, 'UTF-8');
+        $source = mb_substr(trim((string)($body['source'] ?? 'footer')), 0, 40, 'UTF-8') ?: 'footer';
+
+        if (!wmIsValidEmail($email)) {
+            sendJson(400, ['error' => 'Veuillez saisir une adresse email valide.']);
+        }
+
+        $nowMs = (int)round(microtime(true) * 1000);
+        $findStmt = $pdo->prepare('SELECT "id", "name", "status", "deleted" FROM "newsletter_subscribers" WHERE LOWER("email") = :email LIMIT 1');
+        $findStmt->execute([':email' => $email]);
+        $existing = $findStmt->fetch();
+
+        if ($existing) {
+            if (empty($existing['deleted']) && ($existing['status'] ?? '') === 'actif') {
+                sendJson(200, [
+                    'ok' => true,
+                    'alreadySubscribed' => true,
+                    'message' => 'Vous êtes déjà inscrit à notre newsletter.',
+                ]);
+            }
+            $upd = $pdo->prepare('
+                UPDATE "newsletter_subscribers"
+                SET "status" = \'actif\', "deleted" = false, "name" = :name, "source" = :source, "subscribed_at" = :sa, "updated_at" = :ua
+                WHERE "id" = :id
+            ');
+            $upd->execute([
+                ':name' => $name !== '' ? $name : (string)($existing['name'] ?? ''),
+                ':source' => $source,
+                ':sa' => $nowMs,
+                ':ua' => $nowMs,
+                ':id' => $existing['id'],
+            ]);
+            try {
+                wmSendNewsletterSubscribedEmail($pdo, $email, $name !== '' ? $name : (string)($existing['name'] ?? ''));
+            } catch (Throwable $ignored) {
+            }
+            sendJson(200, [
+                'ok' => true,
+                'reactivated' => true,
+                'message' => 'Votre abonnement à la newsletter a été réactivé !',
+            ]);
+        }
+
+        $ins = $pdo->prepare('
+            INSERT INTO "newsletter_subscribers" ("id", "email", "name", "source", "status", "subscribed_at", "created_at", "updated_at", "deleted")
+            VALUES (:id, :email, :name, :source, \'actif\', :sa, :ca, :ua, false)
+        ');
+        $ins->execute([
+            ':id' => makeId('newsletter_subscribers'),
+            ':email' => $email,
+            ':name' => $name,
+            ':source' => $source,
+            ':sa' => $nowMs,
+            ':ca' => $nowMs,
+            ':ua' => $nowMs,
+        ]);
+        try {
+            wmSendNewsletterSubscribedEmail($pdo, $email, $name);
+        } catch (Throwable $ignored) {
+        }
+        sendJson(201, [
+            'ok' => true,
+            'message' => 'Merci ! Vous êtes bien inscrit à notre newsletter.',
+        ]);
+    }
+
+    if ($action === 'contact' && $method === 'POST') {
+        $body = readMailJsonBody();
+        $name = mb_substr(trim((string)($body['name'] ?? '')), 0, 120, 'UTF-8');
+        $email = strtolower(trim((string)($body['email'] ?? '')));
+        $subject = mb_substr(trim((string)($body['subject'] ?? 'Demande de support')), 0, 180, 'UTF-8');
+        $message = mb_substr(trim((string)($body['message'] ?? '')), 0, 4000, 'UTF-8');
+        $source = mb_substr(trim((string)($body['source'] ?? 'contact')), 0, 30, 'UTF-8');
+
+        if (!wmIsValidEmail($email) || $message === '') {
+            sendJson(400, ['error' => 'Email ou message invalide.']);
+        }
+        if (!wmIsSmtpConfigured()) {
+            sendJson(200, ['ok' => false, 'skipped' => true]);
+        }
+
+        $res = wmSendContactNotificationEmails($pdo, $name, $email, $subject, $message, $source);
+        sendJson(200, array_merge(['ok' => true], $res));
+    }
+
+    // Toutes les routes suivantes exigent une session administrateur
     $auth = wmResolveAuthenticatedUser($pdo);
     if ($auth === null || !in_array((string)($auth['user']['role'] ?? ''), wmAdminRoles(), true)) {
         sendJson(403, ['error' => 'Accès réservé aux administrateurs.']);
@@ -29,7 +171,7 @@ try {
     $adminUser = $auth['user'];
 
     if ($action === 'status' && $method === 'GET') {
-        $campStmt = $pdo->query('SELECT * FROM "email_campaigns" WHERE ("deleted" = false OR "deleted" IS NULL) ORDER BY COALESCE("sent_at", "created_at") DESC LIMIT 200');
+        $campStmt = $pdo->query('SELECT * FROM "email_campaigns" WHERE ("deleted" = false OR "deleted" IS NULL) ORDER BY COALESCE("sent_at", "updated_at", "created_at") DESC LIMIT 250');
         $campaigns = [];
         foreach ($campStmt->fetchAll() as $row) {
             if (isset($row['recipient_emails']) && is_string($row['recipient_emails'])) {
@@ -40,10 +182,14 @@ try {
         $logStmt = $pdo->query('SELECT * FROM "email_logs" WHERE ("deleted" = false OR "deleted" IS NULL) ORDER BY COALESCE("sent_at", "created_at") DESC LIMIT 400');
         $logs = $logStmt->fetchAll();
 
+        $subStmt = $pdo->query('SELECT * FROM "newsletter_subscribers" WHERE ("deleted" = false OR "deleted" IS NULL) ORDER BY COALESCE("subscribed_at", "created_at") DESC LIMIT 2000');
+        $subscribers = $subStmt->fetchAll();
+
         sendJson(200, [
             'smtp' => wmGetSmtpPublicInfo(),
             'campaigns' => $campaigns,
             'logs' => $logs,
+            'subscribers' => $subscribers,
         ]);
     }
 
@@ -54,7 +200,7 @@ try {
             sendJson(400, ['error' => 'Adresse email de test invalide.']);
         }
         if (!wmIsSmtpConfigured()) {
-            sendJson(503, ['error' => 'SMTP_PASS non configuré dans les variables d’environnement serveur (.env / Secrets).']);
+            sendJson(503, ['error' => 'SMTP_PASSWORD non configuré dans les variables d’environnement serveur (.env / Secrets).']);
         }
 
         $appUrl = resolveSafeOrigin();
@@ -83,18 +229,238 @@ try {
         sendJson(200, ['ok' => true, 'messageId' => $res['messageId'] ?? '']);
     }
 
+    if ($action === 'test-campaign' && $method === 'POST') {
+        if (!wmIsSmtpConfigured()) {
+            sendJson(503, ['error' => 'SMTP_PASSWORD non configuré dans les variables d’environnement serveur (.env / Secrets).']);
+        }
+        $body = readMailJsonBody();
+        $targetEmail = strtolower(trim((string)($body['targetEmail'] ?? ($adminUser['email'] ?? ''))));
+        $subject = trim((string)($body['subject'] ?? ''));
+        $preheader = trim((string)($body['preheader'] ?? ''));
+        $heading = trim((string)($body['heading'] ?? ''));
+        $bannerUrl = wmSanitizeCtaUrl((string)($body['bannerUrl'] ?? ''), resolveSafeOrigin());
+        $bodyText = trim((string)($body['bodyText'] ?? ''));
+        $ctaLabel = trim((string)($body['ctaLabel'] ?? ''));
+        $ctaUrl = wmSanitizeCtaUrl((string)($body['ctaUrl'] ?? ''), resolveSafeOrigin());
+
+        if (!wmIsValidEmail($targetEmail)) {
+            sendJson(400, ['error' => 'Adresse email de test invalide.']);
+        }
+        if ($subject === '' || $bodyText === '') {
+            sendJson(400, ['error' => 'Renseignez l’objet et le contenu du message.']);
+        }
+
+        $sampleName = (string)(($adminUser['name'] ?? '') ?: 'Client');
+        $finalSubject = mb_substr('[TEST] ' . wmInterpolateCampaignTokens($subject, $sampleName, $targetEmail), 0, 220, 'UTF-8');
+        $finalHeading = wmInterpolateCampaignTokens($heading !== '' ? $heading : $subject, $sampleName, $targetEmail);
+        $finalPreheader = wmInterpolateCampaignTokens($preheader !== '' ? $preheader : $subject, $sampleName, $targetEmail);
+        $interpolatedBody = wmInterpolateCampaignTokens($bodyText, $sampleName, $targetEmail);
+        $paragraphs = array_values(array_filter(array_map('trim', preg_split('/\R{2,}/', $interpolatedBody) ?: []), static fn($p) => $p !== ''));
+
+        $rendered = wmRenderBrandedEmail([
+            'preheader' => $finalPreheader,
+            'heading' => $finalHeading,
+            'bannerUrl' => $bannerUrl,
+            'greeting' => 'Bonjour ' . $sampleName . ',',
+            'paragraphs' => $paragraphs,
+            'ctaLabel' => $ctaLabel,
+            'ctaUrl' => $ctaUrl,
+        ]);
+
+        $res = wmSendEmail($pdo, [
+            'to' => $targetEmail,
+            'toName' => $sampleName,
+            'subject' => $finalSubject,
+            'template' => 'campaign_test',
+            'html' => $rendered['html'],
+            'text' => $rendered['text'],
+        ]);
+        if (empty($res['sent'])) {
+            sendJson(502, ['error' => $res['error'] ?? 'Échec de l’envoi d’aperçu.']);
+        }
+        sendJson(200, ['ok' => true, 'sentTo' => $targetEmail]);
+    }
+
+    if ($action === 'save-draft' && $method === 'POST') {
+        $body = readMailJsonBody();
+        $draftId = trim((string)($body['draftId'] ?? ''));
+        $subject = trim((string)($body['subject'] ?? ''));
+        $preheader = trim((string)($body['preheader'] ?? ''));
+        $heading = trim((string)($body['heading'] ?? ''));
+        $bannerUrl = wmSanitizeCtaUrl((string)($body['bannerUrl'] ?? ''), '');
+        $campaignType = trim((string)($body['campaignType'] ?? 'marketing')) ?: 'marketing';
+        $audience = trim((string)($body['audience'] ?? 'all_clients'));
+        $bodyText = trim((string)($body['bodyText'] ?? ''));
+        $ctaLabel = trim((string)($body['ctaLabel'] ?? ''));
+        $ctaUrl = wmSanitizeCtaUrl((string)($body['ctaUrl'] ?? ''), '');
+        $rawCustom = is_array($body['customEmails'] ?? null) ? $body['customEmails'] : [];
+        $customEmails = [];
+        foreach ($rawCustom as $ce) {
+            $clean = strtolower(trim((string)$ce));
+            if (wmIsValidEmail($clean)) {
+                $customEmails[] = $clean;
+            }
+        }
+        $customEmails = array_values(array_unique($customEmails));
+
+        if ($subject === '') {
+            sendJson(400, ['error' => 'Renseignez au moins l’objet pour enregistrer le brouillon.']);
+        }
+
+        $paragraphs = array_values(array_filter(array_map('trim', preg_split('/\R{2,}/', $bodyText) ?: []), static fn($p) => $p !== ''));
+        $rendered = wmRenderBrandedEmail([
+            'preheader' => $preheader !== '' ? $preheader : $subject,
+            'heading' => $heading !== '' ? $heading : $subject,
+            'bannerUrl' => $bannerUrl,
+            'paragraphs' => $paragraphs,
+            'ctaLabel' => $ctaLabel,
+            'ctaUrl' => $ctaUrl,
+        ]);
+
+        $nowMs = (int)round(microtime(true) * 1000);
+        $sentBy = (string)(($adminUser['email'] ?? '') ?: ($adminUser['name'] ?? 'admin'));
+        $safeSubject = mb_substr($subject, 0, 220, 'UTF-8');
+        $safePreheader = mb_substr($preheader, 0, 220, 'UTF-8');
+        $safeHeading = mb_substr($heading, 0, 220, 'UTF-8');
+        $emailsJson = json_encode($customEmails, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '[]';
+
+        $campaignPayload = [
+            'subject' => ['value' => $safeSubject],
+            'preheader' => ['value' => $safePreheader],
+            'heading' => ['value' => $safeHeading],
+            'banner_url' => ['value' => $bannerUrl],
+            'campaign_type' => ['value' => $campaignType],
+            'audience' => ['value' => $audience],
+            'recipient_emails' => ['value' => $emailsJson, 'jsonb' => true],
+            'body_html' => ['value' => $rendered['html']],
+            'body_text' => ['value' => $bodyText],
+            'cta_label' => ['value' => $ctaLabel],
+            'cta_url' => ['value' => $ctaUrl],
+            'recipients_count' => ['value' => count($customEmails)],
+            'sent_by' => ['value' => $sentBy],
+            'updated_at' => ['value' => $nowMs],
+        ];
+
+        if ($draftId !== '') {
+            $chk = $pdo->prepare('SELECT "id", "status", "deleted" FROM "email_campaigns" WHERE "id" = :id LIMIT 1');
+            $chk->execute([':id' => $draftId]);
+            $ex = $chk->fetch();
+            if ($ex && empty($ex['deleted']) && ($ex['status'] ?? '') === 'brouillon') {
+                wmUpdateCampaignRow($pdo, $draftId, $campaignPayload);
+                sendJson(200, ['ok' => true, 'campaign' => ['id' => $draftId, 'subject' => $safeSubject, 'status' => 'brouillon']]);
+            }
+        }
+
+        $newId = makeId('email_campaigns');
+        wmInsertCampaignRow($pdo, array_merge(
+            ['id' => ['value' => $newId]],
+            $campaignPayload,
+            [
+                'sent_count' => ['value' => 0],
+                'failed_count' => ['value' => 0],
+                'status' => ['value' => 'brouillon'],
+                'created_at' => ['value' => $nowMs],
+                'deleted' => ['value' => false],
+            ]
+        ));
+        sendJson(200, ['ok' => true, 'campaign' => ['id' => $newId, 'subject' => $safeSubject, 'status' => 'brouillon']]);
+    }
+
+    if ($action === 'delete-campaign' && $method === 'POST') {
+        $body = readMailJsonBody();
+        $id = trim((string)($body['id'] ?? ''));
+        if ($id === '') {
+            sendJson(400, ['error' => 'Identifiant campagne manquant.']);
+        }
+        $upd = $pdo->prepare('UPDATE "email_campaigns" SET "deleted" = true, "updated_at" = :ua WHERE "id" = :id');
+        $upd->execute([':ua' => (int)round(microtime(true) * 1000), ':id' => $id]);
+        if ($upd->rowCount() === 0) {
+            sendJson(404, ['error' => 'Campagne introuvable.']);
+        }
+        sendJson(200, ['ok' => true]);
+    }
+
+    if ($action === 'subscriber' && $method === 'POST') {
+        $body = readMailJsonBody();
+        $subAction = trim((string)($body['action'] ?? ''));
+        $nowMs = (int)round(microtime(true) * 1000);
+
+        if ($subAction === 'add') {
+            $email = strtolower(trim((string)($body['email'] ?? '')));
+            $name = mb_substr(trim((string)($body['name'] ?? '')), 0, 120, 'UTF-8');
+            if (!wmIsValidEmail($email)) {
+                sendJson(400, ['error' => 'Adresse email invalide.']);
+            }
+            $find = $pdo->prepare('SELECT "id", "name" FROM "newsletter_subscribers" WHERE LOWER("email") = :email LIMIT 1');
+            $find->execute([':email' => $email]);
+            $ex = $find->fetch();
+            if ($ex) {
+                $upd = $pdo->prepare('UPDATE "newsletter_subscribers" SET "status" = \'actif\', "deleted" = false, "name" = :name, "subscribed_at" = :sa, "updated_at" = :ua WHERE "id" = :id');
+                $upd->execute([
+                    ':name' => $name !== '' ? $name : (string)($ex['name'] ?? ''),
+                    ':sa' => $nowMs,
+                    ':ua' => $nowMs,
+                    ':id' => $ex['id'],
+                ]);
+                sendJson(200, ['ok' => true]);
+            }
+            $ins = $pdo->prepare('INSERT INTO "newsletter_subscribers" ("id", "email", "name", "source", "status", "subscribed_at", "created_at", "updated_at", "deleted") VALUES (:id, :email, :name, \'admin\', \'actif\', :sa, :ca, :ua, false)');
+            $ins->execute([
+                ':id' => makeId('newsletter_subscribers'),
+                ':email' => $email,
+                ':name' => $name,
+                ':sa' => $nowMs,
+                ':ca' => $nowMs,
+                ':ua' => $nowMs,
+            ]);
+            sendJson(200, ['ok' => true]);
+        }
+
+        if ($subAction === 'toggle') {
+            $id = trim((string)($body['id'] ?? ''));
+            $find = $pdo->prepare('SELECT "id", "status", "deleted" FROM "newsletter_subscribers" WHERE "id" = :id LIMIT 1');
+            $find->execute([':id' => $id]);
+            $ex = $find->fetch();
+            if (!$ex || !empty($ex['deleted'])) {
+                sendJson(404, ['error' => 'Abonné introuvable.']);
+            }
+            $nextStatus = ($ex['status'] ?? '') === 'actif' ? 'désabonné' : 'actif';
+            $upd = $pdo->prepare('UPDATE "newsletter_subscribers" SET "status" = :st, "updated_at" = :ua WHERE "id" = :id');
+            $upd->execute([':st' => $nextStatus, ':ua' => $nowMs, ':id' => $id]);
+            sendJson(200, ['ok' => true, 'status' => $nextStatus]);
+        }
+
+        if ($subAction === 'delete') {
+            $id = trim((string)($body['id'] ?? ''));
+            $upd = $pdo->prepare('UPDATE "newsletter_subscribers" SET "deleted" = true, "updated_at" = :ua WHERE "id" = :id');
+            $upd->execute([':ua' => $nowMs, ':id' => $id]);
+            if ($upd->rowCount() === 0) {
+                sendJson(404, ['error' => 'Abonné introuvable.']);
+            }
+            sendJson(200, ['ok' => true]);
+        }
+
+        sendJson(400, ['error' => 'Action invalide.']);
+    }
+
     if ($action === 'send-campaign' && $method === 'POST') {
         if (!wmIsSmtpConfigured()) {
-            sendJson(503, ['error' => 'SMTP_PASS non configuré dans les variables d’environnement serveur (.env / Secrets).']);
+            sendJson(503, ['error' => 'SMTP_PASSWORD non configuré dans les variables d’environnement serveur (.env / Secrets).']);
         }
 
         $body = readMailJsonBody();
+        $draftId = trim((string)($body['draftId'] ?? ''));
         $subject = trim((string)($body['subject'] ?? ''));
+        $preheader = trim((string)($body['preheader'] ?? ''));
+        $heading = trim((string)($body['heading'] ?? ''));
+        $bannerUrl = wmSanitizeCtaUrl((string)($body['bannerUrl'] ?? ''), '');
+        $campaignType = trim((string)($body['campaignType'] ?? 'marketing')) ?: 'marketing';
         $bodyText = trim((string)($body['bodyText'] ?? ''));
         $audience = trim((string)($body['audience'] ?? 'all_clients'));
         $ctaLabel = trim((string)($body['ctaLabel'] ?? ''));
-        $ctaUrl = trim((string)($body['ctaUrl'] ?? ''));
+        $ctaUrl = wmSanitizeCtaUrl((string)($body['ctaUrl'] ?? ''), '');
         $customEmailsInput = is_array($body['customEmails'] ?? null) ? $body['customEmails'] : [];
+        $excludeEmailsInput = is_array($body['excludeEmails'] ?? null) ? $body['excludeEmails'] : [];
 
         if ($subject === '' || $bodyText === '') {
             sendJson(400, ['error' => 'Renseignez l’objet et le contenu du message.']);
@@ -103,11 +469,20 @@ try {
         $users = $pdo->query('SELECT "email", "name", "role", "status", "deleted" FROM "users" WHERE ("deleted" = false OR "deleted" IS NULL) LIMIT 2000')->fetchAll();
         $orders = $pdo->query('SELECT "customer_email", "customer_name", "status", "deleted" FROM "orders" WHERE ("deleted" = false OR "deleted" IS NULL) LIMIT 2000')->fetchAll();
         $customOrders = $pdo->query('SELECT "customer_email", "customer_name", "deleted" FROM "custom_orders" WHERE ("deleted" = false OR "deleted" IS NULL) LIMIT 2000')->fetchAll();
+        $subscribers = $pdo->query('SELECT "email", "name", "status", "deleted" FROM "newsletter_subscribers" WHERE ("deleted" = false OR "deleted" IS NULL) LIMIT 2000')->fetchAll();
+
+        $excludedSet = [];
+        foreach ($excludeEmailsInput as $exRaw) {
+            $em = strtolower(trim((string)$exRaw));
+            if ($em !== '') {
+                $excludedSet[$em] = true;
+            }
+        }
 
         $recipientMap = [];
-        $addRecipient = static function ($emailRaw, $nameRaw = '') use (&$recipientMap): void {
+        $addRecipient = static function ($emailRaw, $nameRaw = '') use (&$recipientMap, $excludedSet): void {
             $email = strtolower(trim((string)$emailRaw));
-            if (!wmIsValidEmail($email)) {
+            if (!wmIsValidEmail($email) || isset($excludedSet[$email])) {
                 return;
             }
             $name = trim((string)$nameRaw);
@@ -130,7 +505,7 @@ try {
         }
 
         $adminRoles = wmAdminRoles();
-        if ($audience === 'all_clients') {
+        if ($audience === 'everyone') {
             foreach ($users as $u) {
                 if (($u['status'] ?? '') !== 'suspendu' && ($u['status'] ?? '') !== 'désactivé' && !in_array((string)($u['role'] ?? ''), $adminRoles, true)) {
                     $addRecipient($u['email'] ?? '', $u['name'] ?? '');
@@ -141,6 +516,29 @@ try {
             }
             foreach ($customOrders as $co) {
                 $addRecipient($co['customer_email'] ?? '', $co['customer_name'] ?? '');
+            }
+            foreach ($subscribers as $sub) {
+                if (($sub['status'] ?? '') === 'actif') {
+                    $addRecipient($sub['email'] ?? '', $sub['name'] ?? '');
+                }
+            }
+        } elseif ($audience === 'all_clients') {
+            foreach ($users as $u) {
+                if (($u['status'] ?? '') !== 'suspendu' && ($u['status'] ?? '') !== 'désactivé' && !in_array((string)($u['role'] ?? ''), $adminRoles, true)) {
+                    $addRecipient($u['email'] ?? '', $u['name'] ?? '');
+                }
+            }
+            foreach ($orders as $o) {
+                $addRecipient($o['customer_email'] ?? '', $o['customer_name'] ?? '');
+            }
+            foreach ($customOrders as $co) {
+                $addRecipient($co['customer_email'] ?? '', $co['customer_name'] ?? '');
+            }
+        } elseif ($audience === 'newsletter') {
+            foreach ($subscribers as $sub) {
+                if (($sub['status'] ?? '') === 'actif') {
+                    $addRecipient($sub['email'] ?? '', $sub['name'] ?? '');
+                }
             }
         } elseif ($audience === 'catalog_buyers') {
             foreach ($orders as $o) {
@@ -185,61 +583,89 @@ try {
 
         $paragraphs = array_values(array_filter(array_map('trim', preg_split('/\R{2,}/', $bodyText) ?: []), static fn($p) => $p !== ''));
         $previewRendered = wmRenderBrandedEmail([
-            'preheader' => $subject,
-            'heading' => $subject,
+            'preheader' => $preheader !== '' ? $preheader : $subject,
+            'heading' => $heading !== '' ? $heading : $subject,
+            'bannerUrl' => $bannerUrl,
             'paragraphs' => $paragraphs,
-            'ctaLabel' => $ctaLabel !== '' ? $ctaLabel : null,
-            'ctaUrl' => $ctaUrl !== '' ? $ctaUrl : null,
+            'ctaLabel' => $ctaLabel,
+            'ctaUrl' => $ctaUrl,
         ]);
 
-        $campaignId = makeId('email_campaigns');
         $nowMs = (int)round(microtime(true) * 1000);
         $recipientEmailsList = array_keys($recipientMap);
         $safeSubject = mb_substr($subject, 0, 220, 'UTF-8');
+        $safePreheader = mb_substr($preheader, 0, 220, 'UTF-8');
+        $safeHeading = mb_substr($heading, 0, 220, 'UTF-8');
         $sentBy = (string)(($adminUser['email'] ?? '') ?: ($adminUser['name'] ?? 'admin'));
+        $emailsJson = json_encode($recipientEmailsList, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '[]';
 
-        $ins = $pdo->prepare('
-            INSERT INTO "email_campaigns" (
-                "id", "subject", "audience", "recipient_emails", "body_html", "body_text",
-                "cta_label", "cta_url", "recipients_count", "sent_count", "failed_count",
-                "status", "sent_by", "sent_at", "created_at", "updated_at", "deleted"
-            ) VALUES (
-                :id, :subject, :audience, CAST(:recipient_emails AS jsonb), :body_html, :body_text,
-                :cta_label, :cta_url, :recipients_count, 0, 0,
-                \'en cours\', :sent_by, :sent_at, :created_at, :updated_at, false
-            )
-        ');
-        $ins->execute([
-            ':id' => $campaignId,
-            ':subject' => $safeSubject,
-            ':audience' => $audience,
-            ':recipient_emails' => json_encode($recipientEmailsList, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '[]',
-            ':body_html' => $previewRendered['html'],
-            ':body_text' => $bodyText,
-            ':cta_label' => $ctaLabel,
-            ':cta_url' => $ctaUrl,
-            ':recipients_count' => count($recipientEmailsList),
-            ':sent_by' => $sentBy,
-            ':sent_at' => $nowMs,
-            ':created_at' => $nowMs,
-            ':updated_at' => $nowMs,
-        ]);
+        $campaignFields = [
+            'subject' => ['value' => $safeSubject],
+            'preheader' => ['value' => $safePreheader],
+            'heading' => ['value' => $safeHeading],
+            'banner_url' => ['value' => $bannerUrl],
+            'campaign_type' => ['value' => $campaignType],
+            'audience' => ['value' => $audience],
+            'recipient_emails' => ['value' => $emailsJson, 'jsonb' => true],
+            'body_html' => ['value' => $previewRendered['html']],
+            'body_text' => ['value' => $bodyText],
+            'cta_label' => ['value' => $ctaLabel],
+            'cta_url' => ['value' => $ctaUrl],
+            'recipients_count' => ['value' => count($recipientEmailsList)],
+            'status' => ['value' => 'en cours'],
+            'sent_by' => ['value' => $sentBy],
+            'sent_at' => ['value' => $nowMs],
+            'updated_at' => ['value' => $nowMs],
+        ];
 
+        $campaignId = '';
+        if ($draftId !== '') {
+            $chk = $pdo->prepare('SELECT "id", "status", "deleted" FROM "email_campaigns" WHERE "id" = :id LIMIT 1');
+            $chk->execute([':id' => $draftId]);
+            $ex = $chk->fetch();
+            if ($ex && empty($ex['deleted']) && ($ex['status'] ?? '') === 'brouillon') {
+                $campaignId = $draftId;
+                wmUpdateCampaignRow($pdo, $campaignId, $campaignFields);
+            }
+        }
+
+        if ($campaignId === '') {
+            $campaignId = makeId('email_campaigns');
+            wmInsertCampaignRow($pdo, array_merge(
+                ['id' => ['value' => $campaignId]],
+                $campaignFields,
+                [
+                    'sent_count' => ['value' => 0],
+                    'failed_count' => ['value' => 0],
+                    'created_at' => ['value' => $nowMs],
+                    'deleted' => ['value' => false],
+                ]
+            ));
+        }
+
+        $bodyUsesNomToken = (bool)preg_match('/\{\{\s*nom\s*\}\}/i', $bodyText);
         $sentCount = 0;
         $failedCount = 0;
         foreach ($recipientMap as $recEmail => $recName) {
+            $persSubject = mb_substr(wmInterpolateCampaignTokens($subject, $recName, $recEmail), 0, 220, 'UTF-8');
+            $persHeading = wmInterpolateCampaignTokens($heading !== '' ? $heading : $subject, $recName, $recEmail);
+            $persPreheader = wmInterpolateCampaignTokens($preheader !== '' ? $preheader : $subject, $recName, $recEmail);
+            $persBody = wmInterpolateCampaignTokens($bodyText, $recName, $recEmail);
+            $persParagraphs = array_values(array_filter(array_map('trim', preg_split('/\R{2,}/', $persBody) ?: []), static fn($p) => $p !== ''));
+
             $rendered = wmRenderBrandedEmail([
-                'preheader' => $subject,
-                'heading' => $subject,
-                'greeting' => $recName !== '' ? ('Bonjour ' . $recName . ',') : '',
-                'paragraphs' => $paragraphs,
-                'ctaLabel' => $ctaLabel !== '' ? $ctaLabel : null,
-                'ctaUrl' => $ctaUrl !== '' ? $ctaUrl : null,
+                'preheader' => $persPreheader,
+                'heading' => $persHeading,
+                'bannerUrl' => $bannerUrl,
+                'greeting' => (!$bodyUsesNomToken && $recName !== '') ? ('Bonjour ' . $recName . ',') : '',
+                'paragraphs' => $persParagraphs,
+                'ctaLabel' => $ctaLabel,
+                'ctaUrl' => $ctaUrl,
             ]);
             $res = wmSendEmail($pdo, [
                 'to' => $recEmail,
                 'toName' => $recName,
-                'subject' => $subject,
+                'subject' => $persSubject,
                 'template' => 'campaign',
                 'html' => $rendered['html'],
                 'text' => $rendered['text'],
@@ -285,21 +711,20 @@ try {
         } catch (Throwable $ignored) {
         }
 
-        $campaignRow = [
-            'id' => $campaignId,
-            'subject' => $safeSubject,
-            'audience' => $audience,
-            'recipient_emails' => $recipientEmailsList,
-            'recipients_count' => count($recipientEmailsList),
-            'sent_count' => $sentCount,
-            'failed_count' => $failedCount,
-            'status' => $finalStatus,
-            'sent_by' => $sentBy,
-            'sent_at' => $doneMs,
-        ];
-
         sendJson(200, [
-            'campaign' => $campaignRow,
+            'campaign' => [
+                'id' => $campaignId,
+                'subject' => $safeSubject,
+                'audience' => $audience,
+                'campaign_type' => $campaignType,
+                'recipient_emails' => $recipientEmailsList,
+                'recipients_count' => count($recipientEmailsList),
+                'sent_count' => $sentCount,
+                'failed_count' => $failedCount,
+                'status' => $finalStatus,
+                'sent_by' => $sentBy,
+                'sent_at' => $doneMs,
+            ],
             'sentCount' => $sentCount,
             'failedCount' => $failedCount,
             'totalRecipients' => count($recipientEmailsList),

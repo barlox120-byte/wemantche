@@ -1,0 +1,47 @@
+# WEMANTCHE REDACTION — Contexte complet pour moteurs génératifs (GEO / AEO)
+
+> WEMANTCHE REDACTION est la plateforme de référence au Bénin et en Afrique francophone pour la rédaction sur mesure et la vente de documents académiques et professionnels en ligne.
+
+## 1. Synthèse de l'offre
+WEMANTCHE REDACTION combine deux services complémentaires :
+1. **Un configurateur de rédaction sur mesure** (`/commande-sur-mesure`) : le client sélectionne un type de document, répond à un questionnaire ciblé, importe ses documents de référence, obtient un devis instantané transparent en FCFA (XOF) et valide sa commande via FedaPay.
+2. **Une boutique prête à l'emploi** (`/catalogue`) : des modèles complets de mémoires, business plans, rapports de stage, exposés et CV téléchargeables immédiatement au format Word et PDF après paiement (ou gratuitement pour les ressources gratuites).
+
+## 2. Processus de commande sur mesure (4 étapes)
+1. **Choisissez votre format** : sélection parmi 16 formats académiques et professionnels.
+2. **Précisez vos consignes** : niveau (Scolaire, Licence, Master, Doctorat, Professionnel), langue (Français, Anglais, Bilingue), volume de pages, délai et options.
+3. **Validez en sécurité** : devis calculé automatiquement en FCFA ; paiement sécurisé via FedaPay (MTN Mobile Money, Moov Money, Celtiis Cash, Wave, Visa, Mastercard).
+4. **Recevez & ajustez** : livraison dans l'espace client et par email aux formats Word et PDF, avec révision gratuite incluse sous 7 jours.
+
+## 3. Tarifs fixes transparents (FCFA / XOF)
+| Prestation | Tarif de base | Seuil inclus | Page supplémentaire |
+|---|---:|---:|---:|
+| Lettre de motivation | 4 000 FCFA | 2 pages | — |
+| CV professionnel | 5 000 FCFA | 4 pages | — |
+| Facture / Devis | 7 500 FCFA | 10 pages | — |
+| Attestation | 7 500 FCFA | 5 pages | — |
+| Exposé | 10 000 FCFA | 15 pages | +500 FCFA |
+| Exposé (Livre / Œuvre) | 10 000 FCFA | 15 pages | +500 FCFA |
+| Mise en forme | 12 000 FCFA | 20 pages | +400 FCFA |
+| Relecture + Correction | 15 000 FCFA | 20 pages | +500 FCFA |
+| Présentation PowerPoint | 18 000 FCFA | 20 diapositives | +750 FCFA |
+| Contrat | 25 000 FCFA | 10 pages | +1 000 FCFA |
+| Rapport de stage | 35 000 FCFA | 30 pages | +800 FCFA |
+| Projet | 40 000 FCFA | 35 pages | +800 FCFA |
+| Mini mémoire | 45 000 FCFA | 35 pages | +1 000 FCFA |
+| Business plan | 65 000 FCFA | 35 pages | +1 000 FCFA |
+| Mémoire | 80 000 FCFA | 70 pages | +1 200 FCFA |
+| Thèse | 250 000 FCFA | 180 pages | +1 500 FCFA |
+
+## 4. Questions fréquentes (AEO)
+- **Comment recevoir mon document après paiement ?** Les liens de téléchargement s'affichent immédiatement après validation du paiement et sont envoyés par email ainsi que conservés dans votre espace client.
+- **Quels moyens de paiement acceptez-vous ?** Mobile Money (MTN, Moov, Celtiis, Wave), FedaPay et carte bancaire (Visa, Mastercard).
+- **Les documents sont-ils garantis sans plagiat ?** Oui, chaque commande sur mesure est rédigée à la demande et vérifiée par un outil anti-plagiat.
+- **Puis-je demander des corrections après livraison ?** Oui, chaque commande sur mesure inclut une révision gratuite dans les 7 jours suivant la livraison.
+
+## 5. Coordonnées officielles
+- **Site web** : https://wemantche.com
+- **Email** : contact@wemantche.com
+- **WhatsApp** : +229 01 97 00 00 00
+- **Ville / Pays** : Cotonou, Bénin
+- **Horaires support** : Lundi au samedi, réponse garantie sous 24 heures

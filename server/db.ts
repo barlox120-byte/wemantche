@@ -116,6 +116,10 @@ const PG_SCHEMA_UPDATES = [
   `CREATE TABLE IF NOT EXISTS "email_campaigns" (
     "id" text PRIMARY KEY NOT NULL,
     "subject" text NOT NULL,
+    "preheader" text DEFAULT '',
+    "heading" text DEFAULT '',
+    "banner_url" text DEFAULT '',
+    "campaign_type" text DEFAULT 'marketing',
     "audience" text DEFAULT 'all_clients' NOT NULL,
     "recipient_emails" jsonb DEFAULT '[]'::jsonb NOT NULL,
     "body_html" text DEFAULT '' NOT NULL,
@@ -146,6 +150,21 @@ const PG_SCHEMA_UPDATES = [
     "updated_at" bigint,
     "deleted" boolean DEFAULT false
   )`,
+  `CREATE TABLE IF NOT EXISTS "newsletter_subscribers" (
+    "id" text PRIMARY KEY NOT NULL,
+    "email" text NOT NULL,
+    "name" text DEFAULT '',
+    "source" text DEFAULT 'footer' NOT NULL,
+    "status" text DEFAULT 'actif' NOT NULL,
+    "subscribed_at" bigint NOT NULL,
+    "created_at" bigint,
+    "updated_at" bigint,
+    "deleted" boolean DEFAULT false
+  )`,
+  'ALTER TABLE "email_campaigns" ADD COLUMN IF NOT EXISTS "preheader" text DEFAULT \'\'',
+  'ALTER TABLE "email_campaigns" ADD COLUMN IF NOT EXISTS "heading" text DEFAULT \'\'',
+  'ALTER TABLE "email_campaigns" ADD COLUMN IF NOT EXISTS "banner_url" text DEFAULT \'\'',
+  'ALTER TABLE "email_campaigns" ADD COLUMN IF NOT EXISTS "campaign_type" text DEFAULT \'marketing\'',
 ];
 
 const PG_PERFORMANCE_INDEXES = [
@@ -178,6 +197,8 @@ const PG_PERFORMANCE_INDEXES = [
   'CREATE INDEX IF NOT EXISTS "idx_email_logs_recipient" ON "email_logs" USING btree ("recipient_email")',
   'CREATE INDEX IF NOT EXISTS "idx_email_logs_campaign" ON "email_logs" USING btree ("campaign_id")',
   'CREATE INDEX IF NOT EXISTS "idx_email_logs_sent_at" ON "email_logs" USING btree ("sent_at")',
+  'CREATE UNIQUE INDEX IF NOT EXISTS "idx_newsletter_subscribers_email" ON "newsletter_subscribers" USING btree (LOWER("email"))',
+  'CREATE INDEX IF NOT EXISTS "idx_newsletter_subscribers_status" ON "newsletter_subscribers" USING btree ("status", "deleted")',
 ];
 
 function getTableEpoch(table: string): number {
@@ -356,7 +377,7 @@ function ensureJsonDb(): DbSchema {
         memoryDb!.doc_type_configs = seed.doc_type_configs;
         jsonDirty = true;
       }
-      for (const tbl of ['auth_otps', 'email_campaigns', 'email_logs']) {
+      for (const tbl of ['auth_otps', 'email_campaigns', 'email_logs', 'newsletter_subscribers']) {
         if (!Array.isArray(memoryDb![tbl])) {
           memoryDb![tbl] = [];
           jsonDirty = true;
@@ -385,15 +406,68 @@ function isValidTableName(table: string): table is TableName {
   return Object.prototype.hasOwnProperty.call(TABLE_REGISTRY, table);
 }
 
-function pickTableColumns(tableDef: (typeof TABLE_REGISTRY)[TableName], payload: Record<string, any>) {
+function pickTableColumns(
+  tableDef: (typeof TABLE_REGISTRY)[TableName],
+  payload: Record<string, any>,
+  allowedCols?: Set<string> | null
+) {
   const cols = getTableColumns(tableDef);
   const out: Record<string, any> = {};
   for (const key of Object.keys(cols)) {
+    if (allowedCols && allowedCols.size > 0 && !allowedCols.has(key)) continue;
     if (key in payload && payload[key] !== undefined) {
       out[key] = payload[key];
     }
   }
   return out;
+}
+
+const pgExistingColsCache = new Map<string, Set<string>>();
+
+function isPgUndefinedColumnError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { code?: string; cause?: unknown };
+  if (String(e.code || '') === '42703') return true;
+  if (e.cause && e.cause !== err) return isPgUndefinedColumnError(e.cause);
+  return false;
+}
+
+async function getPgExistingColumns(table: string, refresh = false): Promise<Set<string> | null> {
+  if (!refresh && pgExistingColsCache.has(table)) {
+    return pgExistingColsCache.get(table)!;
+  }
+  try {
+    const res = await getPool().query(
+      'SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1',
+      [table]
+    );
+    const cols = new Set<string>();
+    for (const row of res.rows) {
+      if (row?.column_name) cols.add(String(row.column_name));
+    }
+    if (cols.size > 0) {
+      pgExistingColsCache.set(table, cols);
+      return cols;
+    }
+  } catch {
+    // Ignore introspection errors
+  }
+  return null;
+}
+
+function buildPgSelectShape(
+  tbl: Record<string, any>,
+  validCols: Record<string, any>,
+  omitSet: Set<string>,
+  allowedCols?: Set<string> | null
+): Record<string, any> {
+  const shape: Record<string, any> = {};
+  for (const col of Object.keys(validCols)) {
+    if (omitSet.has(col)) continue;
+    if (allowedCols && allowedCols.size > 0 && !allowedCols.has(col)) continue;
+    shape[col] = tbl[col];
+  }
+  return shape;
 }
 
 const EMAIL_FILTER_COLS = new Set(['email', 'customer_email', 'user_email', 'admin_email']);
@@ -560,43 +634,52 @@ export const Db = {
       const db = getDb();
       const tbl = tblDef as any;
 
-      const conditions = [or(eq(tbl.deleted, false), isNull(tbl.deleted))];
-      for (const [col, val] of validFilters) {
-        const colRef = tbl[col];
-        if (EMAIL_FILTER_COLS.has(col)) {
-          conditions.push(sql`lower(${colRef}) = ${val.toLowerCase()}`);
-        } else if (validCols[col]?.dataType === 'boolean') {
-          conditions.push(eq(colRef, val === 'true' || val === '1'));
-        } else {
-          conditions.push(eq(colRef, val));
+      const runListQuery = async (allowedCols?: Set<string> | null) => {
+        const conditions = [or(eq(tbl.deleted, false), isNull(tbl.deleted))];
+        for (const [col, val] of validFilters) {
+          if (allowedCols && allowedCols.size > 0 && !allowedCols.has(col)) continue;
+          const colRef = tbl[col];
+          if (EMAIL_FILTER_COLS.has(col)) {
+            conditions.push(sql`lower(${colRef}) = ${val.toLowerCase()}`);
+          } else if (validCols[col]?.dataType === 'boolean') {
+            conditions.push(eq(colRef, val === 'true' || val === '1'));
+          } else {
+            conditions.push(eq(colRef, val));
+          }
         }
-      }
 
-      if (omitSet.size > 0) {
-        const selectShape: Record<string, any> = {};
-        for (const col of Object.keys(validCols)) {
-          if (!omitSet.has(col)) selectShape[col] = tbl[col];
-        }
-        const query = db
-          .select(selectShape)
-          .from(tbl)
-          .where(and(...conditions));
-        const rows =
-          table === 'site_visits'
+        if (omitSet.size > 0 || (allowedCols && allowedCols.size > 0)) {
+          const selectShape = buildPgSelectShape(tbl, validCols, omitSet, allowedCols);
+          const query = db
+            .select(selectShape)
+            .from(tbl)
+            .where(and(...conditions));
+          return table === 'site_visits'
             ? await query.orderBy(desc(tbl.visited_ts)).limit(limit)
             : await query.limit(limit);
-        return writeCache(rows);
-      }
+        }
 
-      const query = db
-        .select()
-        .from(tbl)
-        .where(and(...conditions));
-      const rows =
-        table === 'site_visits'
+        const query = db
+          .select()
+          .from(tbl)
+          .where(and(...conditions));
+        return table === 'site_visits'
           ? await query.orderBy(desc(tbl.visited_ts)).limit(limit)
           : await query.limit(limit);
-      return writeCache(rows);
+      };
+
+      try {
+        const rows = await runListQuery(pgExistingColsCache.get(table));
+        return writeCache(rows);
+      } catch (queryErr) {
+        if (isPgUndefinedColumnError(queryErr)) {
+          const existingCols = await getPgExistingColumns(table, true);
+          if (existingCols && existingCols.size > 0) {
+            return writeCache(await runListQuery(existingCols));
+          }
+        }
+        throw queryErr;
+      }
     } catch (error) {
       if (handleDevFallback(error)) {
         const db = ensureJsonDb();
@@ -655,12 +738,35 @@ export const Db = {
       await ensurePgSeeded();
       const db = getDb();
       const tbl = TABLE_REGISTRY[table] as any;
-      const rows = await db
-        .select()
-        .from(tbl)
-        .where(and(eq(tbl.id, id), or(eq(tbl.deleted, false), isNull(tbl.deleted))))
-        .limit(1);
-      return writeCache(rows[0] || null);
+      const validCols = getTableColumns(TABLE_REGISTRY[table]) as Record<string, any>;
+      const runGetQuery = async (allowedCols?: Set<string> | null) => {
+        if (allowedCols && allowedCols.size > 0) {
+          const shape = buildPgSelectShape(tbl, validCols, new Set<string>(), allowedCols);
+          const rows = await db
+            .select(shape)
+            .from(tbl)
+            .where(and(eq(tbl.id, id), or(eq(tbl.deleted, false), isNull(tbl.deleted))))
+            .limit(1);
+          return rows[0] || null;
+        }
+        const rows = await db
+          .select()
+          .from(tbl)
+          .where(and(eq(tbl.id, id), or(eq(tbl.deleted, false), isNull(tbl.deleted))))
+          .limit(1);
+        return rows[0] || null;
+      };
+      try {
+        return writeCache(await runGetQuery(pgExistingColsCache.get(table)));
+      } catch (queryErr) {
+        if (isPgUndefinedColumnError(queryErr)) {
+          const existingCols = await getPgExistingColumns(table, true);
+          if (existingCols && existingCols.size > 0) {
+            return writeCache(await runGetQuery(existingCols));
+          }
+        }
+        throw queryErr;
+      }
     } catch (error) {
       if (handleDevFallback(error)) {
         return writeCache(getFromJson());
@@ -700,19 +806,41 @@ export const Db = {
       await ensurePgSeeded();
       const db = getDb();
       const tbl = TABLE_REGISTRY[table];
-      const safeRow = pickTableColumns(tbl, {
+      const validCols = getTableColumns(tbl) as Record<string, any>;
+      const baseRow = {
         ...payload,
         id: payload.id || makeId(table),
         created_at: payload.created_at || now,
         updated_at: now,
         deleted: false,
-      });
-      const inserted = (await db
-        .insert(tbl as any)
-        .values(safeRow)
-        .returning()) as any[];
+      };
+      const runCreate = async (allowedCols?: Set<string> | null) => {
+        const safeRow = pickTableColumns(tbl, baseRow, allowedCols);
+        if (allowedCols && allowedCols.size > 0) {
+          const retShape = buildPgSelectShape(tbl as any, validCols, new Set<string>(), allowedCols);
+          const inserted = (await db.insert(tbl as any).values(safeRow).returning(retShape)) as any[];
+          return inserted[0];
+        }
+        const inserted = (await db.insert(tbl as any).values(safeRow).returning()) as any[];
+        return inserted[0];
+      };
+      let createdRow: any;
+      try {
+        createdRow = await runCreate(pgExistingColsCache.get(table));
+      } catch (queryErr) {
+        if (isPgUndefinedColumnError(queryErr)) {
+          const existingCols = await getPgExistingColumns(table, true);
+          if (existingCols && existingCols.size > 0) {
+            createdRow = await runCreate(existingCols);
+          } else {
+            throw queryErr;
+          }
+        } else {
+          throw queryErr;
+        }
+      }
       invalidateDbCache(table);
-      return inserted[0];
+      return createdRow;
     } catch (error) {
       if (handleDevFallback(error)) {
         return createInJson();
@@ -753,18 +881,44 @@ export const Db = {
       await ensurePgSeeded();
       const db = getDb();
       const tbl = TABLE_REGISTRY[table];
+      const validCols = getTableColumns(tbl) as Record<string, any>;
       const { id: _ignoredId, ...rest } = patch;
-      const safePatch = pickTableColumns(tbl, {
-        ...rest,
-        updated_at: now,
-      });
-      const updated = (await db
-        .update(tbl as any)
-        .set(safePatch)
-        .where(eq((tbl as any).id, id))
-        .returning()) as any[];
+      const basePatch = { ...rest, updated_at: now };
+      const runUpdate = async (allowedCols?: Set<string> | null) => {
+        const safePatch = pickTableColumns(tbl, basePatch, allowedCols);
+        if (allowedCols && allowedCols.size > 0) {
+          const retShape = buildPgSelectShape(tbl as any, validCols, new Set<string>(), allowedCols);
+          const updated = (await db
+            .update(tbl as any)
+            .set(safePatch)
+            .where(eq((tbl as any).id, id))
+            .returning(retShape)) as any[];
+          return updated[0] || null;
+        }
+        const updated = (await db
+          .update(tbl as any)
+          .set(safePatch)
+          .where(eq((tbl as any).id, id))
+          .returning()) as any[];
+        return updated[0] || null;
+      };
+      let updatedRow: any | null;
+      try {
+        updatedRow = await runUpdate(pgExistingColsCache.get(table));
+      } catch (queryErr) {
+        if (isPgUndefinedColumnError(queryErr)) {
+          const existingCols = await getPgExistingColumns(table, true);
+          if (existingCols && existingCols.size > 0) {
+            updatedRow = await runUpdate(existingCols);
+          } else {
+            throw queryErr;
+          }
+        } else {
+          throw queryErr;
+        }
+      }
       invalidateDbCache(table);
-      return updated[0] || null;
+      return updatedRow;
     } catch (error) {
       if (handleDevFallback(error)) {
         return updateInJson();

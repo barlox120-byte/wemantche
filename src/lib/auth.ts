@@ -27,11 +27,32 @@ async function postJson<T = any>(url: string, body: Record<string, any>, withAut
   return json as T;
 }
 
+export type OtpPurpose = 'login' | 'register';
+
 export interface LoginOtpChallenge {
   otpRequired: boolean;
-  challengeId: string;
-  maskedEmail: string;
-  expiresInSeconds: number;
+  purpose?: OtpPurpose;
+  challengeId?: string;
+  maskedEmail?: string;
+  expiresInSeconds?: number;
+  user?: User;
+  token?: string;
+}
+
+export interface RegisterResult {
+  otpRequired: boolean;
+  purpose?: OtpPurpose;
+  challengeId?: string;
+  maskedEmail?: string;
+  expiresInSeconds?: number;
+  user?: User;
+  welcomeEmailSent?: boolean;
+}
+
+export interface VerifyOtpResult {
+  user: User;
+  purpose: OtpPurpose;
+  welcomeEmailSent: boolean;
 }
 
 export const Auth = {
@@ -144,20 +165,22 @@ export const Auth = {
     email: string;
     phone?: string;
     password: string;
-  }): Promise<{ user: User; welcomeEmailSent: boolean }> {
+  }): Promise<RegisterResult> {
     if (password.length < 6) throw new Error('Le mot de passe doit contenir au moins 6 caractères.');
-    const res = await postJson<{ user: User; token?: string; welcomeEmailSent?: boolean }>(
+    const res = await postJson<RegisterResult & { token?: string }>(
       '/api/auth/register',
       { name, email: email.toLowerCase(), phone: phone || '', password }
     );
-    this.saveSession(res.user, res.token);
-    Store.set('profile', {
-      name: res.user.name || name,
-      email: res.user.email || email.toLowerCase(),
-      phone: res.user.phone || phone || '',
-    });
-    API.invalidate('users');
-    return { user: res.user, welcomeEmailSent: Boolean(res.welcomeEmailSent) };
+    if (res.user && !res.otpRequired) {
+      this.saveSession(res.user, res.token);
+      Store.set('profile', {
+        name: res.user.name || name,
+        email: res.user.email || email.toLowerCase(),
+        phone: res.user.phone || phone || '',
+      });
+      API.invalidate('users');
+    }
+    return res;
   },
 
   async login(
@@ -165,15 +188,32 @@ export const Auth = {
     password: string,
     { requireAdmin = false }: { requireAdmin?: boolean } = {}
   ): Promise<LoginOtpChallenge> {
-    return postJson<LoginOtpChallenge>('/api/auth/login', {
+    const res = await postJson<LoginOtpChallenge>('/api/auth/login', {
       email,
       password,
       requireAdmin,
     });
+    if (res.user && !res.otpRequired) {
+      this.saveSession(res.user, res.token);
+      if (!ADMIN_ROLES.includes(res.user.role)) {
+        Store.set('profile', {
+          name: res.user.name || '',
+          email: res.user.email,
+          phone: res.user.phone || '',
+        });
+      }
+      API.invalidate('users');
+    }
+    return res;
   },
 
-  async verifyOtp(challengeId: string, code: string): Promise<User> {
-    const res = await postJson<{ user: User; token?: string }>('/api/auth/verify-otp', {
+  async verifyOtp(challengeId: string, code: string): Promise<VerifyOtpResult> {
+    const res = await postJson<{
+      user: User;
+      token?: string;
+      purpose?: OtpPurpose;
+      welcomeEmailSent?: boolean;
+    }>('/api/auth/verify-otp', {
       challengeId,
       code,
     });
@@ -185,10 +225,17 @@ export const Auth = {
         phone: res.user.phone || '',
       });
     }
-    return res.user;
+    API.invalidate('users');
+    return {
+      user: res.user,
+      purpose: res.purpose === 'register' ? 'register' : 'login',
+      welcomeEmailSent: Boolean(res.welcomeEmailSent),
+    };
   },
 
-  async resendOtp(challengeId: string): Promise<{ challengeId: string; maskedEmail: string; expiresInSeconds: number }> {
+  async resendOtp(
+    challengeId: string
+  ): Promise<{ challengeId: string; purpose?: OtpPurpose; maskedEmail: string; expiresInSeconds: number }> {
     return postJson('/api/auth/resend-otp', { challengeId });
   },
 
@@ -237,6 +284,20 @@ export async function notifyMailEvent(payload: Record<string, any>): Promise<voi
       await Auth.restoreSession();
     }
     await postJson('/api/mail/notify-event', payload, true);
+  } catch {
+    // Non-blocking email notification
+  }
+}
+
+export async function sendContactNotificationEmail(payload: {
+  name: string;
+  email: string;
+  subject: string;
+  message: string;
+  source?: 'contact' | 'espace_client';
+}): Promise<void> {
+  try {
+    await postJson('/api/mail/contact', payload, false);
   } catch {
     // Non-blocking email notification
   }

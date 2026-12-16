@@ -3,7 +3,9 @@ import crypto from 'node:crypto';
 import { test } from 'node:test';
 import { hashPasswordServer, verifyPasswordServer } from '../../server/authRoutes.ts';
 import {
+  getSmtpConfig,
   getSmtpPublicInfo,
+  isSmtpConfigured,
   maskEmailAddress,
   renderBrandedEmail,
   sanitizeEmailCtaUrl,
@@ -67,4 +69,27 @@ test('getSmtpPublicInfo exposes mail.wemantche.com port 465 defaults without exp
   assert.equal(info.imapPort, 993);
   assert.equal(info.pop3Port, 995);
   assert.equal('pass' in (info as any), false);
+});
+
+test('getSmtpConfig supports SMTP_PASSWORD with fallback to SMTP_PASS', () => {
+  const prevPwd = process.env.SMTP_PASSWORD;
+  const prevPass = process.env.SMTP_PASS;
+  try {
+    delete process.env.SMTP_PASSWORD;
+    delete process.env.SMTP_PASS;
+    assert.equal(isSmtpConfigured(), false);
+
+    process.env.SMTP_PASS = 'legacy-secret';
+    assert.equal(getSmtpConfig().pass, 'legacy-secret');
+    assert.equal(isSmtpConfigured(), true);
+
+    process.env.SMTP_PASSWORD = 'primary-secret';
+    assert.equal(getSmtpConfig().pass, 'primary-secret');
+    assert.equal(isSmtpConfigured(), true);
+  } finally {
+    if (prevPwd === undefined) delete process.env.SMTP_PASSWORD;
+    else process.env.SMTP_PASSWORD = prevPwd;
+    if (prevPass === undefined) delete process.env.SMTP_PASS;
+    else process.env.SMTP_PASS = prevPass;
+  }
 });

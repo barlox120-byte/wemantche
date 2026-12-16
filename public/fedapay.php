@@ -921,6 +921,18 @@ function notifyAdminOrderPaid(PDO $pdo, array $order, bool $isFree): void {
             ':created_at' => $nowMs,
             ':updated_at' => $nowMs,
         ]);
+        try {
+            wmSendNewOrderAdminEmail(
+                $pdo,
+                $orderNum,
+                (string)($order['customer_name'] ?? ''),
+                (string)($order['customer_email'] ?? ''),
+                'catalog',
+                $isFree ? 'Gratuit' : $totalFormatted,
+                $message
+            );
+        } catch (Throwable $ignored) {
+        }
     } catch (Throwable $e) {
         // Non-blocking notification
     }
@@ -1020,6 +1032,18 @@ function notifyAdminCustomOrderPaid(PDO $pdo, array $order, ?array $txRec = null
             ':created_at' => $nowMs,
             ':updated_at' => $nowMs,
         ]);
+        try {
+            wmSendNewOrderAdminEmail(
+                $pdo,
+                $orderNum,
+                (string)($order['customer_name'] ?? ''),
+                (string)($order['customer_email'] ?? ''),
+                'custom',
+                $totalFormatted,
+                $message
+            );
+        } catch (Throwable $ignored) {
+        }
     } catch (Throwable $e) {
         // Non-blocking notification
     }
