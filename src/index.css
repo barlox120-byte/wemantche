@@ -116,6 +116,43 @@
 }
 .logo-badge img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .logo span em { font-style: normal; color: var(--primary); }
+.header-logo {
+  gap: 8px;
+}
+.header-logo-badge {
+  width: 44px;
+  height: 44px;
+}
+.header-logo-badge img {
+  mix-blend-mode: multiply;
+}
+.header-logo-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  line-height: 1;
+  gap: 3px;
+}
+.header-logo-title {
+  font-family: 'Sora', 'Plus Jakarta Sans', sans-serif;
+  font-weight: 800;
+  font-size: 1.12rem;
+  letter-spacing: 0.02em;
+  color: var(--primary);
+  text-transform: uppercase;
+  line-height: 1;
+}
+.header-logo-sub {
+  font-family: 'Plus Jakarta Sans', 'Sora', sans-serif;
+  font-weight: 600;
+  font-size: 0.68rem;
+  letter-spacing: 0.16em;
+  color: var(--text);
+  text-transform: uppercase;
+  line-height: 1;
+  padding-left: 1px;
+}
 
 .main-nav { display: flex; justify-content: center; gap: 6px; }
 .main-nav a {
@@ -193,6 +230,10 @@
   .header-inner { height: 58px; padding: 0 14px; gap: 8px; }
   .logo { font-size: 1rem; gap: 8px; }
   .logo-badge { width: 34px; height: 34px; }
+  .header-logo { gap: 7px; }
+  .header-logo-badge { width: 38px; height: 38px; }
+  .header-logo-title { font-size: 0.96rem; }
+  .header-logo-sub { font-size: 0.58rem; letter-spacing: 0.14em; }
   .icon-btn { width: 38px; height: 38px; }
 }
 
@@ -200,6 +241,10 @@
   .header-inner { height: 56px; padding: 0 12px; gap: 6px; }
   .logo { font-size: .92rem; gap: 7px; }
   .logo-badge { width: 30px; height: 30px; }
+  .header-logo { gap: 6px; }
+  .header-logo-badge { width: 34px; height: 34px; }
+  .header-logo-title { font-size: 0.88rem; }
+  .header-logo-sub { font-size: 0.54rem; letter-spacing: 0.12em; }
   .header-actions { gap: 6px; }
   .icon-btn { width: 35px; height: 35px; font-size: .88rem; }
 }

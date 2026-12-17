@@ -51,22 +51,23 @@ export function SiteHeader() {
   return (
     <header id="site-header" className={`${scrolled ? 'scrolled' : ''} ${mobileOpen ? 'menu-open' : ''}`.trim()}>
       <div className="header-inner">
-        <Link to="/" className="logo" aria-label="WEMANTCHE REDACTION - Accueil">
-          <span className="logo-badge">
+        <Link to="/" className="logo header-logo" aria-label="WEMANTCHE REDACTION - Accueil">
+          <span className="logo-badge header-logo-badge">
             <picture style={{ width: '100%', height: '100%', display: 'block' }}>
               <source srcSet="/assets/aistudio/logo_804242b8.webp" type="image/webp" />
               <img
                 src="/assets/aistudio/logo_804242b8.jpg"
-                alt="Logo WEMANTCHE REDACTION"
-                width={38}
-                height={38}
+                alt=""
+                width={44}
+                height={44}
                 loading="eager"
                 decoding="async"
               />
             </picture>
           </span>
-          <span>
-            <em>REDACTION</em>
+          <span className="header-logo-text">
+            <strong className="header-logo-title">WEMANTCHE</strong>
+            <span className="header-logo-sub">REDACTION</span>
           </span>
         </Link>
         <nav className="main-nav" aria-label="Navigation principale">
