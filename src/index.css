@@ -550,6 +550,13 @@
   height: 100%;
   transform: scale(1.04);
 }
+.footer-social-squares a.social-tiktok {
+  background: #010101;
+  color: #ffffff;
+}
+.footer-social-squares a.social-tiktok:hover {
+  background: #18181b;
+}
 .footer-social-squares a.social-whatsapp {
   background: #25d366;
   color: #ffffff;
