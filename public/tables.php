@@ -85,7 +85,8 @@ function getSchema(): array {
         'doc_types' => [
             'id' => 'text', 'name' => 'text', 'icon' => 'text', 'fixed_price' => 'int',
             'page_threshold' => 'int', 'extra_page_fee' => 'int', 'min_pages' => 'int',
-            'max_pages' => 'int', 'sort_order' => 'int', 'active' => 'bool',
+            'max_pages' => 'int', 'delay_express' => 'text', 'delay_standard' => 'text',
+            'delay_prolonge' => 'text', 'sort_order' => 'int', 'active' => 'bool',
             'created_at' => 'int', 'updated_at' => 'int', 'deleted' => 'bool',
         ],
         'doc_type_configs' => [
@@ -97,9 +98,9 @@ function getSchema(): array {
             'created_at' => 'int', 'updated_at' => 'int', 'deleted' => 'bool',
         ],
         'deadlines' => [
-            'id' => 'text', 'label' => 'text', 'icon' => 'text', 'fee_percent' => 'int',
-            'fee_fixed' => 'int', 'sort_order' => 'int', 'active' => 'bool',
-            'created_at' => 'int', 'updated_at' => 'int', 'deleted' => 'bool',
+            'id' => 'text', 'label' => 'text', 'badge' => 'text', 'description' => 'text',
+            'icon' => 'text', 'fee_percent' => 'int', 'fee_fixed' => 'int', 'sort_order' => 'int',
+            'active' => 'bool', 'created_at' => 'int', 'updated_at' => 'int', 'deleted' => 'bool',
         ],
         'orders' => [
             'id' => 'text', 'order_number' => 'text', 'customer_name' => 'text', 'customer_email' => 'text',
@@ -458,6 +459,17 @@ function tryAddMissingColumns(PDO $pdo, string $table): void {
         $statements = [
             'ALTER TABLE "categories" ADD COLUMN IF NOT EXISTS "promo_enabled" boolean DEFAULT false',
             'ALTER TABLE "categories" ADD COLUMN IF NOT EXISTS "promo_price" integer DEFAULT 0',
+        ];
+    } elseif ($table === 'doc_types') {
+        $statements = [
+            'ALTER TABLE "doc_types" ADD COLUMN IF NOT EXISTS "delay_express" text DEFAULT \'\'',
+            'ALTER TABLE "doc_types" ADD COLUMN IF NOT EXISTS "delay_standard" text DEFAULT \'\'',
+            'ALTER TABLE "doc_types" ADD COLUMN IF NOT EXISTS "delay_prolonge" text DEFAULT \'\'',
+        ];
+    } elseif ($table === 'deadlines') {
+        $statements = [
+            'ALTER TABLE "deadlines" ADD COLUMN IF NOT EXISTS "badge" text DEFAULT \'\'',
+            'ALTER TABLE "deadlines" ADD COLUMN IF NOT EXISTS "description" text DEFAULT \'\'',
         ];
     } elseif ($table === 'orders') {
         $statements = [

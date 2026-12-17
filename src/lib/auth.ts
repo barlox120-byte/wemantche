@@ -104,6 +104,9 @@ export const Auth = {
       at: Date.now(),
     };
     localStorage.setItem(this.SESSION_KEY, JSON.stringify(session));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('wm:auth-change'));
+    }
     return session;
   },
 
@@ -132,6 +135,9 @@ export const Auth = {
         if (json && json.authenticated === false) {
           memoryToken = '';
           localStorage.removeItem(this.SESSION_KEY);
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new Event('wm:auth-change'));
+          }
           return null;
         }
       } catch {
@@ -147,6 +153,9 @@ export const Auth = {
   logout() {
     memoryToken = '';
     localStorage.removeItem(this.SESSION_KEY);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('wm:auth-change'));
+    }
     fetch('/api/auth/logout', {
       method: 'POST',
       credentials: 'include',

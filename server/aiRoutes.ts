@@ -1,5 +1,10 @@
 import type { Express, Request, Response } from 'express';
-import { CUSTOM_EXTRAS_CATALOG } from '../src/data/configuratorData.ts';
+import {
+  CUSTOM_EXTRAS_CATALOG,
+  DEADLINE_GRID_ROWS,
+  normalizeActiveDeadlines,
+  resolveDocTypeDelays
+} from '../src/data/configuratorData.ts';
 import { sanitizeChatHistory, selectBestGroqModel, stripModelThinkingTags, type GroqModelCandidate } from '../src/lib/aiAssistant.ts';
 import { resolveProductPricing } from '../src/lib/pricing.ts';
 import { HOME_FAQS } from '../src/lib/seo.ts';
@@ -84,9 +89,7 @@ async function buildGroundedSystemPrompt(): Promise<string> {
     .filter(d => !d.deleted && d.active !== false)
     .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
 
-  const deadlines = (deadlinesRaw as any[])
-    .filter(d => !d.deleted && d.active !== false)
-    .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+  const deadlines = normalizeActiveDeadlines(deadlinesRaw as any[]);
 
   const products = (productsRaw as any[])
     .filter(p => !p.deleted && p.status === 'publié')
@@ -106,15 +109,23 @@ async function buildGroundedSystemPrompt(): Promise<string> {
       Number(dt.extra_page_fee || 0) > 0
         ? `, +${Number(dt.extra_page_fee).toLocaleString('fr-FR')} FCFA/page au-delà de ${dt.page_threshold} pages (plage ${dt.min_pages}-${dt.max_pages} p.)`
         : `, plage ${dt.min_pages}-${dt.max_pages} p.`;
-    return `- ${dt.name} : ${base} FCFA${extra}`;
+    const delays = resolveDocTypeDelays(dt);
+    const delayStr = ` | Délais : Express ${delays.delay_express}, Standard ${delays.delay_standard}, Prolongé ${delays.delay_prolonge}`;
+    return `- ${dt.name} : ${base} FCFA${extra}${delayStr}`;
   });
 
   const deadlinesLines = deadlines.map(dl => {
     const pct = Number(dl.fee_percent || 0);
     const fix = Number(dl.fee_fixed || 0);
     const feeStr = pct === 0 && fix === 0 ? 'aucun supplément (0 FCFA)' : `+${pct}%${fix > 0 ? ` + ${fix} FCFA` : ''}`;
-    return `- ${dl.label} : ${feeStr}`;
+    const badgeStr = dl.badge ? ` [${dl.badge}]` : '';
+    const descStr = dl.description ? ` — ${dl.description}` : '';
+    return `- ${dl.label}${badgeStr} : ${feeStr}${descStr}`;
   });
+
+  const deadlineGridLines = DEADLINE_GRID_ROWS.map(
+    r => `- ${r.label} : Express ${r.express} | Standard ${r.standard} | Prolongé ${r.prolonge}`
+  );
 
   const extrasLines = CUSTOM_EXTRAS_CATALOG.map(
     ex => `- ${ex.label} : +${ex.price.toLocaleString('fr-FR')} FCFA`
@@ -142,8 +153,11 @@ async function buildGroundedSystemPrompt(): Promise<string> {
     '=== TARIFS SUR MESURE (DEVIS INSTANTANÉ SUR /commande-sur-mesure) ===',
     ...docTypesLines,
     '',
-    '=== DÉLAIS DISPONIBLES ===',
+    '=== NIVEAUX DE DÉLAIS DISPONIBLES ===',
     ...deadlinesLines,
+    '',
+    '=== GRILLE DES DÉLAIS RECOMMANDÉS ===',
+    ...deadlineGridLines,
     '',
     '=== OPTIONS COMPLÉMENTAIRES ===',
     ...extrasLines,

@@ -16,7 +16,12 @@ import {
   truncateSeoText
 } from '../src/lib/seo.ts';
 import { resolveProductPricing } from '../src/lib/pricing.ts';
-import { SITE_DEADLINES, SITE_DOC_TYPES } from '../src/data/configuratorData.ts';
+import {
+  DEADLINE_GRID_ROWS,
+  normalizeActiveDeadlines,
+  resolveDocTypeDelays,
+  SITE_DOC_TYPES
+} from '../src/data/configuratorData.ts';
 import type { BlogPost, Category, Deadline, DocType, Product, Review } from '../src/types.ts';
 
 function resolveOrigin(req: Request): string {
@@ -64,14 +69,14 @@ async function loadPublicSeoCatalog() {
   const categories = catRows.filter(c => !c.deleted && c.active !== false);
   const posts = postRows.filter(p => p.published && !p.is_draft && !p.deleted);
   const docTypes = dtRows.filter(d => !d.deleted && d.active !== false).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
-  const deadlines = dlRows.filter(d => !d.deleted && d.active !== false).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+  const deadlines = normalizeActiveDeadlines(dlRows);
 
   return {
     products,
     categories,
     posts,
     docTypes: docTypes.length ? docTypes : SITE_DOC_TYPES,
-    deadlines: deadlines.length ? deadlines : SITE_DEADLINES
+    deadlines
   };
 }
 
@@ -301,8 +306,13 @@ Sitemap: ${origin}/sitemap.xml
       .join('\n');
 
     const deadlineLines = deadlines
-      .map(dl => `${dl.label}${dl.fee_percent > 0 ? ` (+${dl.fee_percent}%)` : ' (standard)'}`)
-      .join(', ');
+      .map(dl => {
+        const badge = dl.badge ? ` (${dl.badge})` : '';
+        const fee = dl.fee_percent > 0 ? ` (+${dl.fee_percent} %)` : dl.fee_fixed > 0 ? ` (+${dl.fee_fixed.toLocaleString('fr-FR')} FCFA)` : ' (sans supplément)';
+        const desc = dl.description ? ` : ${dl.description}` : '';
+        return `- **${dl.label}${badge}**${fee}${desc}`;
+      })
+      .join('\n');
 
     const md = `# ${BRAND_NAME}
 
@@ -346,10 +356,10 @@ ${deadlineLines}
     const { products, categories, posts, docTypes, deadlines } = await loadPublicSeoCatalog();
 
     const docRows = docTypes
-      .map(
-        dt =>
-          `| ${dt.name} | ${dt.fixed_price.toLocaleString('fr-FR')} FCFA | ${dt.page_threshold} p. | +${dt.extra_page_fee.toLocaleString('fr-FR')} FCFA | ${origin}/commande-sur-mesure?type=${encodeURIComponent(dt.id)} |`
-      )
+      .map(dt => {
+        const delays = resolveDocTypeDelays(dt);
+        return `| ${dt.name} | ${dt.fixed_price.toLocaleString('fr-FR')} FCFA | ${dt.page_threshold} p. | +${dt.extra_page_fee.toLocaleString('fr-FR')} FCFA | ${delays.delay_express} | ${delays.delay_standard} | ${delays.delay_prolonge} | ${origin}/commande-sur-mesure?type=${encodeURIComponent(dt.id)} |`;
+      })
       .join('\n');
 
     const productRows = products
@@ -371,17 +381,26 @@ ${deadlineLines}
       .join('\n');
 
     const faqRows = HOME_FAQS.map(f => `### ${f.q}\n${f.a}`).join('\n\n');
+    const deadlineGridRows = DEADLINE_GRID_ROWS.map(
+      r => `| ${r.label} | ${r.express} | ${r.standard} | ${r.prolonge} |`
+    ).join('\n');
 
     const md = `# ${BRAND_NAME} — Documentation complète pour moteurs génératifs (GEO / AEO)
 
 > ${BRAND_NAME} est une plateforme béninoise de rédaction sur mesure et de vente de documents académiques et professionnels prêts à télécharger en Word et PDF.
 
-## 1. Grille tarifaire en direct (FCFA / XOF)
-| Prestation | Tarif fixe | Pages incluses | Page suppl. | Lien direct |
-|---|---:|---:|---:|---|
+## 1. Grille tarifaire & délais en direct (FCFA / XOF)
+| Prestation | Tarif fixe | Pages incluses | Page suppl. | Express | Standard | Prolongé | Lien direct |
+|---|---:|---:|---:|---|---|---|---|
 ${docRows}
 
-**Délais disponibles** : ${deadlines.map(d => `${d.label}${d.fee_percent > 0 ? ` (+${d.fee_percent}%)` : ' (0%)'}`).join(' · ')}
+### Niveaux de livraison
+${deadlines.map(d => `- **${d.label}${d.badge ? ` (${d.badge})` : ''}**${d.fee_percent > 0 ? ` (+${d.fee_percent} %)` : ' (0 %)'}${d.description ? ` : ${d.description}` : ''}`).join('\n')}
+
+### Grille des délais de livraison recommandés
+| Type de prestation | Express (min.–max.) | Standard (min.–max.) | Prolongé (min.–max.) |
+|---|---|---|---|
+${deadlineGridRows}
 
 ## 2. Catalogue de documents disponibles (${products.length} publiés)
 ${productRows || '- Aucun document publié pour le moment.'}
@@ -424,17 +443,32 @@ ${faqRows}
         'Livraison Word (.docx) et PDF (.pdf)',
         'Révision gratuite incluse sous 7 jours'
       ],
-      customServices: docTypes.map(dt => ({
-        id: dt.id,
-        name: dt.name,
-        basePriceXof: dt.fixed_price,
-        includedPages: dt.page_threshold,
-        extraPageFeeXof: dt.extra_page_fee,
-        minPages: dt.min_pages,
-        maxPages: dt.max_pages,
-        url: `${origin}/commande-sur-mesure?type=${encodeURIComponent(dt.id)}`
+      customServices: docTypes.map(dt => {
+        const delays = resolveDocTypeDelays(dt);
+        return {
+          id: dt.id,
+          name: dt.name,
+          basePriceXof: dt.fixed_price,
+          includedPages: dt.page_threshold,
+          extraPageFeeXof: dt.extra_page_fee,
+          minPages: dt.min_pages,
+          maxPages: dt.max_pages,
+          delays: {
+            express: delays.delay_express,
+            standard: delays.delay_standard,
+            prolonge: delays.delay_prolonge
+          },
+          url: `${origin}/commande-sur-mesure?type=${encodeURIComponent(dt.id)}`
+        };
+      }),
+      deadlines: deadlines.map(d => ({
+        id: d.id,
+        label: d.label,
+        badge: d.badge || '',
+        description: d.description || '',
+        feePercent: d.fee_percent,
+        feeFixed: d.fee_fixed
       })),
-      deadlines: deadlines.map(d => ({ id: d.id, label: d.label, feePercent: d.fee_percent, feeFixed: d.fee_fixed })),
       categories: categories.map(c => ({
         id: c.id,
         name: c.name,

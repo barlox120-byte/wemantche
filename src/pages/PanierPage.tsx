@@ -15,7 +15,7 @@ const PAY_METHODS = [
 
 export default function PanierPage() {
   const navigate = useNavigate();
-  const { cart, cartSubtotal, setCartQty, removeFromCart, clearCart, syncCartPrices, toast } = useApp();
+  const { cart, cartSubtotal, removeFromCart, clearCart, syncCartPrices, refreshPurchased, toast } = useApp();
 
   const [couponInput, setCouponInput] = useState('');
   const [coupon, setCoupon] = useState<{ code: string; type: 'percent' | 'fixed'; value: number; label: string } | null>(null);
@@ -59,10 +59,20 @@ export default function PanierPage() {
       })
       .catch(() => {});
 
+    if (Auth.session()) {
+      void refreshPurchased(true);
+    }
+
     return () => {
       active = false;
     };
-  }, [syncCartPrices]);
+  }, [syncCartPrices, refreshPurchased]);
+
+  useEffect(() => {
+    if (checkoutMode && !paying && cart.length === 0) {
+      setCheckoutMode(false);
+    }
+  }, [checkoutMode, paying, cart.length]);
 
   const discount = coupon
     ? coupon.type === 'percent'
@@ -110,22 +120,29 @@ export default function PanierPage() {
     try {
       const res = await fetch('/api/fedapay/create-transaction', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', ...Auth.getAuthHeaders() },
         body: JSON.stringify({
           customer_name: chkName.trim(),
           customer_email: chkEmail.trim(),
           customer_phone: chkPhone.trim(),
           payment_method: selectedPM,
           coupon_code: coupon ? coupon.code : '',
-          items: cart.map(i => ({ id: i.id, qty: i.qty }))
+          items: cart.map(i => ({ id: i.id, qty: 1 }))
         })
       });
 
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.ok) {
+        if (data?.code === 'ALREADY_PURCHASED' && Array.isArray(data.product_ids)) {
+          data.product_ids.forEach((pid: unknown) => {
+            if (typeof pid === 'string' && pid) removeFromCart(pid);
+          });
+          void refreshPurchased(true);
+        }
         const message = data?.error || 'Impossible de démarrer le paiement FedaPay. Veuillez réessayer.';
         setPayError(message);
-        toast(message, 'error');
+        toast(message, data?.code === 'ALREADY_PURCHASED' ? 'info' : 'error');
         setPaying(false);
         return;
       }
@@ -220,19 +237,10 @@ export default function PanierPage() {
                         <Link to={`/produit?id=${i.id}`}>{i.title}</Link>
                       </b>
                       <small style={{ color: 'var(--text-muted)' }}>
-                        {i.type || 'Document'} · {fmtPrice(i.price)} / unité
+                        {i.type || 'Document'} · Accès unique
                       </small>
                     </div>
-                    <div className="qty-control" aria-label="Quantité">
-                      <button aria-label="Diminuer" onClick={() => setCartQty(i.id, i.qty - 1)}>
-                        −
-                      </button>
-                      <span>{i.qty}</span>
-                      <button aria-label="Augmenter" onClick={() => setCartQty(i.id, i.qty + 1)}>
-                        +
-                      </button>
-                    </div>
-                    <b style={{ minWidth: 90, textAlign: 'right' }}>{fmtPrice(i.price * i.qty)}</b>
+                    <b style={{ minWidth: 90, textAlign: 'right' }}>{fmtPrice(i.price)}</b>
                     <button
                       className="icon-btn"
                       aria-label="Supprimer"
@@ -439,10 +447,10 @@ export default function PanierPage() {
                 {cart.map(i => (
                   <div key={i.id} className="summary-line">
                     <span>
-                      {i.title.slice(0, 42)}
-                      {i.title.length > 42 ? '…' : ''} × {i.qty}
+                      {i.title.slice(0, 46)}
+                      {i.title.length > 46 ? '…' : ''}
                     </span>
-                    <b>{fmtPrice(i.price * i.qty)}</b>
+                    <b>{fmtPrice(i.price)}</b>
                   </div>
                 ))}
                 {discount > 0 && (

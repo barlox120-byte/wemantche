@@ -27,7 +27,7 @@ const WELCOME_MESSAGE: UiChatMessage = {
   id: 'welcome',
   role: 'assistant',
   content:
-    'Bonjour ! Comment puis-je vous aider aujourd’hui ?\nPosez-moi vos questions sur nos tarifs en FCFA, les documents du catalogue, les délais (6h à 15 jours), le configurateur sur mesure ou le paiement FedaPay.',
+    'Bonjour ! Comment puis-je vous aider aujourd’hui ?\nPosez-moi vos questions sur nos tarifs en FCFA, les documents du catalogue, les délais de livraison (Express, Standard ou Prolongé), le configurateur sur mesure ou le paiement FedaPay.',
 };
 
 function extractMatchedLinks(text: string): Array<{ path: string; label: string }> {

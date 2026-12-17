@@ -198,8 +198,20 @@ async function startServer() {
   // Dynamic SEO, AEO & GEO endpoints (/robots.txt, /sitemap.xml, /llms.txt, /llms-full.txt, /ai-context.json)
   registerSeoRoutes(app);
 
-  // Serve uploaded files from /uploads
-  app.use('/uploads', express.static(UPLOADS_DIR, { maxAge: '7d' }));
+  // Serve uploaded files from /uploads (force attachment for downloadable catalog product files)
+  app.use(
+    '/uploads',
+    express.static(UPLOADS_DIR, {
+      maxAge: '7d',
+      setHeaders: (res, filePath) => {
+        const normalized = filePath.replace(/\\/g, '/');
+        if (normalized.includes('/products/files/')) {
+          res.setHeader('Content-Disposition', 'attachment');
+          res.setHeader('X-Content-Type-Options', 'nosniff');
+        }
+      },
+    })
+  );
 
   // Upload endpoint matching LWS public/upload.php (/upload & /upload.php)
   app.post(

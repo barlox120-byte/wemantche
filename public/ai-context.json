@@ -34,6 +34,26 @@
     "successRate": "98%",
     "averageRating": 4.9
   },
+  "deadlines": [
+    {
+      "id": "dl-express",
+      "label": "Express",
+      "badge": "Prioritaire",
+      "description": "Livraison dans le délai le plus court possible. Cette option peut faire l'objet d'un supplément tarifaire."
+    },
+    {
+      "id": "dl-standard",
+      "label": "Standard",
+      "badge": "",
+      "description": "Délai de livraison habituel, adapté à la majorité des commandes."
+    },
+    {
+      "id": "dl-prolonge",
+      "label": "Prolongé",
+      "badge": "",
+      "description": "Délai supplémentaire permettant un travail approfondi, des recherches et une meilleure vérification du document."
+    }
+  ],
   "routes": {
     "home": "/",
     "catalogue": "/catalogue",

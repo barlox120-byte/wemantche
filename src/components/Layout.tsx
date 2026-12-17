@@ -217,22 +217,23 @@ export function SiteFooter() {
       <div className="container">
         <div className="footer-grid">
           <div className="footer-brand-col">
-            <Link to="/" className="logo footer-brand-logo">
-              <span className="logo-badge">
+            <Link to="/" className="logo header-logo footer-brand-logo" aria-label="WEMANTCHE REDACTION - Accueil">
+              <span className="logo-badge header-logo-badge">
                 <picture style={{ width: '100%', height: '100%', display: 'block' }}>
                   <source srcSet="/assets/aistudio/logo_804242b8.webp" type="image/webp" />
                   <img
                     src="/assets/aistudio/logo_804242b8.jpg"
-                    alt="Logo WEMANTCHE REDACTION"
-                    width={38}
-                    height={38}
+                    alt=""
+                    width={44}
+                    height={44}
                     loading="lazy"
                     decoding="async"
                   />
                 </picture>
               </span>
-              <span>
-                WEMANTCHE <em>REDACTION</em>
+              <span className="header-logo-text">
+                <strong className="header-logo-title">WEMANTCHE</strong>
+                <span className="header-logo-sub">REDACTION</span>
               </span>
             </Link>
           </div>
@@ -330,8 +331,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
 export function ProductCard({ product: p, priority = false }: { product: Product; priority?: boolean }) {
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
-  const { isFav, toggleFav, addToCart, freeDownload, toast, getProductPricing } = useApp();
+  const { isFav, toggleFav, hasPurchased, isInCart, addToCart, downloadProduct, freeDownload, toast, getProductPricing } = useApp();
   const fav = isFav(p.id);
+  const purchased = hasPurchased(p.id);
+  const inCart = isInCart(p.id);
   const pricing = getProductPricing(p);
   const hasPromo = pricing.hasPromo;
   const thumbSrc = p.image_thumb || p.image_url;
@@ -373,14 +376,20 @@ export function ProductCard({ product: p, priority = false }: { product: Product
         ) : (
           <i className={`fa-solid ${p.icon || 'fa-file'}`} aria-hidden="true" />
         )}
-        {p.is_free && (
-          <span className="product-status-tag tag-free">Gratuit</span>
-        )}
-        {hasPromo && (
-          <span className="product-status-tag tag-promo">Promo</span>
-        )}
-        {!p.is_free && !hasPromo && p.featured && (
-          <span className="product-status-tag tag-featured">Populaire</span>
+        {purchased ? (
+          <span className="product-status-tag tag-purchased">Déjà acheté</span>
+        ) : (
+          <>
+            {p.is_free && (
+              <span className="product-status-tag tag-free">Gratuit</span>
+            )}
+            {hasPromo && (
+              <span className="product-status-tag tag-promo">Promo</span>
+            )}
+            {!p.is_free && !hasPromo && p.featured && (
+              <span className="product-status-tag tag-featured">Populaire</span>
+            )}
+          </>
         )}
         <button
           type="button"
@@ -437,7 +446,15 @@ export function ProductCard({ product: p, priority = false }: { product: Product
             >
               <i className="fa-regular fa-eye" />
             </Link>
-            {p.is_free ? (
+            {purchased ? (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => void downloadProduct(p, 'purchased')}
+              >
+                <i className="fa-solid fa-download" /> Télécharger
+              </button>
+            ) : p.is_free ? (
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
@@ -449,6 +466,10 @@ export function ProductCard({ product: p, priority = false }: { product: Product
               >
                 <i className="fa-solid fa-download" /> Obtenir
               </button>
+            ) : inCart ? (
+              <Link to="/panier" className="btn btn-outline btn-sm">
+                <i className="fa-solid fa-check" /> Au panier
+              </Link>
             ) : (
               <button
                 type="button"

@@ -252,13 +252,69 @@ export const FileKit = {
   },
 
   download(urlOrDataUrl: string, fileName: string) {
+    const clean = String(urlOrDataUrl || '').trim();
+    if (!clean) return;
+
+    let href = clean;
+    let objectUrl: string | null = null;
+    if (clean.startsWith('data:')) {
+      const commaIdx = clean.indexOf(',');
+      if (commaIdx !== -1) {
+        const header = clean.slice(5, commaIdx);
+        const payload = clean.slice(commaIdx + 1);
+        const parts = header.split(';');
+        const mime = parts[0] || 'application/octet-stream';
+        const isBase64 = parts.includes('base64');
+        try {
+          const blob = isBase64
+            ? (() => {
+                const binary = atob(payload.replace(/\s+/g, ''));
+                const bytes = new Uint8Array(binary.length);
+                for (let i = 0; i < binary.length; i++) {
+                  bytes[i] = binary.charCodeAt(i);
+                }
+                return new Blob([bytes], { type: mime });
+              })()
+            : new Blob([decodeURIComponent(payload)], { type: mime });
+          objectUrl = URL.createObjectURL(blob);
+          href = objectUrl;
+        } catch {
+          href = clean;
+        }
+      }
+    }
+
     const a = document.createElement('a');
-    a.href = urlOrDataUrl;
+    a.href = href;
     a.download = fileName || 'document';
     a.rel = 'noopener';
+    a.style.display = 'none';
     document.body.appendChild(a);
     a.click();
-    a.remove();
+    window.setTimeout(() => a.remove(), 1000);
+
+    if (objectUrl) {
+      const toRevoke = objectUrl;
+      window.setTimeout(() => URL.revokeObjectURL(toRevoke), 60_000);
+    }
+  },
+
+  downloadMany(files: ReadonlyArray<{ url: string; name: string }>, delayMs = 450): () => void {
+    const valid = files.filter(f => Boolean(f.url && f.url.trim()));
+    const timers: number[] = [];
+    valid.forEach((f, idx) => {
+      if (idx === 0) {
+        this.download(f.url, f.name);
+      } else {
+        const timer = window.setTimeout(() => {
+          this.download(f.url, f.name);
+        }, idx * delayMs);
+        timers.push(timer);
+      }
+    });
+    return () => {
+      timers.forEach(timer => window.clearTimeout(timer));
+    };
   }
 };
 

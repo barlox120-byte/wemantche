@@ -104,3 +104,40 @@ Limitez le texte par diapositive, utilisez des schémas clairs et structurez vot
   assert.ok(types.includes('BreadcrumbList'));
   assert.ok(types.includes('FAQPage'));
 });
+
+test('configurator deadline helpers expose 3 canonical tiers, normalize legacy rows, and format per-service ranges', async () => {
+  const {
+    DEADLINE_GRID_ROWS,
+    findDefaultDeadlineIndex,
+    formatDeadlineLabel,
+    normalizeActiveDeadlines,
+    resolveDeadlineRange,
+    SITE_DEADLINES
+  } = await import('../data/configuratorData.ts');
+
+  assert.equal(SITE_DEADLINES.length, 3);
+  assert.deepEqual(SITE_DEADLINES.map(d => d.id), ['dl-express', 'dl-standard', 'dl-prolonge']);
+  assert.equal(SITE_DEADLINES[0].badge, 'Prioritaire');
+  assert.equal(findDefaultDeadlineIndex(SITE_DEADLINES), 1);
+
+  const normalized = normalizeActiveDeadlines([
+    { id: 'dl-6h', label: '6 heures', fee_percent: 100, fee_fixed: 0, sort_order: 1, active: true },
+    { id: 'dl-15j', label: '15 jours', fee_percent: 0, fee_fixed: 0, sort_order: 9, active: true }
+  ]);
+  assert.deepEqual(normalized.map(d => d.id), ['dl-express', 'dl-standard', 'dl-prolonge']);
+
+  assert.equal(DEADLINE_GRID_ROWS.length, 13);
+  const memoire = SITE_DOC_TYPES.find(d => d.id === 'dt-memoire')!;
+  const these = SITE_DOC_TYPES.find(d => d.id === 'dt-these')!;
+  const devis = SITE_DOC_TYPES.find(d => d.id === 'dt-devis')!;
+  const cv = SITE_DOC_TYPES.find(d => d.id === 'dt-cv')!;
+
+  assert.equal(resolveDeadlineRange(memoire, SITE_DEADLINES[0]), '5–7 jours');
+  assert.equal(resolveDeadlineRange(memoire, SITE_DEADLINES[1]), '10–15 jours');
+  assert.equal(resolveDeadlineRange(memoire, SITE_DEADLINES[2]), '16–25 jours');
+  assert.equal(resolveDeadlineRange(these, SITE_DEADLINES[2]), '31–45 jours');
+  assert.equal(resolveDeadlineRange(devis, SITE_DEADLINES[0]), 'Quelques heures–1 jour');
+  assert.equal(resolveDeadlineRange(cv, SITE_DEADLINES[0]), '1 jour');
+  assert.equal(formatDeadlineLabel(memoire, SITE_DEADLINES[1]), 'Standard (10–15 jours)');
+  assert.equal(formatDeadlineLabel({ id: 'dt-custom-em', name: 'Étude de marché' }, SITE_DEADLINES[1]), 'Standard (6–10 jours)');
+});

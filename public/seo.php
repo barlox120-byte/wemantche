@@ -89,8 +89,28 @@ $pdo = tryGetSeoPdo();
 $products = fetchSeoRows($pdo, "SELECT id, title, short_description, type, level, pages, language, price, promo_price, is_free, rating, image_url, updated_at, created_at FROM products WHERE status = 'publié' AND COALESCE(deleted, false) = false ORDER BY downloads DESC LIMIT 2000");
 $categories = fetchSeoRows($pdo, "SELECT id, name, slug, updated_at FROM categories WHERE COALESCE(active, true) = true AND COALESCE(deleted, false) = false");
 $posts = fetchSeoRows($pdo, "SELECT slug, title, category, excerpt, seo_description, image_url, updated_at, created_at FROM blog_posts WHERE COALESCE(published, false) = true AND COALESCE(is_draft, false) = false AND COALESCE(deleted, false) = false ORDER BY created_at DESC LIMIT 1000");
-$docTypes = fetchSeoRows($pdo, "SELECT id, name, fixed_price, page_threshold, extra_page_fee, min_pages, max_pages, updated_at FROM doc_types WHERE COALESCE(active, true) = true AND COALESCE(deleted, false) = false ORDER BY sort_order ASC");
-$deadlines = fetchSeoRows($pdo, "SELECT id, label, fee_percent, fee_fixed FROM deadlines WHERE COALESCE(active, true) = true AND COALESCE(deleted, false) = false ORDER BY sort_order ASC");
+$docTypes = fetchSeoRows($pdo, "SELECT * FROM doc_types WHERE COALESCE(active, true) = true AND COALESCE(deleted, false) = false ORDER BY sort_order ASC");
+$rawDeadlines = fetchSeoRows($pdo, "SELECT * FROM deadlines WHERE COALESCE(active, true) = true AND COALESCE(deleted, false) = false ORDER BY sort_order ASC");
+$legacyDlIds = ['dl-6h', 'dl-12h', 'dl-24h', 'dl-48h', 'dl-72h', 'dl-5j', 'dl-7j', 'dl-10j', 'dl-15j'];
+$allLegacyDl = !empty($rawDeadlines);
+foreach ($rawDeadlines as $dl) {
+    if (!in_array((string)($dl['id'] ?? ''), $legacyDlIds, true)) {
+        $allLegacyDl = false;
+        break;
+    }
+}
+$deadlines = (empty($rawDeadlines) || $allLegacyDl) ? [
+    ['id' => 'dl-express', 'label' => 'Express', 'badge' => 'Prioritaire', 'description' => "Livraison dans le délai le plus court possible. Cette option peut faire l'objet d'un supplément tarifaire.", 'fee_percent' => 30, 'fee_fixed' => 0],
+    ['id' => 'dl-standard', 'label' => 'Standard', 'badge' => '', 'description' => 'Délai de livraison habituel, adapté à la majorité des commandes.', 'fee_percent' => 0, 'fee_fixed' => 0],
+    ['id' => 'dl-prolonge', 'label' => 'Prolongé', 'badge' => '', 'description' => 'Délai supplémentaire permettant un travail approfondi, des recherches et une meilleure vérification du document.', 'fee_percent' => 0, 'fee_fixed' => 0],
+] : array_map(static fn($dl) => [
+    'id' => $dl['id'],
+    'label' => $dl['label'],
+    'badge' => (string)($dl['badge'] ?? ''),
+    'description' => (string)($dl['description'] ?? ''),
+    'fee_percent' => (int)($dl['fee_percent'] ?? 0),
+    'fee_fixed' => (int)($dl['fee_fixed'] ?? 0),
+], $rawDeadlines);
 
 if ($action === 'sitemap') {
     header('Content-Type: application/xml; charset=utf-8');
@@ -204,6 +224,13 @@ if ($action === 'llms') {
             echo "- [{$dt['name']}]($origin/commande-sur-mesure?type=" . rawurlencode((string)$dt['id']) . ") : {$price} FCFA (seuil {$dt['page_threshold']} p., +{$extra} FCFA/page)\n";
         }
     }
+    echo "\n## Délais de livraison\n";
+    foreach ($deadlines as $dl) {
+        $badge = trim((string)($dl['badge'] ?? '')) !== '' ? ' (' . $dl['badge'] . ')' : '';
+        $fee = ((int)$dl['fee_percent'] > 0) ? ' (+' . (int)$dl['fee_percent'] . ' %)' : ' (sans supplément)';
+        $desc = trim((string)($dl['description'] ?? '')) !== '' ? ' : ' . $dl['description'] : '';
+        echo "- **{$dl['label']}{$badge}**{$fee}{$desc}\n";
+    }
     echo "\n## Ressources GEO\n- [Contexte complet]($origin/llms-full.txt)\n- [JSON structuré]($origin/ai-context.json)\n- [Sitemap XML]($origin/sitemap.xml)\n";
     exit;
 }
@@ -259,6 +286,11 @@ if ($action === 'ai-context') {
             'id' => $dt['id'],
             'name' => $dt['name'],
             'basePriceXof' => (int)$dt['fixed_price'],
+            'delays' => [
+                'express' => (string)($dt['delay_express'] ?? ''),
+                'standard' => (string)($dt['delay_standard'] ?? ''),
+                'prolonge' => (string)($dt['delay_prolonge'] ?? ''),
+            ],
             'url' => $origin . '/commande-sur-mesure?type=' . rawurlencode((string)$dt['id']),
         ], $docTypes),
         'deadlines' => $deadlines,

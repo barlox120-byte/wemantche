@@ -37,7 +37,10 @@
 - Thèse de doctorat : 250 000 FCFA (jusqu'à 180 pages, +1 500 FCFA/page suppl.)
 
 ## Délais & Options
-- **Délais disponibles** : 15 jours (standard, 0 %), 10 jours (0 %), 7 jours (+10 %), 5 jours (+20 %), 72 heures (+30 %), 48 heures (+40 %), 24 heures (+60 %), 12 heures (+80 %), 6 heures (+100 %).
+- **Express (Prioritaire)** : Livraison dans le délai le plus court possible. Cette option peut faire l'objet d'un supplément tarifaire.
+- **Standard** : Délai de livraison habituel, adapté à la majorité des commandes.
+- **Prolongé** : Délai supplémentaire permettant un travail approfondi, des recherches et une meilleure vérification du document.
+- **Grille indicative (Express / Standard / Prolongé)** : Exposé (1–2 j / 3–4 j / 5–7 j), Mini mémoire (2–3 j / 4–7 j / 8–12 j), Mémoire (5–7 j / 10–15 j / 16–25 j), Thèse / Doctorat (10–15 j / 20–30 j / 31–45 j), Rapport de stage 25 p. max. (2–3 j / 4–6 j / 7–10 j), Business plan 35 p. max. (3–5 j / 6–10 j / 11–15 j), CV professionnel (1 j / 2 j / 3 j), Lettre de motivation (1 j / 2 j / 3 j), Contrat juridique 15 p. max. (2–3 j / 4–6 j / 7–10 j), Présentation PowerPoint 12 p. max. (1–2 j / 3–4 j / 5–7 j), Étude de marché (3–5 j / 6–10 j / 11–15 j), Projet tutoré (3–5 j / 6–10 j / 11–15 j), Devis / Facture / Attestation (Quelques heures–1 jour / 1–2 j / 3 j).
 - **Options complémentaires** : Analyse statistique (+15 000 FCFA), Présentation PowerPoint (+8 000 FCFA), Mise en page premium (+7 000 FCFA), Rapport anti-plagiat (+5 000 FCFA).
 
 ## Ressources machine-readable

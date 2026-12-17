@@ -21,7 +21,18 @@ import {
 } from '../lib/customConfig';
 import { FileKit } from '../lib/files';
 import { applySeoMeta, buildConfiguratorSchemaGraph } from '../lib/seo';
-import { CUSTOM_EXTRAS_CATALOG, SITE_DEADLINES, SITE_DOC_TYPES } from '../data/configuratorData';
+import {
+  CUSTOM_EXTRAS_CATALOG,
+  DEADLINE_GRID_ROWS,
+  findDefaultDeadlineIndex,
+  formatDeadlineLabel,
+  getDeadlineTierKey,
+  normalizeActiveDeadlines,
+  resolveDeadlineRange,
+  resolveDocTypeDelays,
+  SITE_DEADLINES,
+  SITE_DOC_TYPES
+} from '../data/configuratorData';
 import type { Deadline, DocType, DocTypeConfigRecord, SettingItem } from '../types';
 
 const CUSTOM_DRAFT_KEY = 'wm_custom_draft';
@@ -36,7 +47,7 @@ const PAY_METHODS = [
 const CONTACT_CHANNEL_OPTIONS = ['WhatsApp', 'Téléphone', 'Email'] as const;
 
 const STEPS_META = [
-  { n: 1, short: 'Document', label: 'Type de document', sub: 'Sélectionnez la prestation adaptée à votre projet académique ou professionnel.' },
+  { n: 1, short: 'Document', label: 'Type de document', sub: 'Cliquez sur la prestation adaptée à votre projet pour passer directement à l’étape suivante.' },
   { n: 2, short: 'Détails', label: 'Détails & options', sub: 'Répondez aux questions ciblées, précisez la volumétrie, le délai et les options.' },
   { n: 3, short: 'Fichiers', label: 'Fichiers & consignes', sub: 'Ajoutez vos documents de référence et toute précision complémentaire.' },
   { n: 4, short: 'Envoi', label: 'Coordonnées & envoi', sub: 'Vérifiez votre récapitulatif complet et réglez via FedaPay pour lancer la rédaction.' }
@@ -75,10 +86,7 @@ const PROCESS_STEPS = [
   }
 ];
 
-const DEFAULT_DEADLINE_IDX = Math.max(
-  0,
-  SITE_DEADLINES.findIndex(d => !(d.fee_percent > 0) && !(d.fee_fixed > 0))
-);
+const DEFAULT_DEADLINE_IDX = findDefaultDeadlineIndex(SITE_DEADLINES);
 
 interface CustomDraft {
   docTypeId?: string;
@@ -221,21 +229,16 @@ export default function ConfigurateurPage() {
     };
     const applyDeadlines = (dlRes: { data: Deadline[] }) => {
       if (cancelled) return;
-      const activeDeadlines = (dlRes.data || [])
-        .filter(d => !d.deleted && d.active !== false)
-        .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
-      if (activeDeadlines.length) {
-        setDeadlines(activeDeadlines);
-        if (initialDraft?.deadlineId) {
-          const draftIdx = activeDeadlines.findIndex(d => d.id === initialDraft.deadlineId);
-          if (draftIdx >= 0) {
-            setDeadlineIdx(draftIdx);
-            return;
-          }
+      const activeDeadlines = normalizeActiveDeadlines(dlRes.data || []);
+      setDeadlines(activeDeadlines);
+      if (initialDraft?.deadlineId) {
+        const draftIdx = activeDeadlines.findIndex(d => d.id === initialDraft.deadlineId);
+        if (draftIdx >= 0) {
+          setDeadlineIdx(draftIdx);
+          return;
         }
-        const stdIdx = activeDeadlines.findIndex(d => !(d.fee_percent > 0) && !(d.fee_fixed > 0));
-        setDeadlineIdx(stdIdx >= 0 ? stdIdx : activeDeadlines.length - 1);
       }
+      setDeadlineIdx(findDefaultDeadlineIndex(activeDeadlines));
     };
 
     const applySettings = (stRes: { data: SettingItem[] }) => {
@@ -330,6 +333,9 @@ export default function ConfigurateurPage() {
     const min = Math.max(1, dt.min_pages || 1);
     const max = Math.max(min, dt.max_pages || 150);
     setPages(p => Math.min(max, Math.max(min, dt.page_threshold || p || min)));
+    setPayError('');
+    setStep(2);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const activeDeadline = deadlines[deadlineIdx] || { id: '', label: '—', fee_percent: 0, fee_fixed: 0 };
@@ -710,7 +716,7 @@ export default function ConfigurateurPage() {
         )}
         <div className="summary-line">
           <span>Délai</span>
-          <b>{activeDeadline.label}</b>
+          <b>{formatDeadlineLabel(selectedDocType, activeDeadline)}</b>
         </div>
         <div className="summary-line">
           <span>Base prestation</span>
@@ -1156,19 +1162,23 @@ export default function ConfigurateurPage() {
 
                     <div className="form-group">
                       <label className="form-label">Délai de livraison souhaité</label>
-                      <div className="cfg-choice-grid">
+                      <div className="cfg-deadline-grid">
                         {deadlines.map((d, i) => {
                           const parts: string[] = [];
                           if (d.fee_percent > 0) parts.push(`+${d.fee_percent} %`);
-                          if (d.fee_fixed > 0) parts.push(`+${new Intl.NumberFormat('fr-FR').format(d.fee_fixed)} F`);
+                          if (d.fee_fixed > 0) parts.push(`+${new Intl.NumberFormat('fr-FR').format(d.fee_fixed)} FCFA`);
                           const icon = d.icon || 'fa-regular fa-clock';
                           const iconClass = icon.includes('fa-regular') || icon.includes('fa-solid') ? icon : `fa-solid ${icon}`;
                           const selected = deadlineIdx === i;
+                          const tier = getDeadlineTierKey(d);
+                          const range = resolveDeadlineRange(selectedDocType, d);
+                          const badgeText = String(d.badge || '').trim();
+                          const description = String(d.description || '').trim();
                           return (
                             <button
                               key={d.id}
                               type="button"
-                              className={`cfg-tile ${selected ? 'is-selected' : ''}`}
+                              className={`cfg-tile cfg-deadline-card ${tier === 'express' ? 'is-priority' : ''} ${selected ? 'is-selected' : ''}`}
                               aria-pressed={selected}
                               onClick={() => setDeadlineIdx(i)}
                             >
@@ -1180,12 +1190,90 @@ export default function ConfigurateurPage() {
                                   <i className="fa-solid fa-check" />
                                 </span>
                               </div>
-                              <div className="cfg-tile-title">{d.label}</div>
-                              <div className="cfg-tile-price">{parts.length ? parts.join(' ') : 'Tarif standard'}</div>
+                              <div className="cfg-deadline-head">
+                                <span className="cfg-tile-title">{d.label}</span>
+                                {badgeText && <span className="cfg-deadline-badge">{badgeText}</span>}
+                              </div>
+                              {range && (
+                                <div className="cfg-deadline-range">
+                                  <i className="fa-regular fa-calendar" aria-hidden="true" />
+                                  <span>{range}</span>
+                                </div>
+                              )}
+                              {description && <p className="cfg-deadline-desc">{description}</p>}
+                              <div className="cfg-tile-price">
+                                {parts.length ? `Supplément ${parts.join(' ')}` : 'Sans supplément'}
+                              </div>
                             </button>
                           );
                         })}
                       </div>
+
+                      <details className="cfg-deadline-grid-details">
+                        <summary className="cfg-deadline-grid-summary">
+                          <span>
+                            <i className="fa-solid fa-table-list" aria-hidden="true" style={{ marginRight: 7 }} />
+                            Grille des délais de livraison recommandés par prestation
+                          </span>
+                          <i className="fa-solid fa-chevron-down cfg-deadline-chevron" aria-hidden="true" />
+                        </summary>
+                        <div className="cfg-deadline-table-wrap">
+                          <table className="cfg-deadline-table">
+                            <thead>
+                              <tr>
+                                <th>Type de prestation</th>
+                                <th>Express (min.–max.)</th>
+                                <th>Standard (min.–max.)</th>
+                                <th>Prolongé (min.–max.)</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {DEADLINE_GRID_ROWS.map(row => {
+                                const matchedDt = docTypes.find(
+                                  dt =>
+                                    row.docTypeIds.includes(dt.id) ||
+                                    (row.matchPattern && row.matchPattern.test(dt.name || ''))
+                                );
+                                const delays = matchedDt ? resolveDocTypeDelays(matchedDt) : null;
+                                const isActiveRow = Boolean(
+                                  selectedDocType &&
+                                    (row.docTypeIds.includes(selectedDocType.id) ||
+                                      (row.matchPattern && row.matchPattern.test(selectedDocType.name || '')))
+                                );
+                                return (
+                                  <tr key={row.label} className={isActiveRow ? 'is-active-row' : ''}>
+                                    <td>{row.label}</td>
+                                    <td>{delays?.delay_express || row.express}</td>
+                                    <td>{delays?.delay_standard || row.standard}</td>
+                                    <td>{delays?.delay_prolonge || row.prolonge}</td>
+                                  </tr>
+                                );
+                              })}
+                              {docTypes
+                                .filter(
+                                  dt =>
+                                    !DEADLINE_GRID_ROWS.some(
+                                      row =>
+                                        row.docTypeIds.includes(dt.id) ||
+                                        (row.matchPattern && row.matchPattern.test(dt.name || ''))
+                                    )
+                                )
+                                .map(dt => {
+                                  const delays = resolveDocTypeDelays(dt);
+                                  const isActiveRow = selectedDocType?.id === dt.id;
+                                  return (
+                                    <tr key={dt.id} className={isActiveRow ? 'is-active-row' : ''}>
+                                      <td>{dt.name}</td>
+                                      <td>{delays.delay_express}</td>
+                                      <td>{delays.delay_standard}</td>
+                                      <td>{delays.delay_prolonge}</td>
+                                    </tr>
+                                  );
+                                })}
+                            </tbody>
+                          </table>
+                        </div>
+                      </details>
                     </div>
 
                     {activeDocConfig.formats.length > 0 && (
@@ -1572,7 +1660,7 @@ export default function ConfigurateurPage() {
                       )}
                       <div className="summary-line">
                         <span>Délai</span>
-                        <b>{activeDeadline.label}</b>
+                        <b>{formatDeadlineLabel(selectedDocType, activeDeadline)}</b>
                       </div>
                       {activeDocConfig && activeDocConfig.formats.length > 0 && (
                         <div className="summary-line">

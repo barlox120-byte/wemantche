@@ -1,6 +1,12 @@
 import crypto from 'node:crypto';
 import express, { type Express, type Request, type Response } from 'express';
-import { SITE_DEADLINES, SITE_DOC_TYPES } from '../src/data/configuratorData.ts';
+import {
+  findDefaultDeadlineIndex,
+  formatDeadlineLabel,
+  normalizeActiveDeadlines,
+  SITE_DEADLINES,
+  SITE_DOC_TYPES
+} from '../src/data/configuratorData.ts';
 import {
   buildSectionsSnapshot,
   calculateDynamicQuote,
@@ -8,8 +14,10 @@ import {
   resolveDocTypeConfig,
   type QuestionnaireAnswers
 } from '../src/lib/customConfig.ts';
+import { parseCatalogOrderItems } from '../src/lib/catalogDownloads.ts';
 import { computeOrderQuote, type RequestedOrderItem } from '../src/lib/pricing.ts';
 import type { Category, Deadline, DocType, DocTypeConfigRecord, Product, SettingItem } from '../src/types.ts';
+import { resolveAuthenticatedUser } from './authRoutes.ts';
 import { Db } from './db.ts';
 import {
   sendCatalogOrderConfirmationEmail,
@@ -551,6 +559,35 @@ export function registerFedaPayRoutes(app: Express): void {
         return res.status(400).json({ error: 'Aucun document valide trouvé dans votre panier.' });
       }
 
+      const auth = await resolveAuthenticatedUser(req).catch(() => null);
+      const emailsToCheck = Array.from(
+        new Set(
+          [customerEmail.toLowerCase(), String(auth?.user?.email || '').trim().toLowerCase()].filter(Boolean)
+        )
+      );
+      const purchasedIds = new Set<string>();
+      for (const email of emailsToCheck) {
+        const pastOrders = await Db.list('orders', { filters: { customer_email: email }, limit: 1000 });
+        for (const ord of pastOrders) {
+          if (!ord || ord.deleted || ord.status !== 'payée') continue;
+          for (const item of parseCatalogOrderItems(ord.items)) {
+            if (item.id) purchasedIds.add(item.id);
+          }
+        }
+      }
+      const alreadyOwned = quote.items.filter(item => purchasedIds.has(item.id));
+      if (alreadyOwned.length > 0) {
+        const titles = alreadyOwned.map(i => `« ${i.title} »`).join(', ');
+        return res.status(409).json({
+          code: 'ALREADY_PURCHASED',
+          product_ids: alreadyOwned.map(i => i.id),
+          error:
+            alreadyOwned.length === 1
+              ? `Vous avez déjà acheté le document ${titles}. Vous pouvez le télécharger directement depuis votre espace client.`
+              : `Vous avez déjà acheté ces documents : ${titles}. Vous pouvez les télécharger directement depuis votre espace client.`
+        });
+      }
+
       const orderNumber = `WM-${new Date().getFullYear()}-${crypto.randomInt(1000, 10000)}`;
 
       if (quote.total <= 0) {
@@ -775,7 +812,7 @@ export function registerFedaPayRoutes(app: Express): void {
           Db.list('settings', { limit: 2000 }) as Promise<SettingItem[]>
         ]);
         const docTypesPool = dbDocTypes.length ? dbDocTypes : SITE_DOC_TYPES;
-        const deadlinesPool = dbDeadlines.length ? dbDeadlines : SITE_DEADLINES;
+        const deadlinesPool = normalizeActiveDeadlines(dbDeadlines);
 
         const docType = docTypesPool.find(d => !d.deleted && d.active !== false && d.id === docTypeId);
         if (!docType) {
@@ -789,10 +826,12 @@ export function registerFedaPayRoutes(app: Express): void {
           return res.status(400).json({ error: 'Veuillez renseigner le sujet ou l’intitulé du document.' });
         }
 
+        const defaultDl = deadlinesPool[findDefaultDeadlineIndex(deadlinesPool)] || SITE_DEADLINES[1];
         const deadline =
-          deadlinesPool.find(d => !d.deleted && d.active !== false && d.id === deadlineId) ||
-          deadlinesPool.find(d => !d.deleted && d.active !== false) ||
-          { id: '', label: 'Standard', fee_percent: 0, fee_fixed: 0 };
+          deadlinesPool.find(d => d.id === deadlineId) ||
+          SITE_DEADLINES.find(d => d.id === deadlineId) ||
+          defaultDl ||
+          { id: 'dl-standard', label: 'Standard', fee_percent: 0, fee_fixed: 0, sort_order: 2, active: true };
 
         const minPages = Math.max(1, Number(docType.min_pages) || 1);
         const maxPages = Math.max(minPages, Number(docType.max_pages) || 150);
@@ -838,8 +877,8 @@ export function registerFedaPayRoutes(app: Express): void {
           level,
           language,
           pages: clampedPages,
-          deadline_id: String((deadline as any).id || deadlineId || ''),
-          deadline: deadline.label,
+          deadline_id: String((deadline as any).id || deadlineId || 'dl-standard'),
+          deadline: formatDeadlineLabel(docType, deadline),
           format,
           options: validExtras,
           instructions,

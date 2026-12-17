@@ -67,6 +67,17 @@ function ensureUploadsDir(string $dir): bool {
             . "Options -Indexes\n";
         @file_put_contents($htaccessPath, $rules);
     }
+    $productFilesDir = $rootUploads . '/products/files';
+    if ($dir === $productFilesDir) {
+        $pfHtaccess = $productFilesDir . '/.htaccess';
+        if (!is_file($pfHtaccess)) {
+            $pfRules = "<IfModule mod_headers.c>\n"
+                . "  Header set Content-Disposition \"attachment\"\n"
+                . "  Header set X-Content-Type-Options \"nosniff\"\n"
+                . "</IfModule>\n";
+            @file_put_contents($pfHtaccess, $pfRules);
+        }
+    }
     return true;
 }
 

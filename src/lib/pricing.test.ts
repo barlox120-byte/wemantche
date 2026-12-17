@@ -98,6 +98,7 @@ test('computeOrderQuote recalculates prices and coupons server-side without TVA 
   const quote = computeOrderQuote(
     [
       { id: 'p1', qty: 1 },
+      { id: 'p1', qty: 3 },
       { id: 'p2', qty: 2 },
       { id: 'p3', qty: 1 },
       { id: 'unknown', qty: 3 }
@@ -107,17 +108,22 @@ test('computeOrderQuote recalculates prices and coupons server-side without TVA 
     'welcome10'
   );
 
-  // p1 (10000) + p2 (2 * 2000) = 14000 subtotal
-  assert.equal(quote.subtotal, 14000);
+  // Chaque produit numérique du catalogue est unique (qty = 1) : p1 (10000) + p2 (2000) = 12000
+  assert.equal(quote.subtotal, 12000);
   assert.equal(quote.couponCode, 'WELCOME10');
-  assert.equal(quote.discount, 1400);
-  // sans TVA : total = 12600
+  assert.equal(quote.discount, 1200);
+  // sans TVA : total = 10800
   assert.equal(quote.tax, 0);
-  assert.equal(quote.total, 12600);
+  assert.equal(quote.total, 10800);
   assert.equal(quote.items.length, 2);
+  assert.deepEqual(quote.items.map(i => ({ id: i.id, qty: i.qty })), [
+    { id: 'p1', qty: 1 },
+    { id: 'p2', qty: 1 }
+  ]);
 
-  const freeQuote = computeOrderQuote([{ id: 'p4', qty: 1 }], [freeDoc], [catPromo], 'FAKECODE');
+  const freeQuote = computeOrderQuote([{ id: 'p4', qty: 5 }], [freeDoc], [catPromo], 'FAKECODE');
   assert.equal(freeQuote.total, 0);
+  assert.equal(freeQuote.items[0]?.qty, 1);
   assert.equal(freeQuote.couponCode, '');
 });
 

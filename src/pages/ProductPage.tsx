@@ -12,7 +12,7 @@ import type { Product, ProductFile, Review } from '../types';
 export default function ProductPage() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { addToCart, isFav, toggleFav, freeDownload, toast, getProductPricing } = useApp();
+  const { addToCart, isFav, toggleFav, hasPurchased, isInCart, downloadProduct, freeDownload, toast, getProductPricing } = useApp();
 
   const id = searchParams.get('id');
   const isPreview = searchParams.get('preview') === '1' && Auth.isAdmin();
@@ -211,6 +211,8 @@ export default function ProductPage() {
 
   const p = product;
   const fav = isFav(p.id);
+  const purchased = hasPurchased(p.id);
+  const inCart = isInCart(p.id);
   const pricing = getProductPricing(p);
   const hasPromo = pricing.hasPromo;
   const gallery = [p.image_url, ...(Array.isArray(p.gallery) ? p.gallery : [])].filter(Boolean) as string[];
@@ -261,15 +263,23 @@ export default function ProductPage() {
               <span className="product-type-badge" style={{ top: 16, left: 16 }}>
                 {p.type}
               </span>
-              {p.is_free && (
+              {purchased ? (
                 <span className="badge badge-green" style={{ position: 'absolute', top: 16, right: 16, zIndex: 2 }}>
-                  <i className="fa-solid fa-gift" /> Gratuit
+                  <i className="fa-solid fa-circle-check" /> Déjà acheté
                 </span>
-              )}
-              {hasPromo && (
-                <span className="badge" style={{ position: 'absolute', top: 16, right: 16, zIndex: 2, background: '#f43f5e', color: '#fff' }}>
-                  <i className="fa-solid fa-tag" /> {pricing.promoSource === 'category' ? 'Promo catégorie' : 'Promotion'}
-                </span>
+              ) : (
+                <>
+                  {p.is_free && (
+                    <span className="badge badge-green" style={{ position: 'absolute', top: 16, right: 16, zIndex: 2 }}>
+                      <i className="fa-solid fa-gift" /> Gratuit
+                    </span>
+                  )}
+                  {hasPromo && (
+                    <span className="badge" style={{ position: 'absolute', top: 16, right: 16, zIndex: 2, background: '#f43f5e', color: '#fff' }}>
+                      <i className="fa-solid fa-tag" /> {pricing.promoSource === 'category' ? 'Promo catégorie' : 'Promotion'}
+                    </span>
+                  )}
+                </>
               )}
             </div>
 
@@ -431,7 +441,20 @@ export default function ProductPage() {
             </div>
 
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
-              {p.is_free ? (
+              {purchased ? (
+                <>
+                  <button
+                    className="btn btn-primary"
+                    onClick={() => void downloadProduct(p, 'purchased')}
+                    style={{ flex: 1, minWidth: 190 }}
+                  >
+                    <i className="fa-solid fa-download" /> Télécharger le document
+                  </button>
+                  <Link to="/espace-client" className="btn btn-outline" style={{ flex: 1, minWidth: 190 }}>
+                    <i className="fa-regular fa-folder-open" /> Mes commandes
+                  </Link>
+                </>
+              ) : p.is_free ? (
                 <button
                   className="btn btn-primary"
                   onClick={() => {
@@ -448,20 +471,26 @@ export default function ProductPage() {
                 </button>
               ) : (
                 <>
-                  <button
-                    className="btn btn-primary"
-                    onClick={() => {
-                      if (!Auth.session()) {
-                        toast('Connectez-vous pour acheter ce document.', 'info');
-                        navigate(`/connexion?redirect=${encodeURIComponent(`/produit?id=${p.id}`)}`);
-                        return;
-                      }
-                      addToCart(p);
-                    }}
-                    style={{ flex: 1, minWidth: 190 }}
-                  >
-                    <i className="fa-solid fa-cart-plus" /> Ajouter au panier
-                  </button>
+                  {inCart ? (
+                    <Link to="/panier" className="btn btn-outline" style={{ flex: 1, minWidth: 190 }}>
+                      <i className="fa-solid fa-check" /> Déjà dans le panier
+                    </Link>
+                  ) : (
+                    <button
+                      className="btn btn-primary"
+                      onClick={() => {
+                        if (!Auth.session()) {
+                          toast('Connectez-vous pour acheter ce document.', 'info');
+                          navigate(`/connexion?redirect=${encodeURIComponent(`/produit?id=${p.id}`)}`);
+                          return;
+                        }
+                        addToCart(p);
+                      }}
+                      style={{ flex: 1, minWidth: 190 }}
+                    >
+                      <i className="fa-solid fa-cart-plus" /> Ajouter au panier
+                    </button>
+                  )}
                   <button
                     className="btn btn-accent"
                     onClick={() => {
@@ -474,7 +503,7 @@ export default function ProductPage() {
                     }}
                     style={{ flex: 1, minWidth: 190 }}
                   >
-                    <i className="fa-solid fa-bolt" /> Acheter maintenant
+                    <i className="fa-solid fa-bolt" /> {inCart ? 'Finaliser l’achat' : 'Acheter maintenant'}
                   </button>
                 </>
               )}
@@ -482,6 +511,13 @@ export default function ProductPage() {
                 <i className={`${fav ? 'fa-solid' : 'fa-regular'} fa-heart`} style={fav ? { color: '#e11d48' } : undefined} />
               </button>
             </div>
+
+            {purchased && (
+              <p className="m-0 mb-4 flex items-center gap-2 text-sm font-medium text-emerald-700">
+                <i className="fa-solid fa-circle-check" aria-hidden="true" />
+                <span>Vous avez déjà acheté ce document. Vous pouvez le télécharger à tout moment.</span>
+              </p>
+            )}
 
             {!Auth.session() && (
               <p style={{ fontSize: '.84rem', color: 'var(--text-muted)', margin: '0 0 18px' }}>

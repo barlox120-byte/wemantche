@@ -1,4 +1,9 @@
-import { CUSTOM_EXTRAS_CATALOG, SITE_DEADLINES, SITE_DOC_TYPES } from '../data/configuratorData.ts';
+import {
+  CUSTOM_EXTRAS_CATALOG,
+  formatDeadlineLabel,
+  normalizeActiveDeadlines,
+  SITE_DOC_TYPES
+} from '../data/configuratorData.ts';
 import type { BlogPost, Category, Deadline, DocType, Product, Review } from '../types';
 
 export const BRAND_NAME = 'WEMANTCHE REDACTION';
@@ -49,7 +54,7 @@ export const HOME_FAQS: FaqEntry[] = [
   },
   {
     q: 'Quels délais de livraison proposez-vous ?',
-    a: 'Nous proposons des délais standards de 10 à 15 jours sans frais supplémentaires, ainsi que des options express de 6 heures, 12 heures, 24 heures, 48 heures, 72 heures, 5 jours ou 7 jours selon l’urgence de votre projet.'
+    a: 'Nous proposons trois niveaux de livraison adaptés à chaque type de prestation : Express (prioritaire, délai le plus court possible, pouvant faire l’objet d’un supplément tarifaire), Standard (délai habituel, adapté à la majorité des commandes) et Prolongé (délai supplémentaire pour un travail approfondi, des recherches et une meilleure vérification). Par exemple : 1 à 2 jours en Express pour un exposé, 5 à 7 jours pour un mémoire ou 10 à 15 jours en Standard pour un mémoire.'
   },
   {
     q: 'Comment fonctionnent le paiement et le téléchargement ?',
@@ -373,7 +378,7 @@ export function buildHowToOrderSchema(origin = getOrigin()): Record<string, unkn
         '@type': 'HowToStep',
         position: 2,
         name: 'Précisez vos consignes',
-        text: 'Indiquez votre sujet, le niveau académique, le nombre de pages, la langue, le délai de livraison (de 6 h à 15 jours) et vos options complémentaires.',
+        text: 'Indiquez votre sujet, le niveau académique, le nombre de pages, la langue, le niveau de délai souhaité (Express, Standard ou Prolongé) et vos options complémentaires.',
         url: `${origin}/commande-sur-mesure`
       },
       {
@@ -606,7 +611,10 @@ export function buildConfiguratorSchemaGraph(
   selectedDocType?: DocType,
   origin = getOrigin()
 ): Array<Record<string, unknown>> {
-  const activeDeadlines = deadlines.length ? deadlines : SITE_DEADLINES;
+  const activeDeadlines = normalizeActiveDeadlines(deadlines);
+  const deadlineSummary = selectedDocType
+    ? activeDeadlines.map(d => formatDeadlineLabel(selectedDocType, d)).join(', ')
+    : activeDeadlines.map(d => (d.badge ? `${d.label} (${d.badge})` : d.label)).join(', ');
   const faqs: FaqEntry[] = [
     {
       q: 'Comment obtenir un devis pour une commande sur mesure ?',
@@ -614,7 +622,7 @@ export function buildConfiguratorSchemaGraph(
     },
     {
       q: 'Quels délais de livraison sont disponibles ?',
-      a: `Vous pouvez choisir parmi ${activeDeadlines.map(d => d.label).join(', ')} selon le degré d’urgence de votre dossier.`
+      a: `Vous pouvez choisir parmi ${deadlineSummary} selon le degré d’urgence de votre dossier.`
     },
     {
       q: 'Quelles options complémentaires puis-je ajouter ?',

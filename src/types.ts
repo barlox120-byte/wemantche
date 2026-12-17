@@ -59,6 +59,9 @@ export interface DocType {
   extra_page_fee: number;
   min_pages: number;
   max_pages: number;
+  delay_express?: string;
+  delay_standard?: string;
+  delay_prolonge?: string;
   sort_order: number;
   active: boolean;
   created_at?: number;
@@ -93,6 +96,8 @@ export interface DocTypeConfigRecord {
 export interface Deadline {
   id: string;
   label: string;
+  badge?: string;
+  description?: string;
   icon?: string;
   fee_percent: number;
   fee_fixed: number;

@@ -141,19 +141,15 @@ export function computeOrderQuote(
     productMap.set(prod.id, prod);
   }
 
-  const aggregatedQty = new Map<string, number>();
-  for (const raw of requestedItems) {
-    if (!raw || typeof raw.id !== 'string') continue;
-    const id = raw.id.trim();
-    if (!id || !productMap.has(id)) continue;
-    const qty = Math.max(1, Math.min(99, Math.floor(Number(raw.qty) || 1)));
-    aggregatedQty.set(id, Math.min(99, (aggregatedQty.get(id) || 0) + qty));
-  }
-
+  const seenIds = new Set<string>();
   const items: QuotedOrderItem[] = [];
   let rawSubtotal = 0;
 
-  for (const [id, qty] of aggregatedQty.entries()) {
+  for (const raw of requestedItems) {
+    if (!raw || typeof raw.id !== 'string') continue;
+    const id = raw.id.trim();
+    if (!id || seenIds.has(id) || !productMap.has(id)) continue;
+    seenIds.add(id);
     const product = productMap.get(id)!;
     const pricing = resolveProductPricing(product, categories);
     const unitPrice = Math.max(0, Math.round(pricing.effectivePrice));
@@ -161,9 +157,9 @@ export function computeOrderQuote(
       id: product.id,
       title: product.title,
       price: unitPrice,
-      qty
+      qty: 1
     });
-    rawSubtotal += unitPrice * qty;
+    rawSubtotal += unitPrice;
   }
 
   const normalizedCoupon = String(couponCode || '').trim().toUpperCase();

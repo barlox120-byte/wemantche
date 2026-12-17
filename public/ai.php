@@ -193,12 +193,29 @@ function buildWemantcheSystemPrompt(?PDO $pdo): string {
     $posts = [];
     if ($pdo !== null) {
         try {
-            $docTypes = $pdo->query('SELECT "name", "fixed_price", "page_threshold", "extra_page_fee", "min_pages", "max_pages" FROM "doc_types" WHERE ("deleted" = false OR "deleted" IS NULL) AND "active" = true ORDER BY "sort_order" ASC LIMIT 50')->fetchAll();
-            $deadlines = $pdo->query('SELECT "label", "fee_percent", "fee_fixed" FROM "deadlines" WHERE ("deleted" = false OR "deleted" IS NULL) AND "active" = true ORDER BY "sort_order" ASC LIMIT 25')->fetchAll();
+            $docTypes = $pdo->query('SELECT * FROM "doc_types" WHERE ("deleted" = false OR "deleted" IS NULL) AND "active" = true ORDER BY "sort_order" ASC LIMIT 50')->fetchAll();
+            $deadlines = $pdo->query('SELECT * FROM "deadlines" WHERE ("deleted" = false OR "deleted" IS NULL) AND "active" = true ORDER BY "sort_order" ASC LIMIT 25')->fetchAll();
             $products = $pdo->query('SELECT "id", "title", "category", "price", "promo_price", "is_free", "pages" FROM "products" WHERE ("deleted" = false OR "deleted" IS NULL) AND "status" = \'publié\' LIMIT 20')->fetchAll();
             $posts = $pdo->query('SELECT "id", "title", "slug", "category" FROM "blog_posts" WHERE ("deleted" = false OR "deleted" IS NULL) AND "published" = true AND ("is_draft" = false OR "is_draft" IS NULL) LIMIT 10')->fetchAll();
         } catch (Throwable $ignored) {
         }
+    }
+
+    $canonicalDeadlines = [
+        ['label' => 'Express', 'badge' => 'Prioritaire', 'description' => "Livraison dans le délai le plus court possible. Cette option peut faire l'objet d'un supplément tarifaire.", 'fee_percent' => 30, 'fee_fixed' => 0],
+        ['label' => 'Standard', 'badge' => '', 'description' => 'Délai de livraison habituel, adapté à la majorité des commandes.', 'fee_percent' => 0, 'fee_fixed' => 0],
+        ['label' => 'Prolongé', 'badge' => '', 'description' => 'Délai supplémentaire permettant un travail approfondi, des recherches et une meilleure vérification du document.', 'fee_percent' => 0, 'fee_fixed' => 0],
+    ];
+    $legacyIds = ['dl-6h', 'dl-12h', 'dl-24h', 'dl-48h', 'dl-72h', 'dl-5j', 'dl-7j', 'dl-10j', 'dl-15j'];
+    $allLegacy = !empty($deadlines);
+    foreach ($deadlines as $dl) {
+        if (!in_array((string)($dl['id'] ?? ''), $legacyIds, true)) {
+            $allLegacy = false;
+            break;
+        }
+    }
+    if (empty($deadlines) || $allLegacy) {
+        $deadlines = $canonicalDeadlines;
     }
 
     $lines = [
@@ -213,16 +230,40 @@ function buildWemantcheSystemPrompt(?PDO $pdo): string {
     ];
     foreach ($docTypes as $dt) {
         $base = number_format((int)($dt['fixed_price'] ?? 0), 0, ',', ' ');
-        $lines[] = sprintf('- %s : %s FCFA (plage %d-%d p.)', (string)$dt['name'], $base, (int)($dt['min_pages'] ?? 1), (int)($dt['max_pages'] ?? 100));
+        $delayInfo = '';
+        $dx = trim((string)($dt['delay_express'] ?? ''));
+        $ds = trim((string)($dt['delay_standard'] ?? ''));
+        $dp = trim((string)($dt['delay_prolonge'] ?? ''));
+        if ($dx !== '' || $ds !== '' || $dp !== '') {
+            $delayInfo = sprintf(' | Délais : Express %s, Standard %s, Prolongé %s', $dx ?: '—', $ds ?: '—', $dp ?: '—');
+        }
+        $lines[] = sprintf('- %s : %s FCFA (plage %d-%d p.)%s', (string)$dt['name'], $base, (int)($dt['min_pages'] ?? 1), (int)($dt['max_pages'] ?? 100), $delayInfo);
     }
     $lines[] = '';
-    $lines[] = '=== DÉLAIS ===';
+    $lines[] = '=== NIVEAUX DE DÉLAIS ===';
     foreach ($deadlines as $dl) {
         $pct = (int)($dl['fee_percent'] ?? 0);
         $fix = (int)($dl['fee_fixed'] ?? 0);
-        $fee = ($pct === 0 && $fix === 0) ? 'sans frais' : ('+' . $pct . '%' . ($fix > 0 ? ' + ' . $fix . ' FCFA' : ''));
-        $lines[] = sprintf('- %s : %s', (string)$dl['label'], $fee);
+        $fee = ($pct === 0 && $fix === 0) ? 'sans supplément' : ('+' . $pct . '%' . ($fix > 0 ? ' + ' . $fix . ' FCFA' : ''));
+        $badge = trim((string)($dl['badge'] ?? '')) !== '' ? ' [' . trim((string)$dl['badge']) . ']' : '';
+        $desc = trim((string)($dl['description'] ?? '')) !== '' ? ' — ' . trim((string)$dl['description']) : '';
+        $lines[] = sprintf('- %s%s : %s%s', (string)$dl['label'], $badge, $fee, $desc);
     }
+    $lines[] = '';
+    $lines[] = '=== GRILLE DES DÉLAIS RECOMMANDÉS ===';
+    $lines[] = '- Exposé : Express 1–2 jours | Standard 3–4 jours | Prolongé 5–7 jours';
+    $lines[] = '- Mini mémoire : Express 2–3 jours | Standard 4–7 jours | Prolongé 8–12 jours';
+    $lines[] = '- Mémoire : Express 5–7 jours | Standard 10–15 jours | Prolongé 16–25 jours';
+    $lines[] = '- Thèse / Doctorat : Express 10–15 jours | Standard 20–30 jours | Prolongé 31–45 jours';
+    $lines[] = '- Rapport de stage (25 pages max.) : Express 2–3 jours | Standard 4–6 jours | Prolongé 7–10 jours';
+    $lines[] = '- Business plan (35 pages max.) : Express 3–5 jours | Standard 6–10 jours | Prolongé 11–15 jours';
+    $lines[] = '- CV professionnel : Express 1 jour | Standard 2 jours | Prolongé 3 jours';
+    $lines[] = '- Lettre de motivation : Express 1 jour | Standard 2 jours | Prolongé 3 jours';
+    $lines[] = '- Contrat juridique (15 pages max.) : Express 2–3 jours | Standard 4–6 jours | Prolongé 7–10 jours';
+    $lines[] = '- Présentation PowerPoint (12 pages max.) : Express 1–2 jours | Standard 3–4 jours | Prolongé 5–7 jours';
+    $lines[] = '- Étude de marché : Express 3–5 jours | Standard 6–10 jours | Prolongé 11–15 jours';
+    $lines[] = '- Projet tutoré : Express 3–5 jours | Standard 6–10 jours | Prolongé 11–15 jours';
+    $lines[] = '- Devis / Facture / Attestation : Express Quelques heures–1 jour | Standard 1–2 jours | Prolongé 3 jours';
     $lines[] = '';
     $lines[] = '=== EXTRAIT DU CATALOGUE ===';
     foreach ($products as $p) {

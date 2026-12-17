@@ -35,7 +35,14 @@ import { AdminTrafficPanel } from '../components/admin/AdminTrafficPanel';
 import { DashboardRealtimeTraffic } from '../components/admin/DashboardRealtimeTraffic';
 import { Stars } from '../components/Layout';
 import { useApp } from '../context/AppContext';
-import { SITE_DOC_TYPES } from '../data/configuratorData';
+import {
+  getDefaultDocTypeDelays,
+  isLegacyDeadlineList,
+  LEGACY_DEADLINE_IDS,
+  resolveDocTypeDelays,
+  SITE_DEADLINES,
+  SITE_DOC_TYPES
+} from '../data/configuratorData';
 import { API, fmtPrice, slugify } from '../lib/api';
 import { Auth, notifyMailEvent } from '../lib/auth';
 import {
@@ -334,6 +341,8 @@ function DeadlineRow({
   onDelete: (id: string) => void;
 }) {
   const [label, setLabel] = useState(deadline.label || '');
+  const [badge, setBadge] = useState(deadline.badge || '');
+  const [description, setDescription] = useState(deadline.description || '');
   const [percent, setPercent] = useState(String(deadline.fee_percent || 0));
   const [fixed, setFixed] = useState(String(deadline.fee_fixed || 0));
   const [order, setOrder] = useState(String(deadline.sort_order || 0));
@@ -342,17 +351,30 @@ function DeadlineRow({
 
   useEffect(() => {
     setLabel(deadline.label || '');
+    setBadge(deadline.badge || '');
+    setDescription(deadline.description || '');
     setPercent(String(deadline.fee_percent || 0));
     setFixed(String(deadline.fee_fixed || 0));
     setOrder(String(deadline.sort_order || 0));
     setActive(!!deadline.active);
-  }, [deadline.id, deadline.label, deadline.fee_percent, deadline.fee_fixed, deadline.sort_order, deadline.active]);
+  }, [
+    deadline.id,
+    deadline.label,
+    deadline.badge,
+    deadline.description,
+    deadline.fee_percent,
+    deadline.fee_fixed,
+    deadline.sort_order,
+    deadline.active
+  ]);
 
   const handleSave = async () => {
     setSaving(true);
     try {
       await onSave(deadline.id, {
         label: label.trim(),
+        badge: badge.trim(),
+        description: description.trim(),
         fee_percent: parseInt(percent, 10) || 0,
         fee_fixed: parseInt(fixed, 10) || 0,
         sort_order: parseInt(order, 10) || 0,
@@ -370,8 +392,29 @@ function DeadlineRow({
           className="form-input"
           value={label}
           onChange={e => setLabel(e.target.value)}
-          style={{ width: 130, padding: '7px 10px', fontSize: '.88rem' }}
+          style={{ width: 120, padding: '7px 10px', fontSize: '.88rem' }}
           aria-label="Libellé du délai"
+        />
+      </td>
+      <td>
+        <input
+          className="form-input"
+          value={badge}
+          onChange={e => setBadge(e.target.value)}
+          placeholder="Ex : Prioritaire"
+          style={{ width: 112, padding: '7px 10px', fontSize: '.85rem' }}
+          aria-label="Badge du délai"
+        />
+      </td>
+      <td>
+        <textarea
+          className="form-input"
+          rows={2}
+          value={description}
+          onChange={e => setDescription(e.target.value)}
+          placeholder="Description affichée dans le configurateur"
+          style={{ minWidth: 230, width: '100%', padding: '6px 10px', fontSize: '.82rem', resize: 'vertical' }}
+          aria-label="Description du délai"
         />
       </td>
       <td>
@@ -382,7 +425,7 @@ function DeadlineRow({
           max={300}
           value={percent}
           onChange={e => setPercent(e.target.value)}
-          style={{ width: 86, padding: '7px 10px', fontSize: '.88rem' }}
+          style={{ width: 78, padding: '7px 10px', fontSize: '.88rem' }}
           aria-label="Supplément %"
         />
       </td>
@@ -394,7 +437,7 @@ function DeadlineRow({
           step={1}
           value={fixed}
           onChange={e => setFixed(e.target.value)}
-          style={{ width: 110, padding: '7px 10px', fontSize: '.88rem' }}
+          style={{ width: 102, padding: '7px 10px', fontSize: '.88rem' }}
           aria-label="Supplément fixe"
         />
       </td>
@@ -405,7 +448,7 @@ function DeadlineRow({
           min={0}
           value={order}
           onChange={e => setOrder(e.target.value)}
-          style={{ width: 70, padding: '7px 10px', fontSize: '.88rem' }}
+          style={{ width: 64, padding: '7px 10px', fontSize: '.88rem' }}
           aria-label="Ordre d'affichage"
         />
       </td>
@@ -434,6 +477,92 @@ function DeadlineRow({
           title="Supprimer"
         >
           <i className="fa-regular fa-trash-can" />
+        </button>
+      </td>
+    </tr>
+  );
+}
+
+function DocTypeDelayRow({
+  docType,
+  onSave
+}: {
+  docType: DocType;
+  onSave: (id: string, data: Partial<DocType>) => Promise<void>;
+}) {
+  const resolved = resolveDocTypeDelays(docType);
+  const [express, setExpress] = useState(resolved.delay_express);
+  const [standard, setStandard] = useState(resolved.delay_standard);
+  const [prolonge, setProlonge] = useState(resolved.delay_prolonge);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    const next = resolveDocTypeDelays(docType);
+    setExpress(next.delay_express);
+    setStandard(next.delay_standard);
+    setProlonge(next.delay_prolonge);
+  }, [docType.id, docType.name, docType.delay_express, docType.delay_standard, docType.delay_prolonge]);
+
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      await onSave(docType.id, {
+        delay_express: express.trim(),
+        delay_standard: standard.trim(),
+        delay_prolonge: prolonge.trim()
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <tr>
+      <td>
+        <b>
+          <i className={`fa-solid ${docType.icon || 'fa-file'}`} style={{ color: 'var(--primary)' }} /> {docType.name}
+        </b>
+      </td>
+      <td>
+        <input
+          className="form-input"
+          value={express}
+          onChange={e => setExpress(e.target.value)}
+          placeholder="Ex : 1–2 jours"
+          style={{ width: 175, padding: '7px 10px', fontSize: '.86rem' }}
+          aria-label={`Délai Express ${docType.name}`}
+        />
+      </td>
+      <td>
+        <input
+          className="form-input"
+          value={standard}
+          onChange={e => setStandard(e.target.value)}
+          placeholder="Ex : 3–4 jours"
+          style={{ width: 155, padding: '7px 10px', fontSize: '.86rem' }}
+          aria-label={`Délai Standard ${docType.name}`}
+        />
+      </td>
+      <td>
+        <input
+          className="form-input"
+          value={prolonge}
+          onChange={e => setProlonge(e.target.value)}
+          placeholder="Ex : 5–7 jours"
+          style={{ width: 155, padding: '7px 10px', fontSize: '.86rem' }}
+          aria-label={`Délai Prolongé ${docType.name}`}
+        />
+      </td>
+      <td style={{ whiteSpace: 'nowrap' }}>
+        <button
+          type="button"
+          className="btn btn-primary btn-sm"
+          onClick={handleSave}
+          disabled={saving}
+          title="Enregistrer les délais de cette prestation"
+          aria-label={`Enregistrer les délais ${docType.name}`}
+        >
+          <i className="fa-regular fa-floppy-disk" />
         </button>
       </td>
     </tr>
@@ -496,6 +625,7 @@ export default function AdminPage() {
   const [maxDownloadsInput, setMaxDownloadsInput] = useState('3');
   const [addingDeadline, setAddingDeadline] = useState(false);
   const [newDeadlineLabel, setNewDeadlineLabel] = useState('');
+  const [resettingDeadlines, setResettingDeadlines] = useState(false);
   const [addingDocType, setAddingDocType] = useState(false);
   const [seedingDocTypes, setSeedingDocTypes] = useState(false);
   const [newDocName, setNewDocName] = useState('');
@@ -1513,7 +1643,8 @@ export default function AdminPage() {
   };
 
   const handleSaveDocType = async (id: string, data: Partial<DocType>) => {
-    if ((data.min_pages || 1) > (data.max_pages || 150)) {
+    const isDelayOnly = data.min_pages === undefined && data.max_pages === undefined && data.fixed_price === undefined;
+    if (!isDelayOnly && (data.min_pages || 1) > (data.max_pages || 150)) {
       toast('Le minimum de pages doit être ≤ au maximum.', 'error');
       return;
     }
@@ -1530,8 +1661,17 @@ export default function AdminPage() {
         }
       }
       const target = docTypes.find(d => d.id === id);
-      logAction('Modification tarif', id, `${target?.name || id} (${data.fixed_price ?? 0} FCFA)`);
-      toast('Tarif mis à jour.');
+      if (isDelayOnly) {
+        logAction(
+          'Modification délais prestation',
+          id,
+          `${target?.name || id} (${data.delay_express || ''} / ${data.delay_standard || ''} / ${data.delay_prolonge || ''})`
+        );
+        toast(`Délais mis à jour pour « ${target?.name || id} ».`);
+      } else {
+        logAction('Modification tarif', id, `${target?.name || id} (${data.fixed_price ?? 0} FCFA)`);
+        toast('Tarif mis à jour.');
+      }
     } catch {
       toast('Erreur de mise à jour.', 'error');
     }
@@ -1557,6 +1697,7 @@ export default function AdminPage() {
     }
 
     try {
+      const defaultDelays = getDefaultDocTypeDelays({ id: newId, name });
       const created = await API.create<DocType>('doc_types', {
         id: newId,
         name,
@@ -1566,6 +1707,7 @@ export default function AdminPage() {
         extra_page_fee: extraFee,
         min_pages: minPages,
         max_pages: maxPages,
+        ...defaultDelays,
         sort_order: docTypes.length + 1,
         active: true
       });
@@ -1727,6 +1869,8 @@ export default function AdminPage() {
     try {
       const created = await API.create<Deadline>('deadlines', {
         label: newDeadlineLabel.trim(),
+        badge: '',
+        description: '',
         icon: 'fa-clock',
         fee_percent: 0,
         fee_fixed: 0,
@@ -1741,6 +1885,70 @@ export default function AdminPage() {
     } catch {
       toast("Erreur lors de l'ajout.", 'error');
     }
+  };
+
+  const handleResetRecommendedDeadlines = () => {
+    askConfirm(
+      'Appliquer les 3 niveaux recommandés (Express, Standard, Prolongé), supprimer les anciens créneaux horaires (6h à 15 jours) et remplir les délais recommandés sur toutes les prestations ?',
+      async () => {
+        setResettingDeadlines(true);
+        try {
+          const legacySet = new Set<string>(LEGACY_DEADLINE_IDS);
+          for (const existing of deadlines) {
+            if (legacySet.has(existing.id)) {
+              await API.remove('deadlines', existing.id).catch(() => {});
+            }
+          }
+          const byId = new Map(deadlines.map(d => [d.id, d]));
+          const nextDeadlines: Deadline[] = [];
+          for (const tpl of SITE_DEADLINES) {
+            const current = byId.get(tpl.id);
+            if (current) {
+              const patch: Partial<Deadline> = {
+                label: tpl.label,
+                badge: tpl.badge || '',
+                description: tpl.description || '',
+                icon: tpl.icon || 'fa-clock',
+                sort_order: tpl.sort_order,
+                active: true
+              };
+              await API.update('deadlines', tpl.id, patch);
+              nextDeadlines.push({ ...current, ...patch });
+            } else {
+              try {
+                const created = await API.create<Deadline>('deadlines', { ...tpl });
+                nextDeadlines.push(created);
+              } catch {
+                await API.update('deadlines', tpl.id, { ...tpl, deleted: false });
+                nextDeadlines.push({ ...tpl });
+              }
+            }
+          }
+          const canonicalIds = new Set(SITE_DEADLINES.map(d => d.id));
+          for (const existing of deadlines) {
+            if (!legacySet.has(existing.id) && !canonicalIds.has(existing.id)) {
+              nextDeadlines.push(existing);
+            }
+          }
+          nextDeadlines.sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+          setDeadlines(nextDeadlines);
+
+          const updatedDocs: DocType[] = [];
+          for (const dt of docTypes) {
+            const defs = getDefaultDocTypeDelays(dt);
+            await API.update('doc_types', dt.id, defs).catch(() => {});
+            updatedDocs.push({ ...dt, ...defs });
+          }
+          setDocTypes(updatedDocs);
+          logAction('Réinitialisation délais', 'deadlines', 'Grille Express / Standard / Prolongé appliquée');
+          toast('Les 3 niveaux et la grille des délais recommandés ont été appliqués.');
+        } catch {
+          toast('Erreur lors de la mise à jour des délais.', 'error');
+        } finally {
+          setResettingDeadlines(false);
+        }
+      }
+    );
   };
 
   const handleSaveMaxDownloads = async () => {
@@ -3743,20 +3951,56 @@ export default function AdminPage() {
                     <div className="dash-card-head">
                       <div>
                         <h3>
-                          <i className="fa-regular fa-clock" /> Délais de livraison
+                          <i className="fa-regular fa-clock" /> Niveaux de délais de livraison
                         </h3>
                         <p className="dash-card-sub">
-                          Suppléments en pourcentage ou montant fixe appliqués automatiquement dans le configurateur.
+                          Configurez les 3 niveaux (Express, Standard, Prolongé), leur badge, leur description et les suppléments tarifaires appliqués dans le configurateur.
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        onClick={() => setAddingDeadline(v => !v)}
-                      >
-                        <i className="fa-solid fa-plus" /> Ajouter un délai
-                      </button>
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          disabled={resettingDeadlines}
+                          onClick={handleResetRecommendedDeadlines}
+                        >
+                          <i className={`fa-solid ${resettingDeadlines ? 'fa-spinner fa-spin' : 'fa-rotate'}`} />{' '}
+                          {resettingDeadlines ? 'Application…' : 'Appliquer la grille recommandée'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => setAddingDeadline(v => !v)}
+                        >
+                          <i className="fa-solid fa-plus" /> Ajouter un niveau
+                        </button>
+                      </div>
                     </div>
+
+                    {isLegacyDeadlineList(deadlines) && (
+                      <div
+                        style={{
+                          marginBottom: 14,
+                          padding: '12px 14px',
+                          borderRadius: 10,
+                          background: '#fffbeb',
+                          border: '1px solid #fde68a',
+                          color: '#92400e',
+                          fontSize: '.86rem',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 12,
+                          flexWrap: 'wrap'
+                        }}
+                      >
+                        <span>
+                          <i className="fa-solid fa-triangle-exclamation" style={{ marginRight: 6 }} />
+                          Votre base contient encore les anciens délais horaires (6h à 15 jours). Cliquez sur{' '}
+                          <b>Appliquer la grille recommandée</b> pour basculer vers Express, Standard et Prolongé.
+                        </span>
+                      </div>
+                    )}
 
                     {addingDeadline && (
                       <form
@@ -3765,7 +4009,7 @@ export default function AdminPage() {
                       >
                         <input
                           className="form-input"
-                          placeholder="Libellé du nouveau délai (ex : 24 heures, 5 jours)"
+                          placeholder="Libellé du nouveau niveau (ex : Ultra express)"
                           style={{ flex: 1, minWidth: 220, padding: '8px 12px', fontSize: '.9rem' }}
                           value={newDeadlineLabel}
                           onChange={e => setNewDeadlineLabel(e.target.value)}
@@ -3792,7 +4036,9 @@ export default function AdminPage() {
                         <table className="data-table">
                           <thead>
                             <tr>
-                              <th>Délai</th>
+                              <th>Niveau</th>
+                              <th>Badge</th>
+                              <th>Description</th>
                               <th>Supplément (%)</th>
                               <th>Supplément fixe (FCFA)</th>
                               <th>Ordre</th>
@@ -3816,7 +4062,44 @@ export default function AdminPage() {
                           <span className="dash-empty-ico">
                             <i className="fa-regular fa-clock" />
                           </span>
-                          <p>Aucun délai configuré. Ajoutez-en un !</p>
+                          <p>Aucun délai configuré. Cliquez sur « Appliquer la grille recommandée ».</p>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="dash-card">
+                    <div className="dash-card-head">
+                      <div>
+                        <h3>
+                          <i className="fa-solid fa-table-list" /> Grille des délais par type de prestation
+                        </h3>
+                        <p className="dash-card-sub">
+                          Fourchettes min.–max. affichées au client selon la prestation sélectionnée dans le configurateur.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="dash-table-wrap">
+                      {docTypes.length ? (
+                        <table className="data-table">
+                          <thead>
+                            <tr>
+                              <th>Type de prestation</th>
+                              <th>Express (min.–max.)</th>
+                              <th>Standard (min.–max.)</th>
+                              <th>Prolongé (min.–max.)</th>
+                              <th>Action</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {docTypes.map(d => (
+                              <DocTypeDelayRow key={d.id} docType={d} onSave={handleSaveDocType} />
+                            ))}
+                          </tbody>
+                        </table>
+                      ) : (
+                        <div className="dash-empty">
+                          <p>Aucun type de document configuré.</p>
                         </div>
                       )}
                     </div>

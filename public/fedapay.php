@@ -177,6 +177,23 @@ function ensureOrderPaymentColumns(PDO $pdo): void {
     if (!isset($customCols['deadline_id'])) {
         $alters[] = ['custom_orders', 'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "deadline_id" text DEFAULT \'\''];
     }
+    $docCols = getExistingColumns($pdo, 'doc_types');
+    if (!isset($docCols['delay_express'])) {
+        $alters[] = ['doc_types', 'ALTER TABLE "doc_types" ADD COLUMN IF NOT EXISTS "delay_express" text DEFAULT \'\''];
+    }
+    if (!isset($docCols['delay_standard'])) {
+        $alters[] = ['doc_types', 'ALTER TABLE "doc_types" ADD COLUMN IF NOT EXISTS "delay_standard" text DEFAULT \'\''];
+    }
+    if (!isset($docCols['delay_prolonge'])) {
+        $alters[] = ['doc_types', 'ALTER TABLE "doc_types" ADD COLUMN IF NOT EXISTS "delay_prolonge" text DEFAULT \'\''];
+    }
+    $dlCols = getExistingColumns($pdo, 'deadlines');
+    if (!isset($dlCols['badge'])) {
+        $alters[] = ['deadlines', 'ALTER TABLE "deadlines" ADD COLUMN IF NOT EXISTS "badge" text DEFAULT \'\''];
+    }
+    if (!isset($dlCols['description'])) {
+        $alters[] = ['deadlines', 'ALTER TABLE "deadlines" ADD COLUMN IF NOT EXISTS "description" text DEFAULT \'\''];
+    }
     if (!isset($customCols['city'])) {
         $alters[] = ['custom_orders', 'ALTER TABLE "custom_orders" ADD COLUMN IF NOT EXISTS "city" text DEFAULT \'\''];
     }
@@ -702,9 +719,8 @@ function computeOrderQuote(PDO $pdo, array $requestedItems, string $couponInput)
         if ($id === '' || !isset($productMap[$id])) {
             continue;
         }
-        $qty = isset($raw['qty']) && is_numeric($raw['qty']) ? (int)$raw['qty'] : 1;
-        $qty = max(1, min(99, $qty));
-        $aggregatedQty[$id] = min(99, ($aggregatedQty[$id] ?? 0) + $qty);
+        // Chaque produit numérique du catalogue s'achète en un seul exemplaire
+        $aggregatedQty[$id] = 1;
     }
 
     $items = [];
@@ -755,6 +771,50 @@ function computeOrderQuote(PDO $pdo, array $requestedItems, string $couponInput)
         'total' => (int)round($rawTotal),
         'coupon_code' => $couponDef !== null ? $normalizedCoupon : '',
     ];
+}
+
+function findAlreadyPurchasedProductIds(PDO $pdo, array $emails): array {
+    $cleanEmails = [];
+    foreach ($emails as $e) {
+        $norm = strtolower(trim((string)$e));
+        if ($norm !== '' && !isset($cleanEmails[$norm])) {
+            $cleanEmails[$norm] = true;
+        }
+    }
+    if (empty($cleanEmails)) {
+        return [];
+    }
+
+    $purchased = [];
+    $stmt = $pdo->prepare(
+        'SELECT "items" FROM "orders" WHERE LOWER("customer_email") = LOWER(:email) AND "status" = :status AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1000'
+    );
+    foreach (array_keys($cleanEmails) as $email) {
+        $stmt->execute([':email' => $email, ':status' => 'payée']);
+        foreach ($stmt->fetchAll() as $row) {
+            $rawItems = $row['items'] ?? null;
+            if (is_string($rawItems) && $rawItems !== '') {
+                $decoded = json_decode($rawItems, true);
+                $rawItems = is_array($decoded) ? $decoded : [];
+            }
+            if (!is_array($rawItems)) {
+                continue;
+            }
+            foreach ($rawItems as $entry) {
+                if (is_string($entry)) {
+                    $parsed = json_decode($entry, true);
+                    $entry = is_array($parsed) ? $parsed : null;
+                }
+                if (is_array($entry) && !empty($entry['id']) && is_string($entry['id'])) {
+                    $pid = trim($entry['id']);
+                    if ($pid !== '') {
+                        $purchased[$pid] = true;
+                    }
+                }
+            }
+        }
+    }
+    return $purchased;
 }
 
 function fedaPayRequest(string $method, string $endpoint, string $secretKey, string $mode, ?array $body = null): array {
@@ -1443,6 +1503,35 @@ try {
             sendJson(400, ['error' => 'Aucun document valide trouvé dans votre panier.']);
         }
 
+        $emailsToCheck = [$customerEmail];
+        try {
+            $authUser = wmResolveAuthenticatedUser($pdo);
+            if ($authUser !== null && !empty($authUser['user']['email'])) {
+                $emailsToCheck[] = (string)$authUser['user']['email'];
+            }
+        } catch (Throwable $ignored) {
+        }
+        $purchasedSet = findAlreadyPurchasedProductIds($pdo, $emailsToCheck);
+        $alreadyOwned = [];
+        $alreadyOwnedIds = [];
+        foreach ($quote['items'] as $qItem) {
+            $qId = (string)($qItem['id'] ?? '');
+            if ($qId !== '' && isset($purchasedSet[$qId])) {
+                $alreadyOwned[] = '« ' . (string)($qItem['title'] ?? 'Document') . ' »';
+                $alreadyOwnedIds[] = $qId;
+            }
+        }
+        if (!empty($alreadyOwnedIds)) {
+            $titlesList = implode(', ', $alreadyOwned);
+            sendJson(409, [
+                'code' => 'ALREADY_PURCHASED',
+                'product_ids' => $alreadyOwnedIds,
+                'error' => count($alreadyOwnedIds) === 1
+                    ? "Vous avez déjà acheté le document {$titlesList}. Vous pouvez le télécharger directement depuis votre espace client."
+                    : "Vous avez déjà acheté ces documents : {$titlesList}. Vous pouvez les télécharger directement depuis votre espace client.",
+            ]);
+        }
+
         $orderNumber = sprintf('WM-%s-%d', date('Y'), random_int(1000, 9999));
         $nowMs = (int)round(microtime(true) * 1000);
         $orderId = makeId('orders');
@@ -1737,16 +1826,66 @@ try {
                 sendJson(400, ['error' => 'Veuillez renseigner le sujet ou l’intitulé du document.']);
             }
 
+            $canonicalDeadlines = [
+                'dl-express' => ['id' => 'dl-express', 'label' => 'Express', 'fee_percent' => 30, 'fee_fixed' => 0],
+                'dl-standard' => ['id' => 'dl-standard', 'label' => 'Standard', 'fee_percent' => 0, 'fee_fixed' => 0],
+                'dl-prolonge' => ['id' => 'dl-prolonge', 'label' => 'Prolongé', 'fee_percent' => 0, 'fee_fixed' => 0],
+            ];
             $deadline = null;
             if ($deadlineId !== '') {
                 $dlStmt = $pdo->prepare('SELECT * FROM "deadlines" WHERE "id" = :id AND "active" = true AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1');
                 $dlStmt->execute([':id' => $deadlineId]);
                 $deadline = $dlStmt->fetch() ?: null;
+                if ($deadline === null && isset($canonicalDeadlines[$deadlineId])) {
+                    $deadline = $canonicalDeadlines[$deadlineId];
+                }
             }
             if ($deadline === null) {
-                $dlStmt = $pdo->query('SELECT * FROM "deadlines" WHERE "active" = true AND ("deleted" = false OR "deleted" IS NULL) ORDER BY "sort_order" ASC LIMIT 1');
-                $deadline = $dlStmt->fetch() ?: ['label' => 'Standard', 'fee_percent' => 0, 'fee_fixed' => 0];
+                $dlStmt = $pdo->prepare('SELECT * FROM "deadlines" WHERE "id" = :id AND "active" = true AND ("deleted" = false OR "deleted" IS NULL) LIMIT 1');
+                $dlStmt->execute([':id' => 'dl-standard']);
+                $deadline = $dlStmt->fetch() ?: $canonicalDeadlines['dl-standard'];
             }
+
+            $dlIdLower = strtolower(trim((string)($deadline['id'] ?? '')));
+            $dlLabelLower = strtolower(trim((string)($deadline['label'] ?? '')));
+            $tierKey = null;
+            if ($dlIdLower === 'dl-express' || preg_match('/express|prioritaire|urgent/i', $dlLabelLower)) {
+                $tierKey = 'express';
+            } elseif ($dlIdLower === 'dl-prolonge' || preg_match('/prolong/i', $dlLabelLower)) {
+                $tierKey = 'prolonge';
+            } elseif ($dlIdLower === 'dl-standard' || preg_match('/standard|habituel|normal/i', $dlLabelLower)) {
+                $tierKey = 'standard';
+            }
+            $defaultDelaysByDoc = [
+                'dt-expose' => ['1–2 jours', '3–4 jours', '5–7 jours'],
+                'dt-expose-livre' => ['1–2 jours', '3–4 jours', '5–7 jours'],
+                'dt-mini-memoire' => ['2–3 jours', '4–7 jours', '8–12 jours'],
+                'dt-memoire' => ['5–7 jours', '10–15 jours', '16–25 jours'],
+                'dt-these' => ['10–15 jours', '20–30 jours', '31–45 jours'],
+                'dt-rapport' => ['2–3 jours', '4–6 jours', '7–10 jours'],
+                'dt-bp' => ['3–5 jours', '6–10 jours', '11–15 jours'],
+                'dt-cv' => ['1 jour', '2 jours', '3 jours'],
+                'dt-lm' => ['1 jour', '2 jours', '3 jours'],
+                'dt-contrat' => ['2–3 jours', '4–6 jours', '7–10 jours'],
+                'dt-ppt' => ['1–2 jours', '3–4 jours', '5–7 jours'],
+                'dt-etude-marche' => ['3–5 jours', '6–10 jours', '11–15 jours'],
+                'dt-projet' => ['3–5 jours', '6–10 jours', '11–15 jours'],
+                'dt-devis' => ['Quelques heures–1 jour', '1–2 jours', '3 jours'],
+                'dt-attestation' => ['Quelques heures–1 jour', '1–2 jours', '3 jours'],
+                'dt-relecture' => ['1–2 jours', '3–5 jours', '6–10 jours'],
+                'dt-mise-en-forme' => ['1–2 jours', '2–4 jours', '5–7 jours'],
+            ];
+            $rangeStr = '';
+            if ($tierKey !== null) {
+                $col = 'delay_' . $tierKey;
+                $rangeStr = trim((string)($docType[$col] ?? ''));
+                if ($rangeStr === '' && isset($defaultDelaysByDoc[(string)$docType['id']])) {
+                    $idx = $tierKey === 'express' ? 0 : ($tierKey === 'standard' ? 1 : 2);
+                    $rangeStr = $defaultDelaysByDoc[(string)$docType['id']][$idx];
+                }
+            }
+            $baseDeadlineLabel = trim((string)($deadline['label'] ?? 'Standard')) ?: 'Standard';
+            $formattedDeadlineLabel = $rangeStr !== '' ? ($baseDeadlineLabel . ' (' . $rangeStr . ')') : $baseDeadlineLabel;
 
             $minPages = max(1, (int)($docType['min_pages'] ?? 1));
             $maxPages = max($minPages, (int)($docType['max_pages'] ?? 150));
@@ -1779,7 +1918,7 @@ try {
                 'language' => $language,
                 'pages' => $clampedPages,
                 'deadline_id' => (string)($deadline['id'] ?? $deadlineId),
-                'deadline' => (string)($deadline['label'] ?? 'Standard'),
+                'deadline' => $formattedDeadlineLabel,
                 'format' => $format,
                 'options' => json_encode($validExtras, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 'instructions' => $instructions,

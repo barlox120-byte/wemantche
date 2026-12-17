@@ -33,13 +33,34 @@ WEMANTCHE REDACTION combine deux services complémentaires :
 | Mémoire | 80 000 FCFA | 70 pages | +1 200 FCFA |
 | Thèse | 250 000 FCFA | 180 pages | +1 500 FCFA |
 
-## 4. Questions fréquentes (AEO)
+## 4. Grille des délais de livraison recommandés
+- **Express (Prioritaire)** : Livraison dans le délai le plus court possible. Cette option peut faire l'objet d'un supplément tarifaire.
+- **Standard** : Délai de livraison habituel, adapté à la majorité des commandes.
+- **Prolongé** : Délai supplémentaire permettant un travail approfondi, des recherches et une meilleure vérification du document.
+
+| Type de prestation | Express (min.–max.) | Standard (min.–max.) | Prolongé (min.–max.) |
+|---|---|---|---|
+| Exposé | 1–2 jours | 3–4 jours | 5–7 jours |
+| Mini mémoire | 2–3 jours | 4–7 jours | 8–12 jours |
+| Mémoire | 5–7 jours | 10–15 jours | 16–25 jours |
+| Thèse / Doctorat | 10–15 jours | 20–30 jours | 31–45 jours |
+| Rapport de stage (25 pages max.) | 2–3 jours | 4–6 jours | 7–10 jours |
+| Business plan (35 pages max.) | 3–5 jours | 6–10 jours | 11–15 jours |
+| CV professionnel | 1 jour | 2 jours | 3 jours |
+| Lettre de motivation | 1 jour | 2 jours | 3 jours |
+| Contrat juridique (15 pages max.) | 2–3 jours | 4–6 jours | 7–10 jours |
+| Présentation PowerPoint (12 pages max.) | 1–2 jours | 3–4 jours | 5–7 jours |
+| Étude de marché | 3–5 jours | 6–10 jours | 11–15 jours |
+| Projet tutoré | 3–5 jours | 6–10 jours | 11–15 jours |
+| Devis / Facture / Attestation | Quelques heures–1 jour | 1–2 jours | 3 jours |
+
+## 5. Questions fréquentes (AEO)
 - **Comment recevoir mon document après paiement ?** Les liens de téléchargement s'affichent immédiatement après validation du paiement et sont envoyés par email ainsi que conservés dans votre espace client.
 - **Quels moyens de paiement acceptez-vous ?** Mobile Money (MTN, Moov, Celtiis, Wave), FedaPay et carte bancaire (Visa, Mastercard).
 - **Les documents sont-ils garantis sans plagiat ?** Oui, chaque commande sur mesure est rédigée à la demande et vérifiée par un outil anti-plagiat.
 - **Puis-je demander des corrections après livraison ?** Oui, chaque commande sur mesure inclut une révision gratuite dans les 7 jours suivant la livraison.
 
-## 5. Coordonnées officielles
+## 6. Coordonnées officielles
 - **Site web** : https://wemantche.com
 - **Email** : contact@wemantche.com
 - **WhatsApp** : +229 01 49 48 98 71

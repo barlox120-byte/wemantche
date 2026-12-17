@@ -459,7 +459,9 @@ export default function EspaceClientPage() {
       return;
     }
 
-    attached.forEach(f => FileKit.download(f.file_data, f.file_name || `${it.title || 'document'}.pdf`));
+    FileKit.downloadMany(
+      attached.map(f => ({ url: f.file_data, name: f.file_name || `${it.title || 'document'}.pdf` }))
+    );
     toast(`Téléchargement de « ${String(it.title || 'Document').slice(0, 36)} » lancé.`);
 
     if (prodId && matchedProd) {
@@ -1362,7 +1364,7 @@ export default function EspaceClientPage() {
                                   }}
                                 >
                                   <span style={{ flex: 1, minWidth: 180 }}>
-                                    {it.title} × {it.qty}
+                                    {it.title}{(it.qty || 1) > 1 ? ` × ${it.qty}` : ''}
                                   </span>
                                   {o.status === 'payée' ? (
                                     <button

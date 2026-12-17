@@ -73,6 +73,8 @@ CREATE TABLE "custom_orders" (
 CREATE TABLE "deadlines" (
 	"id" text PRIMARY KEY NOT NULL,
 	"label" text NOT NULL,
+	"badge" text DEFAULT '',
+	"description" text DEFAULT '',
 	"icon" text DEFAULT 'fa-clock',
 	"fee_percent" integer DEFAULT 0 NOT NULL,
 	"fee_fixed" integer DEFAULT 0 NOT NULL,
@@ -92,6 +94,9 @@ CREATE TABLE "doc_types" (
 	"extra_page_fee" integer DEFAULT 0 NOT NULL,
 	"min_pages" integer DEFAULT 1 NOT NULL,
 	"max_pages" integer DEFAULT 100 NOT NULL,
+	"delay_express" text DEFAULT '',
+	"delay_standard" text DEFAULT '',
+	"delay_prolonge" text DEFAULT '',
 	"sort_order" integer DEFAULT 0 NOT NULL,
 	"active" boolean DEFAULT true NOT NULL,
 	"created_at" bigint,

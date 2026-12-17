@@ -88,6 +88,9 @@ export const docTypes = pgTable(
     extra_page_fee: integer('extra_page_fee').notNull().default(0),
     min_pages: integer('min_pages').notNull().default(1),
     max_pages: integer('max_pages').notNull().default(100),
+    delay_express: text('delay_express').default(''),
+    delay_standard: text('delay_standard').default(''),
+    delay_prolonge: text('delay_prolonge').default(''),
     sort_order: integer('sort_order').notNull().default(0),
     active: boolean('active').notNull().default(true),
     created_at: bigint('created_at', { mode: 'number' }),
@@ -130,6 +133,8 @@ export const deadlines = pgTable(
   {
     id: text('id').primaryKey(),
     label: text('label').notNull(),
+    badge: text('badge').default(''),
+    description: text('description').default(''),
     icon: text('icon').default('fa-clock'),
     fee_percent: integer('fee_percent').notNull().default(0),
     fee_fixed: integer('fee_fixed').notNull().default(0),

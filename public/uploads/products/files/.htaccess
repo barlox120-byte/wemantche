@@ -1,0 +1,5 @@
+# Forcer le téléchargement direct des fichiers produits (y compris PDF sur mobile/Safari)
+<IfModule mod_headers.c>
+  Header set Content-Disposition "attachment"
+  Header set X-Content-Type-Options "nosniff"
+</IfModule>

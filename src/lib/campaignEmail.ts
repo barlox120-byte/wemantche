@@ -98,7 +98,7 @@ export const CAMPAIGN_PRESETS: CampaignPreset[] = [
     campaignType: 'marketing',
     audience: 'all_clients',
     subject: 'Confiez-nous la rédaction de votre document sur mesure',
-    preheader: 'Devis instantané en FCFA et livraison express dès 6 heures',
+    preheader: 'Devis instantané en FCFA et délais Express, Standard ou Prolongé',
     heading: 'Votre document académique ou professionnel rédigé de A à Z',
     bodyText:
       'Bonjour {{nom}},\n\nVous préparez un mémoire, une thèse, un rapport de stage ou un business plan ? Notre équipe vous accompagne de la problématique jusqu’à la mise en forme finale avec contrôle anti-plagiat et révision gratuite sous 7 jours.\n\nObtenez votre estimation instantanée en ligne en moins de 2 minutes.',

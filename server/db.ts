@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { and, desc, eq, getTableColumns, isNull, or, sql } from 'drizzle-orm';
+import { isLegacyDeadlineList, LEGACY_DEADLINE_IDS, SITE_DEADLINES, SITE_DOC_TYPES } from '../src/data/configuratorData.ts';
 import { getDb, getPool, isPostgresConfigured } from '../src/db/index.ts';
 import { authOtps, TABLE_REGISTRY, type TableName } from '../src/db/schema.ts';
 import { seedPostgresIfEmpty } from '../src/db/seed.ts';
@@ -30,6 +31,11 @@ const getCache = new Map<string, { epoch: number; expiresAt: number; data: any |
 const PG_SCHEMA_UPDATES = [
   'ALTER TABLE "categories" ADD COLUMN IF NOT EXISTS "promo_enabled" boolean DEFAULT false',
   'ALTER TABLE "categories" ADD COLUMN IF NOT EXISTS "promo_price" integer DEFAULT 0',
+  'ALTER TABLE "doc_types" ADD COLUMN IF NOT EXISTS "delay_express" text DEFAULT \'\'',
+  'ALTER TABLE "doc_types" ADD COLUMN IF NOT EXISTS "delay_standard" text DEFAULT \'\'',
+  'ALTER TABLE "doc_types" ADD COLUMN IF NOT EXISTS "delay_prolonge" text DEFAULT \'\'',
+  'ALTER TABLE "deadlines" ADD COLUMN IF NOT EXISTS "badge" text DEFAULT \'\'',
+  'ALTER TABLE "deadlines" ADD COLUMN IF NOT EXISTS "description" text DEFAULT \'\'',
   'ALTER TABLE "orders" ADD COLUMN IF NOT EXISTS "customer_phone" text DEFAULT \'\'',
   'ALTER TABLE "orders" ADD COLUMN IF NOT EXISTS "payment_ref" text DEFAULT \'\'',
   'ALTER TABLE "orders" ADD COLUMN IF NOT EXISTS "assigned_writer_id" text DEFAULT \'\'',
@@ -556,11 +562,64 @@ async function ensurePgPerformanceIndexes(): Promise<void> {
   }
 }
 
+async function ensurePgDeadlinesUpgraded(): Promise<void> {
+  try {
+    const pgPool = getPool();
+    const now = Date.now();
+    const dlRes = await pgPool.query('SELECT "id", "deleted" FROM "deadlines"');
+    const existingRows = (dlRes.rows || []).map((r: any) => ({ id: String(r.id), deleted: Boolean(r.deleted) }));
+    if (existingRows.length === 0 || isLegacyDeadlineList(existingRows)) {
+      await pgPool.query('DELETE FROM "deadlines" WHERE "id" = ANY($1::text[])', [Array.from(LEGACY_DEADLINE_IDS)]);
+      for (const dl of SITE_DEADLINES) {
+        await pgPool.query(
+          `INSERT INTO "deadlines" ("id", "label", "badge", "description", "icon", "fee_percent", "fee_fixed", "sort_order", "active", "created_at", "updated_at", "deleted")
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, false)
+           ON CONFLICT ("id") DO UPDATE SET
+             "label" = EXCLUDED."label",
+             "badge" = EXCLUDED."badge",
+             "description" = EXCLUDED."description",
+             "icon" = EXCLUDED."icon",
+             "sort_order" = EXCLUDED."sort_order",
+             "active" = true,
+             "deleted" = false,
+             "updated_at" = EXCLUDED."updated_at"`,
+          [
+            dl.id,
+            dl.label,
+            dl.badge || '',
+            dl.description || '',
+            dl.icon || 'fa-clock',
+            dl.fee_percent,
+            dl.fee_fixed,
+            dl.sort_order,
+            dl.active,
+            now,
+            now
+          ]
+        );
+      }
+    }
+    for (const dt of SITE_DOC_TYPES) {
+      await pgPool.query(
+        `UPDATE "doc_types"
+         SET "delay_express" = CASE WHEN COALESCE("delay_express", '') = '' THEN $2 ELSE "delay_express" END,
+             "delay_standard" = CASE WHEN COALESCE("delay_standard", '') = '' THEN $3 ELSE "delay_standard" END,
+             "delay_prolonge" = CASE WHEN COALESCE("delay_prolonge", '') = '' THEN $4 ELSE "delay_prolonge" END
+         WHERE "id" = $1`,
+        [dt.id, dt.delay_express || '', dt.delay_standard || '', dt.delay_prolonge || '']
+      );
+    }
+  } catch {
+    // Non-fatal if restricted DB role cannot backfill deadlines
+  }
+}
+
 async function ensurePgSeeded(): Promise<void> {
   if (!pgSeedPromise) {
     pgSeedPromise = (async () => {
       const seeded = await seedPostgresIfEmpty();
       await ensurePgPerformanceIndexes();
+      await ensurePgDeadlinesUpgraded();
       await ensurePgDocTypeConfigsBackfilled();
       return seeded;
     })().catch(err => {
