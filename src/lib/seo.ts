@@ -13,6 +13,13 @@ export const DEFAULT_LOGO_PATH = '/assets/aistudio/logo_804242b8.jpg';
 export const DEFAULT_EMAIL = 'contact@wemantche.com';
 export const DEFAULT_PHONE = '+2290149489871';
 export const DEFAULT_WHATSAPP = '+229 01 49 48 98 71';
+export const SITE_CREATOR_NAME = 'MEVI Cyprien';
+export const SITE_CREATOR_ROLE = 'Web Designer';
+export const SITE_CREATOR_URL = 'https://cyprienmevi.vercel.app/';
+export const OFFICIAL_SOCIAL_URLS = [
+  'https://www.facebook.com/profile.php?id=61574055875056',
+  'https://www.tiktok.com/@wemantche0'
+] as const;
 
 export interface FaqEntry {
   q: string;
@@ -297,6 +304,7 @@ export function buildOrganizationSchema(origin = getOrigin()): Record<string, un
       'Relecture, correction et mise en forme de documents',
       'Analyse statistique SPSS et traitement de données'
     ],
+    sameAs: [...OFFICIAL_SOCIAL_URLS],
     aggregateRating: {
       '@type': 'AggregateRating',
       ratingValue: 4.9,
@@ -317,6 +325,13 @@ export function buildWebSiteSchema(origin = getOrigin()): Record<string, unknown
       'Catalogue de documents académiques et professionnels prêts à télécharger et configurateur de rédaction sur mesure en ligne.',
     inLanguage: 'fr',
     publisher: { '@id': `${origin}/#organization` },
+    creator: {
+      '@type': 'Person',
+      name: SITE_CREATOR_NAME,
+      jobTitle: SITE_CREATOR_ROLE,
+      url: SITE_CREATOR_URL
+    },
+    contributor: { '@id': `${origin}/#organization` },
     potentialAction: {
       '@type': 'SearchAction',
       target: {

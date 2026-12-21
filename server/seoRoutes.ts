@@ -340,6 +340,11 @@ ${docTypeLines}
 ## Délais de livraison
 ${deadlineLines}
 
+## Réseaux officiels & Conception
+- **Facebook** : https://www.facebook.com/profile.php?id=61574055875056
+- **TikTok** : https://www.tiktok.com/@wemantche0
+- **Conception & réalisation** : Site créé par [MEVI Cyprien](https://cyprienmevi.vercel.app/) (Web Designer) en collaboration avec WEMANTCHE.
+
 ## Ressources structurées (GEO / AEO)
 - [Contexte complet LLMs](${origin}/llms-full.txt)
 - [Graphe JSON structuré](${origin}/ai-context.json)
@@ -417,6 +422,9 @@ ${faqRows}
 - WhatsApp : +229 01 49 48 98 71
 - Localisation : Cotonou, Bénin
 - Paiement : FedaPay (Mobile Money MTN, Moov, Celtiis, Wave & Cartes Visa/Mastercard)
+- Facebook : https://www.facebook.com/profile.php?id=61574055875056
+- TikTok : https://www.tiktok.com/@wemantche0
+- Conception & réalisation : Site créé par [MEVI Cyprien](https://cyprienmevi.vercel.app/) (Web Designer) en collaboration avec WEMANTCHE.
 `;
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
     res.setHeader('Cache-Control', 'public, max-age=1800');
@@ -437,6 +445,16 @@ ${faqRows}
       currency: 'XOF',
       location: { city: 'Cotonou', region: 'Littoral', country: 'BJ', countryName: 'Bénin' },
       contact: { email: 'contact@wemantche.com', whatsapp: '+229 01 49 48 98 71' },
+      socialProfiles: {
+        facebook: 'https://www.facebook.com/profile.php?id=61574055875056',
+        tiktok: 'https://www.tiktok.com/@wemantche0'
+      },
+      creator: {
+        name: 'MEVI Cyprien',
+        role: 'Web Designer',
+        url: 'https://cyprienmevi.vercel.app/',
+        collaboration: 'WEMANTCHE'
+      },
       paymentMethods: ['FedaPay', 'MTN Mobile Money', 'Moov Money', 'Celtiis Cash', 'Wave', 'Visa', 'Mastercard'],
       guarantees: [
         'Rédaction 100% originale sans plagiat',

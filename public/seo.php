@@ -231,6 +231,10 @@ if ($action === 'llms') {
         $desc = trim((string)($dl['description'] ?? '')) !== '' ? ' : ' . $dl['description'] : '';
         echo "- **{$dl['label']}{$badge}**{$fee}{$desc}\n";
     }
+    echo "\n## Réseaux officiels & Conception\n";
+    echo "- **Facebook** : https://www.facebook.com/profile.php?id=61574055875056\n";
+    echo "- **TikTok** : https://www.tiktok.com/@wemantche0\n";
+    echo "- **Conception & réalisation** : Site créé par [MEVI Cyprien](https://cyprienmevi.vercel.app/) (Web Designer) en collaboration avec WEMANTCHE.\n";
     echo "\n## Ressources GEO\n- [Contexte complet]($origin/llms-full.txt)\n- [JSON structuré]($origin/ai-context.json)\n- [Sitemap XML]($origin/sitemap.xml)\n";
     exit;
 }
@@ -265,6 +269,10 @@ if ($action === 'llms-full') {
             echo "- **{$post['title']}** -> {$origin}/article?slug=" . rawurlencode((string)$post['slug']) . "\n";
         }
     }
+    echo "\n## Réseaux officiels & Conception\n";
+    echo "- **Facebook** : https://www.facebook.com/profile.php?id=61574055875056\n";
+    echo "- **TikTok** : https://www.tiktok.com/@wemantche0\n";
+    echo "- **Conception & réalisation** : Site créé par [MEVI Cyprien](https://cyprienmevi.vercel.app/) (Web Designer) en collaboration avec WEMANTCHE.\n";
     exit;
 }
 
@@ -282,6 +290,16 @@ if ($action === 'ai-context') {
         'currency' => 'XOF',
         'location' => ['city' => 'Cotonou', 'region' => 'Littoral', 'country' => 'BJ'],
         'contact' => ['email' => 'contact@wemantche.com', 'whatsapp' => '+229 01 49 48 98 71'],
+        'socialProfiles' => [
+            'facebook' => 'https://www.facebook.com/profile.php?id=61574055875056',
+            'tiktok' => 'https://www.tiktok.com/@wemantche0',
+        ],
+        'creator' => [
+            'name' => 'MEVI Cyprien',
+            'role' => 'Web Designer',
+            'url' => 'https://cyprienmevi.vercel.app/',
+            'collaboration' => 'WEMANTCHE',
+        ],
         'customServices' => array_map(static fn($dt) => [
             'id' => $dt['id'],
             'name' => $dt['name'],

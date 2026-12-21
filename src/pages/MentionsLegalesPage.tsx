@@ -48,6 +48,16 @@ export default function MentionsLegalesPage() {
             WhatsApp : +229 01 49 48 98 71
             <br />
             Directeur de la publication : L&apos;équipe WEMANTCHE.
+            <br />
+            Conception et réalisation du site :{' '}
+            <a
+              href="https://cyprienmevi.vercel.app/"
+              target="_blank"
+              rel="noopener author"
+            >
+              MEVI Cyprien
+            </a>{' '}
+            (Web Designer), en collaboration avec WEMANTCHE.
           </p>
           <p>
             <em>Immatriculation RCCM en cours. Ces informations seront mises à jour dès obtention.</em>

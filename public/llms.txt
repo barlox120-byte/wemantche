@@ -43,6 +43,11 @@
 - **Grille indicative (Express / Standard / Prolongé)** : Exposé (1–2 j / 3–4 j / 5–7 j), Mini mémoire (2–3 j / 4–7 j / 8–12 j), Mémoire (5–7 j / 10–15 j / 16–25 j), Thèse / Doctorat (10–15 j / 20–30 j / 31–45 j), Rapport de stage 25 p. max. (2–3 j / 4–6 j / 7–10 j), Business plan 35 p. max. (3–5 j / 6–10 j / 11–15 j), CV professionnel (1 j / 2 j / 3 j), Lettre de motivation (1 j / 2 j / 3 j), Contrat juridique 15 p. max. (2–3 j / 4–6 j / 7–10 j), Présentation PowerPoint 12 p. max. (1–2 j / 3–4 j / 5–7 j), Étude de marché (3–5 j / 6–10 j / 11–15 j), Projet tutoré (3–5 j / 6–10 j / 11–15 j), Devis / Facture / Attestation (Quelques heures–1 jour / 1–2 j / 3 j).
 - **Options complémentaires** : Analyse statistique (+15 000 FCFA), Présentation PowerPoint (+8 000 FCFA), Mise en page premium (+7 000 FCFA), Rapport anti-plagiat (+5 000 FCFA).
 
+## Réseaux officiels & Conception
+- **Facebook** : https://www.facebook.com/profile.php?id=61574055875056
+- **TikTok** : https://www.tiktok.com/@wemantche0
+- **Conception & réalisation** : Site créé par [MEVI Cyprien](https://cyprienmevi.vercel.app/) (Web Designer) en collaboration avec WEMANTCHE.
+
 ## Ressources machine-readable
 - [Contexte complet pour LLMs](/llms-full.txt)
 - [Graphe de connaissances JSON](/ai-context.json)

@@ -570,6 +570,29 @@
   outline: 2px solid #1b64b0;
   outline-offset: 2px;
 }
+.footer-credit-bar {
+  border-top: 1px dashed #e2e8f0;
+  padding: 12px 0 22px;
+  text-align: center;
+  font-size: 0.82rem;
+  color: #64748b;
+}
+.footer-credit-bar a {
+  color: #0e1743;
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: rgba(27, 100, 176, 0.35);
+  text-underline-offset: 3px;
+  transition: color 0.2s ease, text-decoration-color 0.2s ease;
+}
+.footer-credit-bar a:hover {
+  color: #1b64b0;
+  text-decoration-color: #1b64b0;
+}
+.footer-credit-bar strong {
+  color: #334155;
+  font-weight: 600;
+}
 
 @media (max-width: 1020px) {
   .footer-grid {

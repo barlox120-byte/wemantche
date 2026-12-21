@@ -14,6 +14,16 @@
     "whatsapp": "+229 01 49 48 98 71",
     "supportHours": "Lundi au samedi, réponse sous 24h"
   },
+  "socialProfiles": {
+    "facebook": "https://www.facebook.com/profile.php?id=61574055875056",
+    "tiktok": "https://www.tiktok.com/@wemantche0"
+  },
+  "creator": {
+    "name": "MEVI Cyprien",
+    "role": "Web Designer",
+    "url": "https://cyprienmevi.vercel.app/",
+    "collaboration": "WEMANTCHE"
+  },
   "paymentMethods": [
     "FedaPay",
     "MTN Mobile Money",

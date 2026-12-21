@@ -343,6 +343,20 @@ export function SiteFooter() {
             </a>
           </div>
         </div>
+        <div className="footer-credit-bar">
+          <span>
+            Site créé par{' '}
+            <a
+              href="https://cyprienmevi.vercel.app/"
+              target="_blank"
+              rel="noopener author"
+              title="MEVI Cyprien — Web Designer"
+            >
+              MEVI Cyprien
+            </a>{' '}
+            en collaboration avec <strong>WEMANTCHE</strong>
+          </span>
+        </div>
       </div>
     </footer>
   );

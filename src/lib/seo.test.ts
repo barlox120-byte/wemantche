@@ -54,6 +54,15 @@ test('buildHomeSchemaGraph produces Organization, WebSite, Service, HowTo and FA
   assert.ok(types.includes('Service'));
   assert.ok(types.includes('HowTo'));
   assert.ok(types.includes('FAQPage'));
+
+  const org = graph.find(n => Array.isArray(n['@type']) && n['@type'].includes('Organization')) as any;
+  assert.ok(Array.isArray(org.sameAs));
+  assert.ok(org.sameAs.includes('https://www.facebook.com/profile.php?id=61574055875056'));
+  assert.ok(org.sameAs.includes('https://www.tiktok.com/@wemantche0'));
+
+  const site = graph.find(n => n['@type'] === 'WebSite') as any;
+  assert.equal(site.creator?.name, 'MEVI Cyprien');
+  assert.equal(site.creator?.url, 'https://cyprienmevi.vercel.app/');
 });
 
 test('buildProductSchemaGraph generates XOF Offer, AggregateRating and FAQPage', () => {
